@@ -42,6 +42,7 @@ Agosto de 2026
 6. Estrutura Oficial
 7. Hierarquia Visual
 8. Tipos de Cards
+   - Cards de Contexto de Atuação
 9. Cards de Indicadores
 10. Cards de Resumo
 11. Cards de Registros
@@ -251,9 +252,29 @@ O GereIgreja poderá utilizar os seguintes tipos oficiais:
 * Card de Comunicação;
 * Card de Configuração;
 * Card de Informação;
-* Card de Status.
+* Card de Status;
+* Card de Contexto de Atuação.
 
 Novos tipos deverão ser documentados antes de serem introduzidos.
+
+## 8.1 Cards de Contexto de Atuação
+
+O card de Contexto de Atuação é um elemento de seleção e navegação. O backend continua responsável pela autorização. A Fase 1 do Modo Demonstração validou este padrão visual.
+
+Cada card reúne ícone, badge de escopo, título da atuação, descrição curta e indicador de ação.
+
+| Título | Badge de escopo | Descrição |
+|---|---|---|
+| Pastor Local | Igreja local | Acompanhamento da comunidade da igreja local. |
+| Tesoureiro | Igreja local | Rotina financeira da igreja local. |
+
+| Largura disponível | Distribuição por grupo |
+|---|---|
+| Desktop | Quatro cards em duas colunas e duas linhas, três cards em três colunas, dois cards em duas colunas e um card com largura limitada. |
+| Tablet | Até duas colunas. |
+| Mobile | Uma coluna. |
+
+O card inteiro funciona como botão de envio de um formulário POST protegido por CSRF, sem depender de JavaScript. O botão oferece foco visível com `:focus-visible` e realce discreto no hover. A implementação usa os tokens oficiais do GDS e uma folha dedicada. [contexto_atuacao.css](../../static/css/contexto_atuacao.css)
 
 ---
 

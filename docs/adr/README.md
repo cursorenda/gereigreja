@@ -213,10 +213,11 @@ ADR-03
 | ADR | Documento | Status |
 |---|---|---|
 | ADR-01 | [01-DepartamentoVinculo-Historico-e-Cargo.md](01-DepartamentoVinculo-Historico-e-Cargo.md) | Aceito |
+| ADR-02 | [02-Contexto-de-Atuacao.md](02-Contexto-de-Atuacao.md) | Aceito |
 
 ## ADR-01 — DepartamentoVinculo, histórico e cargo único
 
-O ADR atual resolve uma decisão arquitetural concreta relacionada aos departamentos locais.
+O ADR-01 resolve uma decisão arquitetural concreta relacionada aos departamentos locais.
 
 Ele estabelece que:
 
@@ -228,6 +229,10 @@ Ele estabelece que:
 A decisão já é referenciada pela documentação funcional de Departamentos e por documentação relacionada ao Financeiro.
 
 Isso demonstra uso adequado da família ADR: a decisão é registrada uma vez e as demais famílias a referenciam.
+
+## ADR-02 — Contexto de Atuação
+
+A decisão mantém uma identidade por usuário e define a atuação selecionada como uma restrição de sessão sobre as permissões vigentes. As políticas canônicas continuam determinando a autorização. A implementação para usuários reais permanece planejada.
 
 ## Regra de autoridade
 
@@ -263,7 +268,7 @@ Antes de criar:
 
 ## Estado da família
 
-A pasta possui atualmente um ADR formal e corretamente estruturado.
+A pasta possui atualmente dois ADRs aceitos.
 
 Isso **não representa lacuna**.
 

@@ -11,7 +11,7 @@ Família:
 Apps — Documentação Funcional
 
 Versão:
-1.0
+1.1
 
 Status:
 Oficial
@@ -20,7 +20,7 @@ Responsável:
 Equipe de Engenharia
 
 Última atualização:
-Setembro de 2026
+10/11/2026
 
 # 09 — Usuários
 
@@ -36,6 +36,7 @@ Setembro de 2026
 4. Conceitos Centrais
 5. Usuário, Pessoa e Igreja
 6. Igreja Ativa e Contexto
+   - Modo Demonstração e Contexto de Atuação
 7. Grupos de Permissão
 8. Hierarquia de Grupos
 9. Cargos e Permissões
@@ -199,6 +200,32 @@ Ação permitida ou negada
 ```
 
 O mesmo usuário pode possuir contexto e capacidade diferentes conforme a igreja ativa e seus vínculos.
+
+---
+
+## 6.1 Modo Demonstração e Contexto de Atuação
+
+### Entregue na Fase 1
+
+O Modo Demonstração apresenta 13 perfis em cards clicáveis e responsivos, distribuídos em cinco grupos visuais.
+
+| Grupo visual | Perfis |
+|---|---|
+| Gestão Ministerial | Administrador, Secretaria Ministerial, Financeiro Ministerial, Pastor Regional |
+| Gestão Local | Pastor Local, Secretário Local, Tesoureiro |
+| Escola Bíblica | Superintendente EBD, Professor EBD |
+| Equipes e Ministérios | Equipe de Recepção, Equipe de Eventos, Equipe de Mídia |
+| Experiência do Membro | Membro |
+
+O Demo continua usando contas separadas `demo_*`. Selecionar um card autentica o usuário Demo correspondente e segue o redirecionamento já definido para ele. A seleção não cria permissões nem altera as políticas de autorização.
+
+As páginas `/demo/login/` e `/demo/trocar-perfil/` enviam a seleção por POST protegido por CSRF. A Fase 1 removeu `@csrf_exempt` das duas operações.
+
+A Fase 1 entrega a seleção visual do Demo. O motor de Contexto de Atuação para usuários reais permanece planejado. [Padrão de cards do Design System](../design-system/10-Cards.md#81-cards-de-contexto-de-atuação)
+
+### Planejado / não implementado nesta versão
+
+O Contexto de Atuação real manterá um usuário autenticado, múltiplas atuações válidas e um único contexto ativo por vez. A seleção limitará a experiência à atuação escolhida dentro das permissões vigentes do usuário. A identidade autenticada será mantida durante a troca. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
 
 ---
 
@@ -643,7 +670,7 @@ O acesso efetivo deve resultar de política centralizada, contexto correto e men
 
 **Documento:** `APP-09`
 
-**Versão:** `1.0`
+**Versão:** `1.1`
 
 **Status:** **OFICIAL**
 
