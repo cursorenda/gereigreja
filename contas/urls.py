@@ -4,6 +4,7 @@ from django.urls import path, reverse_lazy
 from django.contrib.auth import views as auth_views
 from django.contrib.auth.decorators import login_required
 from . import views # Sua view de registro
+from .views_contexto_atuacao import selecionar_contexto_atuacao
 from .views_paineis_permissoes import (
     painel_permissoes_global,
     painel_permissoes_regional,
@@ -22,6 +23,7 @@ urlpatterns = [
 
     # Login / Logout (Exemplo usando views padrão - ajuste se necessário)
     path('login/', views.RoleAwareLoginView.as_view(template_name='registration/login.html'), name='login'), # Aponta para o template raiz
+    path('contexto-de-atuacao/', selecionar_contexto_atuacao, name='contexto_atuacao'),
     path('logout/', auth_views.LogoutView.as_view(next_page=reverse_lazy('login')), name='logout'), # Redireciona para login após logout
 
     # Alteração de Senha (Dentro da área logada)

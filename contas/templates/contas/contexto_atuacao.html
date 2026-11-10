@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}Escolher atuação | GereIgreja{% endblock %}
+{% block extra_css %}
+    <link rel="stylesheet" href="{% static 'css/contexto_atuacao.css' %}?v=2">
+{% endblock %}
+
+{% block content %}
+<section class="demo-contexto demo-contexto-login" aria-labelledby="contexto-atuacao-titulo">
+    <header class="demo-contexto-hero">
+        <span class="demo-contexto-badge"><i class="fa-solid fa-user-tag" aria-hidden="true"></i> Contexto de atuação</span>
+        <h1 id="contexto-atuacao-titulo">Como você quer atuar?</h1>
+        <p>Escolha uma atuação para continuar com a sua conta.</p>
+    </header>
+    {% for message in messages %}
+        <div class="alert alert-{{ message.tags|default:'info' }}" role="status">{{ message }}</div>
+    {% endfor %}
+    <div class="demo-contexto-grid" data-perfis="{{ contextos_atuacao|length }}">
+        {% for contexto in contextos_atuacao %}
+        <form method="post" class="demo-contexto-form">
+            {% csrf_token %}
+            <input type="hidden" name="chave" value="{{ contexto.chave }}">
+            <button type="submit" class="demo-contexto-card">
+                <span class="demo-contexto-card-topo">
+                    <span class="demo-contexto-icone"><i class="fa-solid fa-user-tag" aria-hidden="true"></i></span>
+                    <span class="demo-contexto-badge">{% if contexto.igreja_id %}Igreja local{% else %}Ministério{% endif %}</span>
+                </span>
+                <span class="demo-contexto-card-titulo">
+                    {{ contexto.titulo }}
+                    <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
+                </span>
+                <span class="demo-contexto-descricao">{{ contexto.subtitulo }}</span>
+            </button>
+        </form>
+        {% endfor %}
+    </div>
+</section>
+{% endblock %}

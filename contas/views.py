@@ -40,17 +40,15 @@ from secretaria.models import Membro # Importar Membro
 from contas.constants import (
     ADMIN_MINISTERIO,
     HIERARQUIA_GRUPOS,
-    MEMBRO_COMUM,
     PASTOR_LOCAL,
     SECRETARIO_LOCAL,
-    TESOUREIRO,
     get_user_permission_level,
     user_is_admin,
     user_has_permission_level_or_higher,
-    user_tem_grupo,
 )
 
 from .models import Convite, PermissionRequest
+from .contexto_atuacao_sessao import ativar_contexto_atuacao, contextos_integrados, limpar_contexto_atuacao
 from .forms import (
     RegistroForm,
     ConviteForm,
@@ -62,7 +60,7 @@ from .forms import (
 from core.decorators import verificar_assinatura_valida, admin_ministerio_required # Ou o caminho correto
 from core.email_services import StatusEnvioEmail, enviar_email_seguro
 
-from core.utils import get_igrejas_permitidas, get_igrejas_selecionaveis, get_ministerio_or_error # Importar de core.utils
+from core.utils import get_igrejas_permitidas, get_ministerio_or_error # Importar de core.utils
 
 
 # --- FUNÇÃO AUXILIAR PARA CAPTURAR IP ---
@@ -80,34 +78,24 @@ def get_client_ip(request):
 
 
 class RoleAwareLoginView(LoginView):
-    """Resolve o destino pós-login sem conceder escopo ou selecionar igreja."""
+    """Escolhe o destino pós-login a partir das atuações integradas."""
 
     def get_success_url(self):
-        return self.get_redirect_url() or self._get_role_aware_success_url()
+        if self.request.user.is_superuser:
+            return self.get_redirect_url() or reverse('admin:index')
+        return self._get_role_aware_success_url()
 
     def _get_role_aware_success_url(self):
         user = self.request.user
 
-        if user.is_superuser:
-            return reverse('admin:index')
-
-        if user_tem_grupo(user, ADMIN_MINISTERIO):
-            return reverse('configuracao:centro_ministerial')
-
-        if user_tem_grupo(user, PASTOR_LOCAL) or user_tem_grupo(user, SECRETARIO_LOCAL):
-            igrejas_selecionaveis = get_igrejas_selecionaveis(user)
-            if igrejas_selecionaveis.count() == 1:
-                from contas.page_permissions import user_can_access_page
-
-                igreja = igrejas_selecionaveis.first()
-                if user_can_access_page(user, 'dashboard_secretaria', igreja=igreja):
-                    return reverse('secretaria:index')
-
-        if user_tem_grupo(user, TESOUREIRO):
-            return reverse('financeiro:painel_financeiro')
-
-        if user_tem_grupo(user, MEMBRO_COMUM):
-            return reverse('secretaria:portal_membro')
+        limpar_contexto_atuacao(self.request)
+        contextos = contextos_integrados(user)
+        if len(contextos) == 1:
+            contexto = ativar_contexto_atuacao(self.request, contextos[0].chave)
+            if contexto is not None:
+                return reverse(contexto.destino)
+        if contextos:
+            return reverse('contas:contexto_atuacao')
 
         return reverse('contas:aguardando_acesso')
 
@@ -965,10 +953,9 @@ def aguardando_acesso(request):
     Página exibida para usuários autenticados que não têm grupos/papéis atribuídos.
     Mostra informações do ministério e do administrador para contato.
     """
-    # Se usuário tem grupos, redireciona para dashboard
-    if request.user.groups.exists():
+    if contextos_integrados(request.user):
         messages.info(request, "Suas permissões foram configuradas! Você já tem acesso ao sistema.")
-        return redirect('secretaria:index')
+        return redirect('contas:contexto_atuacao')
     
     # Busca informações do ministério e admin
     ministerio_usuario = None

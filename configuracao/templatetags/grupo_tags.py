@@ -8,6 +8,22 @@ from contas.constants import (
 
 register = template.Library()
 
+
+@register.simple_tag(takes_context=True)
+def apresentacao_contexto_atuacao(context):
+    from contas.contexto_atuacao_sessao import contextos_integrados, obter_contexto_atuacao_ativo
+
+    request = context.get('request')
+    if request is None or not request.user.is_authenticated or request.user.is_superuser:
+        return {}
+    if request.user.username.startswith('demo_'):
+        return {}
+
+    contextos = contextos_integrados(request.user)
+    ativo = obter_contexto_atuacao_ativo(request, contextos_revalidados=contextos)
+    return {'ativo': ativo, 'pode_trocar': bool(contextos)}
+
+
 @register.filter(name='has_group')
 def has_group(user, group_name):
     from contas.constants import user_tem_grupo

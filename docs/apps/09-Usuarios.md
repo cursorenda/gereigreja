@@ -11,7 +11,7 @@ Família:
 Apps — Documentação Funcional
 
 Versão:
-1.2
+1.3
 
 Status:
 Oficial
@@ -229,11 +229,17 @@ O resolver de contextos funciona no servidor em isolamento. Ele deriva as atuaç
 
 A consulta por chave rederiva a lista no servidor e só retorna um contexto que continua selecionável. O resolver opera somente por leitura e não usa sessão. Pastor Regional, EBD, Eventos, Mídia e Recepção ficam fora da lista pública enquanto o destino ou a restrição operacional não estiverem comprovados. O vínculo departamental elegível leva ao Hub pessoal, sujeito ao acesso global vigente, e não concede permissão de módulo. [Resolver de Contexto de Atuação](../../contas/contexto_atuacao.py)
 
-### Planejado / não implementado na Fase 2B
+### Entregue na Fase 2C1
 
-O Contexto de Atuação real manterá um usuário autenticado, múltiplas atuações válidas e um único contexto ativo por vez. A seleção limitará a experiência à atuação escolhida dentro das permissões vigentes do usuário. A identidade autenticada será mantida durante a troca. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
+No login real, o superusuário conserva o destino técnico e pode seguir um `next` validado pelo Django. Para os demais usuários, zero atuações integradas levam a **Aguardando acesso**, uma atuação é revalidada e ativada antes do redirecionamento para seu destino canônico e duas ou mais abrem a tela de seleção por cards. Links profundos ficam pendentes da verificação de compatibilidade com a atuação ativa. **Trocar atuação** abre a mesma tela e mantém o usuário autenticado.
 
-A ativação em sessão, a tela real pós-login, o redirecionamento contextual, a ação **Trocar atuação**, a integração com a igreja ativa e a restrição dos módulos pelo contexto permanecem planejados. As lacunas de política de EBD, Eventos, Mídia e Recepção continuam abertas para as fases seguintes.
+A seleção explícita usa POST com CSRF. O servidor revalida a chave e resolve o destino antes de gravar `contexto_atuacao` na sessão. A sessão de atuação guarda apenas essa chave. Para um papel local, a mesma operação sincroniza `igreja_ativa_id` com a igreja revalidada do contexto. Papéis ministeriais e Membro preservam a escolha de igreja existente. O seletor global permanece disponível.
+
+Ao consultar a atuação ativa, o servidor limpa a chave se ela deixou de ser válida ou se a igreja ativa diverge da igreja do contexto local. A próxima escolha deve ser explícita. A lista desta etapa inclui apenas atuações integradas de Administração, Secretaria e Tesouraria ministeriais, Pastor Local, Secretário Local, Tesoureiro e Membro que o resolver atual considerar elegíveis. O fluxo do Demo permanece separado.
+
+### Planejado para a Fase 2C2 e etapas seguintes
+
+A interseção entre permissões reais e contexto ativo ainda precisa ser aplicada transversalmente às páginas, às operações e ao menu. A integração de Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanece pendente. A Fase 2C1 fica restrita à validação local até a implementação do enforcement na Fase 2C2. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
 
 ---
 
@@ -678,7 +684,7 @@ O acesso efetivo deve resultar de política centralizada, contexto correto e men
 
 **Documento:** `APP-09`
 
-**Versão:** `1.2`
+**Versão:** `1.3`
 
 **Status:** **OFICIAL**
 

@@ -202,8 +202,11 @@
     
             {# --- INÍCIO: Dropdown do Usuário LOGADO --- #}
             <li class="nav-item dropdown">
-                <a class="nav-link dropdown-toggle d-flex align-items-center" id="navbarDropdownUser" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                {% apresentacao_contexto_atuacao as apresentacao_atuacao %}
+                {% if request.user.username|slice:":5" == "demo_" or request.user.is_superuser %}
                     {% resumo_atuacao_usuario user as atuacao_usuario %}
+                {% endif %}
+                <a class="nav-link dropdown-toggle d-flex align-items-center" id="navbarDropdownUser" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                     {% with user_initial=request.user.get_full_name|default:user.username|slice:":1"|upper %}
                     {% if request.user.perfil.foto_perfil %}
                         <img src="{{ request.user.perfil.foto_perfil.url }}" 
@@ -232,7 +235,11 @@
 
                    <span class="user-identity d-none d-md-flex flex-column">
                        <span class="user-identity-name">{{ user.get_full_name|default:user.username }}</span>
-                       {% if atuacao_usuario.principal %}
+                       {% if apresentacao_atuacao.ativo %}
+                           <span class="user-identity-role-row">
+                               <span class="user-identity-role">{{ apresentacao_atuacao.ativo.titulo }}{% if apresentacao_atuacao.ativo.subtitulo %} · {{ apresentacao_atuacao.ativo.subtitulo }}{% endif %}</span>
+                           </span>
+                       {% elif atuacao_usuario.principal %}
                            <span class="user-identity-role-row" title="{{ atuacao_usuario.titulo }}">
                                <span class="user-identity-role"><i class="fas fa-shield-halved" aria-hidden="true"></i>{{ atuacao_usuario.principal }}</span>{% if atuacao_usuario.adicionais %}<span class="user-identity-role-count" aria-label="{{ atuacao_usuario.adicionais }} atuações adicionais">+{{ atuacao_usuario.adicionais }}</span>{% endif %}
                            </span>
@@ -240,6 +247,10 @@
                    </span>
                 </a>
                 <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="navbarDropdownUser">
+
+                {% if apresentacao_atuacao.pode_trocar %}
+                    <li><a class="dropdown-item" href="{% url 'contas:contexto_atuacao' %}"><i class="fas fa-user-tag me-2" aria-hidden="true"></i>Trocar atuação</a></li>
+                {% endif %}
 
                 {% if atuacao_usuario.principal %}
                     <li class="dropdown-user-roles" aria-label="Suas atuações">
