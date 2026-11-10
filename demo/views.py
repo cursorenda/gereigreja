@@ -8,7 +8,6 @@ from django.contrib import messages
 from django.core.management import call_command
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.csrf import csrf_exempt
 import unicodedata
 from contas.constants import ADMIN_MINISTERIO, LIDERANCA_FINANCEIRA, LIDERANCA_SECRETARIA, user_tem_grupo
 from contas.page_permissions import user_can_access_page
@@ -18,27 +17,53 @@ logger = logging.getLogger(__name__)
 
 
 DEMO_PROFILE_OPTIONS = [
-    {'nome': 'Administrador', 'label': 'Administrador', 'aliases': ['admin', 'administrador'], 'username': 'demo_admin'},
-    {'nome': 'Pastor Regional', 'label': 'Pastor Regional', 'aliases': ['pastor regional', 'pastorregional', 'regional'], 'username': 'demo_pastor_regional'},
-    {'nome': 'Pastor Local', 'label': 'Pastor Local', 'aliases': ['pastor local', 'pastorlocal', 'pastor'], 'username': 'demo_pastor_local'},
-    {'nome': 'Secretaria Ministerial', 'label': 'Secretaria Ministerial', 'aliases': ['secretaria ministerial', 'lideranca secretaria', 'secretaria'], 'username': 'demo_lideranca_secretaria'},
-    {'nome': 'Financeiro Ministerial', 'label': 'Financeiro Ministerial', 'aliases': ['financeiro ministerial', 'tesouraria ministerial', 'lideranca financeira', 'financeiro'], 'username': 'demo_lideranca_financeira'},
-    {'nome': 'Secretário Local', 'label': 'Secretário Local', 'aliases': ['secretario local', 'secretariolocal'], 'username': 'demo_secretario_local'},
-    {'nome': 'Tesoureiro', 'label': 'Tesoureiro', 'aliases': ['tesoureiro'], 'username': 'demo_tesoureiro'},
-    {'nome': 'Superintendente EBD', 'label': 'Superintendente EBD', 'aliases': ['superintendente ebd', 'superintendente'], 'username': 'demo_superintendente_ebd'},
-    {'nome': 'Professor EBD', 'label': 'Professor EBD', 'aliases': ['professor ebd', 'professor'], 'username': 'demo_professor_ebd'},
-    {'nome': 'Equipe de Recepção', 'label': 'Equipe de Recepção', 'aliases': ['recepcao', 'equipe recepcao', 'equipe de recepcao'], 'username': 'demo_recepcao'},
-    {'nome': 'Equipe de Eventos', 'label': 'Equipe de Eventos', 'aliases': ['eventos', 'equipe eventos', 'equipe de eventos'], 'username': 'demo_eventos'},
-    {'nome': 'Equipe de Mídia', 'label': 'Equipe de Mídia', 'aliases': ['midia', 'equipe midia', 'equipe de midia'], 'username': 'demo_midia'},
-    {'nome': 'Membro', 'label': 'Membro', 'aliases': ['membro'], 'username': 'demo_membro'},
+    {'nome': 'Administrador', 'label': 'Administrador', 'aliases': ['admin', 'administrador'], 'username': 'demo_admin',
+     'grupo_visual': 'Gestão Ministerial', 'ordem_visual': 0, 'icone': 'shield-halved',
+     'escopo_visual': 'Ministério', 'descricao': 'Coordenação geral e visão do ministério.'},
+    {'nome': 'Pastor Regional', 'label': 'Pastor Regional', 'aliases': ['pastor regional', 'pastorregional', 'regional'], 'username': 'demo_pastor_regional',
+     'grupo_visual': 'Gestão Ministerial', 'ordem_visual': 3, 'icone': 'sitemap',
+     'escopo_visual': 'Região', 'descricao': 'Acompanhamento das igrejas da região.'},
+    {'nome': 'Pastor Local', 'label': 'Pastor Local', 'aliases': ['pastor local', 'pastorlocal', 'pastor'], 'username': 'demo_pastor_local',
+     'grupo_visual': 'Gestão Local', 'ordem_visual': 10, 'icone': 'church',
+     'escopo_visual': 'Igreja local', 'descricao': 'Acompanhamento da comunidade da igreja local.'},
+    {'nome': 'Secretaria Ministerial', 'label': 'Secretaria Ministerial', 'aliases': ['secretaria ministerial', 'lideranca secretaria', 'secretaria'], 'username': 'demo_lideranca_secretaria',
+     'grupo_visual': 'Gestão Ministerial', 'ordem_visual': 1, 'icone': 'folder-open',
+     'escopo_visual': 'Ministério', 'descricao': 'Organização dos registros do ministério.'},
+    {'nome': 'Financeiro Ministerial', 'label': 'Financeiro Ministerial', 'aliases': ['financeiro ministerial', 'tesouraria ministerial', 'lideranca financeira', 'financeiro'], 'username': 'demo_lideranca_financeira',
+     'grupo_visual': 'Gestão Ministerial', 'ordem_visual': 2, 'icone': 'chart-line',
+     'escopo_visual': 'Ministério', 'descricao': 'Acompanhamento financeiro do ministério.'},
+    {'nome': 'Secretário Local', 'label': 'Secretário Local', 'aliases': ['secretario local', 'secretariolocal'], 'username': 'demo_secretario_local',
+     'grupo_visual': 'Gestão Local', 'ordem_visual': 11, 'icone': 'clipboard-list',
+     'escopo_visual': 'Igreja local', 'descricao': 'Rotina de cadastros e registros da igreja.'},
+    {'nome': 'Tesoureiro', 'label': 'Tesoureiro', 'aliases': ['tesoureiro'], 'username': 'demo_tesoureiro',
+     'grupo_visual': 'Gestão Local', 'ordem_visual': 12, 'icone': 'wallet',
+     'escopo_visual': 'Igreja local', 'descricao': 'Rotina financeira da igreja local.'},
+    {'nome': 'Superintendente EBD', 'label': 'Superintendente EBD', 'aliases': ['superintendente ebd', 'superintendente'], 'username': 'demo_superintendente_ebd',
+     'grupo_visual': 'Escola Bíblica', 'ordem_visual': 20, 'icone': 'book-open',
+     'escopo_visual': 'EBD', 'descricao': 'Coordenação das atividades da EBD.'},
+    {'nome': 'Professor EBD', 'label': 'Professor EBD', 'aliases': ['professor ebd', 'professor'], 'username': 'demo_professor_ebd',
+     'grupo_visual': 'Escola Bíblica', 'ordem_visual': 21, 'icone': 'chalkboard-user',
+     'escopo_visual': 'EBD', 'descricao': 'Acompanhamento de turmas e aulas.'},
+    {'nome': 'Equipe de Recepção', 'label': 'Equipe de Recepção', 'aliases': ['recepcao', 'equipe recepcao', 'equipe de recepcao'], 'username': 'demo_recepcao',
+     'grupo_visual': 'Equipes e Ministérios', 'ordem_visual': 30, 'icone': 'handshake',
+     'escopo_visual': 'Equipe', 'descricao': 'Acolhimento de membros e visitantes.'},
+    {'nome': 'Equipe de Eventos', 'label': 'Equipe de Eventos', 'aliases': ['eventos', 'equipe eventos', 'equipe de eventos'], 'username': 'demo_eventos',
+     'grupo_visual': 'Equipes e Ministérios', 'ordem_visual': 31, 'icone': 'calendar-days',
+     'escopo_visual': 'Equipe', 'descricao': 'Organização das atividades e eventos.'},
+    {'nome': 'Equipe de Mídia', 'label': 'Equipe de Mídia', 'aliases': ['midia', 'equipe midia', 'equipe de midia'], 'username': 'demo_midia',
+     'grupo_visual': 'Equipes e Ministérios', 'ordem_visual': 32, 'icone': 'camera',
+     'escopo_visual': 'Equipe', 'descricao': 'Comunicação e cobertura das atividades.'},
+    {'nome': 'Membro', 'label': 'Membro', 'aliases': ['membro'], 'username': 'demo_membro',
+     'grupo_visual': 'Experiência do Membro', 'ordem_visual': 40, 'icone': 'user',
+     'escopo_visual': 'Portal', 'descricao': 'Explore o portal pela perspectiva do membro.'},
 ]
 
 
-def _demo_profile_choices():
-    return [
-        {'nome': item['nome'], 'label': item['label']}
-        for item in DEMO_PROFILE_OPTIONS
-    ]
+def _demo_profile_groups():
+    grupos = {}
+    for perfil in sorted(DEMO_PROFILE_OPTIONS, key=lambda item: item['ordem_visual']):
+        grupos.setdefault(perfil['grupo_visual'], []).append(perfil)
+    return grupos.items()
 
 
 def _authenticate_demo_user(request, username):
@@ -110,7 +135,6 @@ def _demo_redirect_home(request, user=None):
 # View para login demo: seleção de perfil e login automático
 @never_cache
 @ensure_csrf_cookie
-@csrf_exempt
 def demo_login_view(request):
     if request.method == 'POST':
         perfil = request.POST.get('perfil')
@@ -126,7 +150,7 @@ def demo_login_view(request):
         else:
             messages.error(request, 'Usuário demo não encontrado. Tente "Resetar dados" e repita.')
     return render(request, 'demo/demo_login.html', {
-        'perfis': _demo_profile_choices()
+        'grupos_perfis': _demo_profile_groups()
     })
 
 # View para dashboard demo — redireciona para o dashboard real do sistema
@@ -136,7 +160,6 @@ def demo_dashboard_view(request):
 # View para trocar de perfil demo
 @never_cache
 @ensure_csrf_cookie
-@csrf_exempt
 def demo_trocar_perfil_view(request):
     if not request.user.username.startswith('demo_'):
         return redirect('demo:demo_login')
@@ -154,7 +177,7 @@ def demo_trocar_perfil_view(request):
         else:
             messages.error(request, 'Usuário demo não encontrado. Tente "Resetar dados" e repita.')
     return render(request, 'demo/demo_trocar_perfil.html', {
-        'perfis': _demo_profile_choices()
+        'grupos_perfis': _demo_profile_groups()
     })
 
 # View para resetar dados demo (apenas admin demo)

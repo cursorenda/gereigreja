@@ -64,54 +64,11 @@
     <div id="demo-banner" class="demo-banner">
         🧪 <strong>MODO DEMONSTRAÇÃO</strong> — Dados fictícios. Explore à vontade.
         &nbsp;|&nbsp;
-        <button type="button" data-bs-toggle="modal" data-bs-target="#modalTrocarPerfil" class="demo-banner-action">Trocar perfil</button>
+        <a href="{% url 'demo:demo_trocar_perfil' %}" class="demo-banner-link">Trocar perfil</a>
         &nbsp;|&nbsp;
         <a href="{% url 'demo:demo_reset' %}" class="demo-banner-link">Resetar dados</a>
     </div>
 
-    <!-- Modal Trocar Perfil Demo -->
-    <div class="modal fade" id="modalTrocarPerfil" tabindex="-1" aria-labelledby="modalTrocarPerfilLabel" aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header bg-warning text-dark border-0">
-                    <h5 class="modal-title fw-bold" id="modalTrocarPerfilLabel">🔄 Trocar Perfil — Modo Demonstração</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
-                </div>
-                <form method="post" action="{% url 'demo:demo_trocar_perfil' %}">
-                    {% csrf_token %}
-                    <div class="modal-body">
-                        <p class="text-muted small mb-3">Selecione o perfil que deseja explorar. O sistema carregará com as permissões deste perfil.</p>
-                        <div class="alert alert-info small py-2" role="alert">
-                            Se algum perfil demo falhar, use <strong>Resetar dados</strong> na barra amarela.
-                        </div>
-                        <div class="mb-3">
-                            <label for="modalPerfilSelect" class="form-label fw-semibold">Perfil</label>
-                            <select name="perfil" id="modalPerfilSelect" class="form-select" required>
-                                <option value="admin">Administrador</option>
-                                <option value="pastor regional">Pastor Regional</option>
-                                <option value="pastor local">Pastor Local</option>
-                                <option value="secretaria ministerial">Secretaria Ministerial</option>
-                                <option value="financeiro ministerial">Financeiro Ministerial</option>
-                                <option value="secretario local">Secretario Local</option>
-                                <option value="tesoureiro">Tesoureiro</option>
-                                <option value="superintendente ebd">Superintendente EBD</option>
-                                <option value="professor ebd">Professor EBD</option>
-                                <option value="recepcao">Equipe de Recepcao</option>
-                                <option value="eventos">Equipe de Eventos</option>
-                                <option value="midia">Equipe de Midia</option>
-                                <option value="membro">Membro</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="modal-footer border-0">
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
-                        <button type="submit" class="btn btn-primary fw-bold">Trocar perfil</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-    <!-- Fim Modal Trocar Perfil Demo -->
     <script>
     function adjustDemoBannerOffset() {
         var banner = document.getElementById('demo-banner');
