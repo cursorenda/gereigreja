@@ -39,12 +39,17 @@
                 <a class="btn btn-outline-primary btn-sm d-flex align-items-center" href="{% url 'secretaria:agrupar_grupos_preview' %}"><i class="fas fa-layer-group me-1"></i><span style="margin-left: 0.4em;">Atualizar Grupos/Casas</span></a>
             {% endif %}
             {% if request.user.is_staff %}
-                <a class="btn btn-danger btn-sm d-flex align-items-center" href="{% url 'secretaria:limpar_grupos_casa_vazios' %}" onclick="return confirm('Remover todos os grupos/casas vazios? Esta ação é irreversível.');">
+                <button type="submit" form="limpar-grupos-vazios" class="btn btn-danger btn-sm d-flex align-items-center" onclick="return confirm('Remover grupos/casas vazios da igreja da atuação? Esta ação é irreversível.');">
                     <i class="fas fa-trash-alt me-1"></i><span style="margin-left: 0.4em;">Limpar Grupos Vazios</span>
-                </a>
+                </button>
             {% endif %}
         </div>
     </form>
+    {% if request.user.is_staff %}
+        <form id="limpar-grupos-vazios" method="post" action="{% url 'secretaria:limpar_grupos_casa_vazios' %}">
+            {% csrf_token %}
+        </form>
+    {% endif %}
     <div class="table-responsive">
         <table class="table table-striped table-bordered table-hover table-sm">
             <thead class="table-light">

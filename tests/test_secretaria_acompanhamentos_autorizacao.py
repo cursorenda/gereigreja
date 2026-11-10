@@ -111,9 +111,17 @@ class AcompanhamentosAutorizacaoTest(TestCase):
             observacao='Visita membro B',
         )
 
+    def ativar_contexto_local(self, igreja):
+        resposta = self.client.post(
+            reverse('contas:contexto_atuacao'),
+            {'chave': f'pastor-local:igreja:{igreja.pk}'},
+        )
+        self.assertEqual(resposta.status_code, 302)
+
     def test_lista_acompanhamentos_filtra_por_igrejas_permitidas(self):
         """Pastor Local de Igreja A não vê acompanhamentos de Igreja B."""
         self.client.force_login(self.user_local_Igreja_A)
+        self.ativar_contexto_local(self.igreja_A)
         
         response = self.client.get(reverse('secretaria:acompanhamentos_visita'))
         
@@ -141,9 +149,7 @@ class AcompanhamentosAutorizacaoTest(TestCase):
         perfil_multi.igrejas_permitidas.add(self.igreja_A, self.igreja_B)
 
         self.client.force_login(user_multi)
-        session = self.client.session
-        session['igreja_ativa_id'] = self.igreja_A.pk
-        session.save()
+        self.ativar_contexto_local(self.igreja_A)
 
         response = self.client.get(reverse('secretaria:acompanhamentos_visita'))
 
@@ -156,6 +162,7 @@ class AcompanhamentosAutorizacaoTest(TestCase):
     def test_escolher_pessoa_filtra_por_igrejas_permitidas(self):
         """Pastor Local de Igreja A não vê membros de Igreja B."""
         self.client.force_login(self.user_local_Igreja_A)
+        self.ativar_contexto_local(self.igreja_A)
         
         response = self.client.get(reverse('secretaria:escolher_pessoa_para_acompanhamento'))
         

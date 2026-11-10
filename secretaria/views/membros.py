@@ -163,14 +163,20 @@ def lista_membros(request):  # noqa: E302
     return render(request, 'secretaria/lista_membros.html', context)
 
 
+@page_access_required('secretaria_pessoas')
 def detalhe_membro(request, membro_id):
+    """Exibe o detalhe de um membro dentro do escopo permitido."""
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
     from contas.constants import SECRETARIO_LOCAL, PASTOR_LOCAL
     pode_aprovar = False
     if _user_has_permission_level_or_higher(request.user, SECRETARIO_LOCAL) or _user_has_permission_level_or_higher(request.user, PASTOR_LOCAL):
         pode_aprovar = True
-    """View para visualização readonly de um membro."""
     ministerio = get_ministerio_or_error(request)
     allowed_churches = get_allowed_churches_for_membros(request.user)
+    if not request.user.is_superuser and not request.user.username.startswith('demo_'):
+        contexto = obter_contexto_atuacao_ativo(request)
+        if contexto and contexto.tipo in {'pastor-local', 'secretario-local'}:
+            allowed_churches = allowed_churches.filter(pk=contexto.igreja_id)
     membro = get_object_or_404(Membro, pk=membro_id, igreja__in=allowed_churches)
     # Impede visualização se o membro não pertence à igreja ativa
     if request.igreja_ativa and membro.igreja != request.igreja_ativa:

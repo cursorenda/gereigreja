@@ -990,10 +990,14 @@ def criar_visitante_parcial(request):
 # Acompanhamento de visita
 # ---------------------------------------------------------------------------
 
-@login_required
+@page_access_required('secretaria_acompanhamentos')
 def registrar_acompanhamento_visita(request, membro_id):
+    from ._helpers import igrejas_da_atuacao_secretaria
+
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
+    allowed_churches = igrejas_da_atuacao_secretaria(
+        request, get_allowed_churches_for_membros(request.user, ministerio),
+    )
     membro = get_object_or_404(Membro, pk=membro_id, igreja__in=allowed_churches)
     if request.method == 'POST':
         form = AcompanhamentoVisitaForm(request.POST)
@@ -1015,6 +1019,10 @@ def registrar_acompanhamento_visita(request, membro_id):
             'acompanhamentos': acompanhamentos,
         }
         return render(request, 'secretaria/registrar_acompanhamento_visita.html', context)
+    return render(request, 'secretaria/registrar_acompanhamento_visita.html', {
+        'form': form, 'membro': membro,
+        'acompanhamentos': AcompanhamentoVisita.objects.filter(membro=membro).order_by('-data'),
+    }, status=400)
 
 
 # ---------------------------------------------------------------------------

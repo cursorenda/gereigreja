@@ -9,11 +9,14 @@ from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count, Q
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_GET
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_GET, require_POST
 
+from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
 from core.decorators import page_access_required
 from core.utils import get_ministerio_or_error
 from secretaria.forms_grupocasa import GrupoCasaForm, VisitaGrupoCasaForm
@@ -27,7 +30,10 @@ from secretaria.utils import (
     is_admin_org,
 )
 
-from secretaria.views._helpers import is_admin_or_pastor, is_admin_or_pastor_local, get_request_scoped_churches
+from secretaria.views._helpers import (
+    get_request_scoped_churches, igrejas_da_atuacao_secretaria,
+    is_admin_or_pastor, is_admin_or_pastor_local,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -156,11 +162,22 @@ def buscar_pessoas_grupo_casa(request):
     })
 
 
-@login_required
+@require_POST
+@csrf_protect
 @staff_member_required
+@page_access_required('secretaria_grupos_casa', navegacional=False)
 def limpar_grupos_casa_vazios(request):
-    """Remove todos os grupos/casas sem moradores (pessoas). Protegido para admins/staff."""
-    qs = GrupoCasa.objects.annotate(num_pessoas=Count('pessoas'), num_visitas=Count('visitas'))
+    """Remove grupos vazios apenas na igreja da atuação local."""
+    contexto = obter_contexto_atuacao_ativo(request)
+    if (
+        contexto is None
+        or contexto.tipo not in {'pastor-local', 'secretario-local'}
+        or contexto.igreja_id != getattr(getattr(request, 'igreja_ativa', None), 'pk', None)
+    ):
+        raise PermissionDenied
+    qs = GrupoCasa.objects.filter(
+        igreja_id=contexto.igreja_id, igreja__ministerio_id=contexto.ministerio_id,
+    ).annotate(num_pessoas=Count('pessoas'))
     empty_qs = qs.filter(num_pessoas=0)
     total = empty_qs.count()
     deleted = 0
@@ -224,25 +241,32 @@ def lista_grupos_casa(request):
     return render(request, 'secretaria/grupocasa_list.html', context)
 
 
-@login_required
+def _igreja_para_agrupamento(request):
+    contexto = obter_contexto_atuacao_ativo(request)
+    igreja = getattr(request, 'igreja_ativa', None)
+    if (
+        contexto is None or contexto.tipo not in {'pastor-local', 'secretario-local'}
+        or igreja is None or contexto.igreja_id != igreja.pk
+        or contexto.ministerio_id != igreja.ministerio_id
+        or not get_allowed_churches_for_membros(request.user, igreja.ministerio).filter(pk=igreja.pk).exists()
+    ):
+        raise PermissionDenied
+    return igreja
+
+
+def _pessoas_para_agrupamento(request):
+    igreja = _igreja_para_agrupamento(request)
+    return Membro.objects.filter(
+        Q(rua__isnull=False) | Q(cep__isnull=False),
+        igreja=igreja, status_pessoa__nome__in=('Ativo', 'Desligado', 'Em Disciplina'),
+    ).order_by('rua', 'numero_casa', 'pk')
+
+
+@require_GET
 @page_access_required('secretaria_grupos_casa')
 def agrupar_grupos_preview(request):
     """Preview das mudanças que o agrupamento faria por endereço."""
-    ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
-
-    if request.igreja_ativa and allowed_churches.filter(pk=request.igreja_ativa.pk).exists():
-        people_qs = Membro.objects.filter(igreja=request.igreja_ativa)
-    elif allowed_churches.exists():
-        people_qs = Membro.objects.filter(igreja__in=allowed_churches)
-    elif is_admin_org(request.user):
-        people_qs = Membro.objects.filter(igreja__ministerio=ministerio)
-    else:
-        people_qs = Membro.objects.none()
-
-    status_permitidos = ['Ativo', 'Desligado', 'Em Disciplina']
-    people_qs = people_qs.filter(status_pessoa__nome__in=status_permitidos)
-    people_qs = people_qs.filter(Q(rua__isnull=False) | Q(cep__isnull=False)).order_by('rua', 'numero_casa')
+    people_qs = _pessoas_para_agrupamento(request)
 
     rows = agrupar_preview_for_queryset(people_qs.select_related('grupo_casa'))
     actionable_rows = [r for r in rows if r.get('is_actionable')]
@@ -268,34 +292,34 @@ def agrupar_grupos_preview(request):
     return render(request, 'secretaria/agrupar_grupos_preview.html', context)
 
 
-@login_required
-@page_access_required('secretaria_grupos_casa')
+@require_POST
+@csrf_protect
+@page_access_required('secretaria_grupos_casa', navegacional=False)
+@transaction.atomic
 def agrupar_grupos_apply(request):
     """Aplica o agrupamento (cria GrupoCasa e associa pessoas)."""
-    ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
-
-    if request.igreja_ativa and allowed_churches.filter(pk=request.igreja_ativa.pk).exists():
-        people_qs = Membro.objects.filter(igreja=request.igreja_ativa)
-    elif allowed_churches.exists():
-        people_qs = Membro.objects.filter(igreja__in=allowed_churches)
-    elif is_admin_org(request.user):
-        people_qs = Membro.objects.filter(igreja__ministerio=ministerio)
-    else:
-        people_qs = Membro.objects.none()
-
-    people_qs = people_qs.filter(Q(rua__isnull=False) | Q(cep__isnull=False)).order_by('rua', 'numero_casa')
-    rows = agrupar_preview_for_queryset(people_qs.select_related('grupo_casa'))
-    actionable_rows = [r for r in rows if r.get('is_actionable')]
-    selected_row_keys = set(request.POST.getlist('selected_rows')) if request.method == 'POST' else set()
-    if selected_row_keys:
-        to_apply = [r for r in actionable_rows if r.get('row_key') in selected_row_keys]
-    else:
-        to_apply = actionable_rows
+    people_qs = _pessoas_para_agrupamento(request)
+    if request.POST.keys() - {'csrfmiddlewaretoken', 'selected_rows'}:
+        return HttpResponseBadRequest('Seleção de agrupamento inválida.')
+    selecionadas = set(request.POST.getlist('selected_rows'))
+    rows = agrupar_preview_for_queryset(
+        people_qs.select_related('grupo_casa').select_for_update(of=('self', 'pessoa_ptr')),
+    )
+    aplicaveis = {r['row_key']: r for r in rows if r['is_actionable']}
+    if selecionadas - aplicaveis.keys():
+        return HttpResponseBadRequest('Seleção de agrupamento inválida ou desatualizada.')
+    to_apply = [r for chave, r in aplicaveis.items() if chave in selecionadas]
+    igreja_id = request.igreja_ativa.pk
+    grupos_ids = {r['target_group_id'] for r in to_apply if r['target_group_id']}
+    grupos_validos = set(GrupoCasa.objects.select_for_update().filter(
+        igreja_id=igreja_id, pk__in=grupos_ids,
+    ).values_list('pk', flat=True))
+    if grupos_validos != grupos_ids:
+        return HttpResponseBadRequest('A seleção contém um grupo fora da igreja da atuação.')
 
     result = {'created': 0, 'updated': 0, 'skipped_existing': 0}
     if to_apply:
-        result = agrupar_apply_from_preview(to_apply)
+        result = agrupar_apply_from_preview(to_apply, igreja_atuacao_id=igreja_id)
         messages.success(
             request,
             (
@@ -310,29 +334,29 @@ def agrupar_grupos_apply(request):
     return redirect('secretaria:lista_grupos_casa')
 
 
-@login_required
-@page_access_required('secretaria_grupos_casa')
+@require_POST
+@csrf_protect
+@page_access_required('secretaria_grupos_casa', navegacional=False)
+@transaction.atomic
 def reagrupar_grupo_casa(request, grupo_id):
     """Reagrupar moradores do GrupoCasa por endereço."""
-    ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
-    grupo = get_object_or_404(GrupoCasa, pk=grupo_id)
-
-    try:
-        if not (request.igreja_ativa and allowed_churches.filter(pk=request.igreja_ativa.pk).exists()) and allowed_churches.exists():
-            if not allowed_churches.filter(pk=grupo.igreja_id).exists() and not is_admin_org(request.user):
-                raise PermissionDenied('Sem permissão para reagrupar este grupo')
-    except PermissionDenied:
-        raise Http404()
-
-    people_qs = Membro.objects.filter(grupo_casa=grupo)
+    igreja = _igreja_para_agrupamento(request)
+    if request.POST.keys() - {'csrfmiddlewaretoken'}:
+        return HttpResponseBadRequest('Seleção de reagrupamento inválida.')
+    grupo = get_object_or_404(GrupoCasa.objects.select_for_update(), pk=grupo_id, igreja=igreja)
+    if grupo.pessoas.exclude(igreja=igreja).exists():
+        return HttpResponseBadRequest('O grupo contém pessoas fora da igreja da atuação.')
+    people_qs = Membro.objects.select_for_update(of=('self', 'pessoa_ptr')).filter(
+        grupo_casa=grupo, igreja=igreja,
+        status_pessoa__nome__in=('Ativo', 'Desligado', 'Em Disciplina'),
+    ).select_related('grupo_casa')
     people_qs = people_qs.filter(Q(rua__isnull=False) | Q(cep__isnull=False)).order_by('rua', 'numero_casa')
 
     rows = agrupar_preview_for_queryset(people_qs)
     to_apply = [r for r in rows if r.get('count', 0) >= 2]
 
     if to_apply:
-        result = agrupar_apply_from_preview(to_apply)
+        result = agrupar_apply_from_preview(to_apply, igreja_atuacao_id=igreja.pk)
         messages.success(
             request,
             (
@@ -347,27 +371,22 @@ def reagrupar_grupo_casa(request, grupo_id):
     return redirect('secretaria:detalhe_grupo_casa', grupo_id=grupo.id)
 
 
-@login_required
+@page_access_required('secretaria_grupos_casa')
 def detalhe_grupo_casa(request, grupo_id):
     """Detalhe de GrupoCasa; GET mostra membros e histórico de visitas, POST cria VisitaGrupoCasa."""
-    grupo = get_object_or_404(GrupoCasa, pk=grupo_id)
-    try:
-        ministerio = get_ministerio_or_error(request)
-        allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
-        if not (request.igreja_ativa and allowed_churches.filter(pk=request.igreja_ativa.pk).exists()) and allowed_churches.exists():
-            if not allowed_churches.filter(pk=grupo.igreja_id).exists() and not is_admin_org(request.user):
-                raise PermissionDenied('Sem permissão para acessar este grupo')
-    except PermissionDenied:
-        raise Http404()
+    ministerio = get_ministerio_or_error(request)
+    igrejas = igrejas_da_atuacao_secretaria(request, get_allowed_churches_for_membros(request.user, ministerio))
+    grupo = get_object_or_404(GrupoCasa, pk=grupo_id, igreja__in=igrejas)
 
     status_permitidos = ['Ativo', 'Desligado', 'Em Disciplina']
-    membros = grupo.pessoas.filter(status_pessoa__nome__in=status_permitidos).select_related('tipo_pessoa', 'status_pessoa')
+    membros = grupo.pessoas.filter(
+        igreja__in=igrejas, status_pessoa__nome__in=status_permitidos,
+    ).select_related('tipo_pessoa', 'status_pessoa')
     visitas = grupo.visitas.all().order_by('-data')[:50]
 
     if request.method == 'POST':
         form = VisitaGrupoCasaForm(request.POST)
         if form.is_valid():
-            from django.db import transaction
             with transaction.atomic():
                 visita = form.save(commit=False)
                 visita.grupo_casa = grupo

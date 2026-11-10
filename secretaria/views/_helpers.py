@@ -363,6 +363,22 @@ def _cargo_dentro_escopo_usuario(user, cargo):
 # Helper de queryset de membros/visitantes por escopo
 # ---------------------------------------------------------------------------
 
+def igrejas_da_atuacao_secretaria(request, igrejas):
+    """Restringe o escopo canônico à igreja de uma atuação local revalidada."""
+    from django.core.exceptions import PermissionDenied
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+
+    contexto = obter_contexto_atuacao_ativo(request)
+    igreja = getattr(request, 'igreja_ativa', None)
+    if (
+        contexto is None or contexto.tipo not in {'pastor-local', 'secretario-local'}
+        or igreja is None or contexto.igreja_id != igreja.pk
+        or contexto.ministerio_id != igreja.ministerio_id
+    ):
+        raise PermissionDenied
+    return igrejas.filter(pk=igreja.pk, ministerio_id=contexto.ministerio_id)
+
+
 def _membros_queryset_por_escopo(request):
     """Retorna queryset base de pessoas respeitando igreja_ativa e igrejas_permitidas."""
     if request.user.is_superuser:

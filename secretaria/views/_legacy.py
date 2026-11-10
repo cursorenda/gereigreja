@@ -1,5 +1,6 @@
 ﻿from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.db import transaction
 from django.shortcuts import redirect
 from django.db.models import Count
 @staff_member_required
@@ -28,29 +29,38 @@ from django.contrib.auth.decorators import login_required
 # --- BULK EDIT PESSOAS ---
 from django.shortcuts import render, redirect
 from secretaria.forms import PessoaBulkEditForm
+from core.decorators import page_access_required
+from ._helpers import igrejas_da_atuacao_secretaria
 
-@login_required
+@page_access_required('secretaria_pessoas')
+@transaction.atomic
 def bulk_edit_pessoas(request):
     from django.contrib import messages
-    from secretaria.models import Membro, MembroCargo
+    from django.http import HttpResponseBadRequest
+    from secretaria.models import Membro
+
+    igrejas = igrejas_da_atuacao_secretaria(request, get_allowed_churches_for_membros(request.user))
 
     if request.method == 'POST':
         # Converter para inteiros válidos
         raw_pessoa_ids = request.POST.getlist('pessoa_ids')
-        print('DEBUG pessoa_ids recebidos no POST:', raw_pessoa_ids)
-        pessoa_ids = []
+        pessoa_ids = set()
         for pid in raw_pessoa_ids:
             pid = pid.strip()
             try:
-                pessoa_ids.append(int(pid))
+                pessoa_ids.add(int(pid))
             except (ValueError, TypeError):
-                continue
+                return HttpResponseBadRequest('Seleção de pessoas inválida.')
         form = PessoaBulkEditForm(request.POST)
         if not pessoa_ids:
             messages.error(request, 'Nenhum membro selecionado para alteração.')
             return redirect('secretaria:lista_membros')
         if form.is_valid():
-            membros = Membro.objects.filter(chave__in=pessoa_ids)
+            membros = list(Membro.objects.select_for_update(of=('self', 'pessoa_ptr')).filter(
+                pk__in=pessoa_ids, igreja__in=igrejas,
+            ).order_by('pk'))
+            if {membro.pk for membro in membros} != pessoa_ids:
+                raise Http404
             alterados = 0
             for membro in membros:
                 data = form.cleaned_data
@@ -90,9 +100,13 @@ def bulk_edit_pessoas(request):
             return redirect('secretaria:lista_membros')
         else:
             messages.error(request, 'Corrija os erros no formulário.')
+            return render(request, 'secretaria/bulk_edit_pessoas.html', {'form': form, 'pessoa_ids': pessoa_ids})
     else:
         # Receber pessoa_ids via GET para manter seleção
         pessoa_ids = request.GET.getlist('pessoa_ids')
+        if any(not pk.isascii() or not pk.isdecimal() for pk in pessoa_ids):
+            return HttpResponseBadRequest('Seleção de pessoas inválida.')
+        pessoa_ids = list(Membro.objects.filter(pk__in=pessoa_ids, igreja__in=igrejas).values_list('pk', flat=True))
         return render(request, 'secretaria/bulk_edit_pessoas.html', {'form': PessoaBulkEditForm(), 'pessoa_ids': pessoa_ids})
 from django.contrib.auth.decorators import login_required
 
@@ -603,7 +617,8 @@ def redirect_pessoas(request):
 
 # --- VIEW: Desvincular usuário de membro ---
 @require_POST
-@login_required
+@page_access_required('secretaria_pessoas', navegacional=False)
+@transaction.atomic
 def desvincular_usuario_membro(request):
     """
     Desvincula o usuário do membro informado (via AJAX).
@@ -619,7 +634,10 @@ def desvincular_usuario_membro(request):
     if not membro_id:
         return JsonResponse({'success': False, 'msg': 'ID do membro não informado.'}, status=400)
     try:
-        membro = Membro.objects.get(pk=membro_id)
+        igrejas = igrejas_da_atuacao_secretaria(request, get_allowed_churches_for_membros(request.user))
+        membro = Membro.objects.select_for_update(of=('self', 'pessoa_ptr')).get(
+            pk=membro_id, igreja__in=igrejas,
+        )
         if not membro.usuario:
             return JsonResponse({'success': False, 'msg': 'Este membro não possui usuário vinculado.'}, status=400)
         membro.usuario = None
@@ -627,6 +645,8 @@ def desvincular_usuario_membro(request):
         return JsonResponse({'success': True, 'msg': 'Usuário desvinculado com sucesso.'})
     except Membro.DoesNotExist:
         return JsonResponse({'success': False, 'msg': 'Membro não encontrado.'}, status=404)
+    except (ValueError, TypeError):
+        return JsonResponse({'success': False, 'msg': 'ID do membro inválido.'}, status=400)
 
 
 
@@ -653,7 +673,7 @@ def cadastro_complementar(request, pessoa_id):
 
 
 # --- VIEWS DE AÇÕES RÁPIDAS DE ACOMPANHAMENTO ---
-@login_required
+@page_access_required('secretaria_acompanhamentos')
 def ver_acompanhamento_visita(request, acompanhamento_id):
     """
     Exibe os detalhes de um acompanhamento de visita.
@@ -665,6 +685,7 @@ def ver_acompanhamento_visita(request, acompanhamento_id):
     """
     ministerio = get_ministerio_or_error(request)
     allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
+    allowed_churches = igrejas_da_atuacao_secretaria(request, allowed_churches)
     acompanhamento = get_object_or_404(
         AcompanhamentoVisita,
         pk=acompanhamento_id,
@@ -673,7 +694,7 @@ def ver_acompanhamento_visita(request, acompanhamento_id):
     return render(request, 'secretaria/ver_acompanhamento_visita.html', {'acompanhamento': acompanhamento})
 
 
-@login_required
+@page_access_required('secretaria_acompanhamentos')
 def editar_acompanhamento_visita(request, acompanhamento_id):
     """
     Permite editar um acompanhamento de visita existente.
@@ -688,6 +709,7 @@ def editar_acompanhamento_visita(request, acompanhamento_id):
     """
     ministerio = get_ministerio_or_error(request)
     allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
+    allowed_churches = igrejas_da_atuacao_secretaria(request, allowed_churches)
     acompanhamento = get_object_or_404(
         AcompanhamentoVisita,
         pk=acompanhamento_id,
@@ -703,7 +725,7 @@ def editar_acompanhamento_visita(request, acompanhamento_id):
     return render(request, 'secretaria/editar_acompanhamento_visita.html', {'form': form, 'acompanhamento': acompanhamento})
 
 
-@login_required
+@page_access_required('secretaria_acompanhamentos')
 def excluir_acompanhamento_visita(request, acompanhamento_id):
     """
     Exclui um acompanhamento de visita.
@@ -718,6 +740,7 @@ def excluir_acompanhamento_visita(request, acompanhamento_id):
     """
     ministerio = get_ministerio_or_error(request)
     allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
+    allowed_churches = igrejas_da_atuacao_secretaria(request, allowed_churches)
     acompanhamento = get_object_or_404(
         AcompanhamentoVisita,
         pk=acompanhamento_id,

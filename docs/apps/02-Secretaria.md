@@ -186,6 +186,20 @@ Para Secretário Local e Pastor Local, a operação local da Secretaria exige cu
 
 O escopo desses papéis é por igreja concreta. Não existe expansão hierárquica automática: uma igreja Regional explicitamente vinculada não concede, por si só, acesso às Congregações subordinadas. Escopo local vazio falha fechado, e a ausência de uma igreja concreta permitida não autoriza a operação local.
 
+O detalhe de Pessoa aplica a política canônica `secretaria_pessoas` antes da restrição de atuação e da busca no escopo permitido. Essa aplicação corrige uma lacuna preexistente da rota e alinha o código ao contrato funcional acima. A política negada retorna `403`. Para uma atuação local compatível, Pessoa fora da igreja da atuação retorna `404`.
+
+Os dois autocompletes de Pessoa aplicam a mesma política e, no fluxo integrado, exigem atuação local válida. Os resultados ficam restritos à igreja concreta da atuação dentro do escopo autorizado. A falta de política ou de atuação válida retorna `403`. Esse ajuste alinha as buscas ao contrato de segurança e escopo já vigente.
+
+A limpeza de grupos vazios exige POST com CSRF, staff, a política `secretaria_grupos_casa` e atuação local válida. A operação se limita à igreja da atuação e preserva grupos com moradores ou visitas. A mudança de método alinha a ação ao contrato de segurança já vigente.
+
+A prévia de agrupamento consulta apenas Pessoas elegíveis na igreja da atuação local, sem aplicar alterações. A aplicação exige POST com CSRF e a política `secretaria_grupos_casa`. O servidor recalcula as opções dessa igreja e rejeita seleções inválidas antes de gravar. Grupos e vínculos são gravados em uma única transação.
+
+O reagrupamento de um grupo existente também exige POST com CSRF e a mesma política. O servidor valida o grupo e seus participantes na igreja da atuação antes de aplicar as alterações em uma transação.
+
+Edição em lote e desvinculação usam a política `secretaria_pessoas`. A edição em lote valida todas as Pessoas na igreja da atuação antes de gravar em uma transação. O detalhe de Grupo de Casa exige `secretaria_grupos_casa` e filtra tanto o grupo quanto seus participantes pela igreja da atuação. Listar e selecionar Pessoas, visualizar, registrar, editar e excluir acompanhamentos exige `secretaria_acompanhamentos` e restringe os dados à igreja da atuação. Escritas usam POST protegido por CSRF.
+
+Transferências, importação e Portal do Membro permanecem fora deste recorte.
+
 ## Admin Ministério
 
 Admin Ministério segue política distinta dos papéis locais. Para esse papel, `get_igrejas_selecionaveis()` pode disponibilizar as igrejas do próprio Ministério sem exigir que cada uma esteja em `PerfilUsuario.igrejas_permitidas`; isso não substitui a validação funcional de `pode_acessar_secretaria()`.

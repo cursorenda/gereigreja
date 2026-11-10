@@ -2,7 +2,7 @@ import hashlib
 
 # Função utilitária para aplicar agrupamento de grupos/casas a partir do preview
 from django.db import transaction
-def agrupar_apply_from_preview(rows, preserve_existing_links=True):
+def agrupar_apply_from_preview(rows, preserve_existing_links=True, *, igreja_atuacao_id=None):
     """
     Aplica agrupamento de grupos/casas a partir de uma lista de dicts (como gerado por agrupar_preview_for_queryset).
     Cria GrupoCasa e associa pessoas conforme necessário.
@@ -36,6 +36,8 @@ def agrupar_apply_from_preview(rows, preserve_existing_links=True):
     with transaction.atomic():
         for r in rows:
             igreja_id = r.get('igreja_id') or None
+            if igreja_atuacao_id is not None and igreja_id != igreja_atuacao_id:
+                raise ValueError('Agrupamento fora da igreja da atuação.')
             rua = r.get('rua') or None
             numero = r.get('numero') or None
             complemento = r.get('complemento') or None
@@ -50,6 +52,10 @@ def agrupar_apply_from_preview(rows, preserve_existing_links=True):
             ids = r.get('pessoas_ids', [])
             status_permitidos = ['Ativo', 'Desligado', 'Em Disciplina']
             persons_qs = Pessoa.objects.filter(pk__in=ids, status_pessoa__nome__in=status_permitidos)
+            if igreja_atuacao_id is not None:
+                persons_qs = persons_qs.filter(igreja_id=igreja_atuacao_id)
+                if persons_qs.count() != len(set(ids)):
+                    raise ValueError('Pessoas fora do escopo do agrupamento.')
             for p in persons_qs:
                 if not bairro_val and getattr(p, 'bairro_distrito', None):
                     bairro_val = p.bairro_distrito.strip()
@@ -74,6 +80,8 @@ def agrupar_apply_from_preview(rows, preserve_existing_links=True):
                     group = GrupoCasa.objects.get(pk=target_group_id, igreja_id=igreja_id)
                     created_flag = False
                 except GrupoCasa.DoesNotExist:
+                    if igreja_atuacao_id is not None:
+                        raise
                     group, created_flag = GrupoCasa.objects.get_or_create(
                         igreja_id=igreja_id,
                         rua=rua,
@@ -109,7 +117,8 @@ def agrupar_apply_from_preview(rows, preserve_existing_links=True):
                     try:
                         group.save()
                     except Exception:
-                        pass
+                        if igreja_atuacao_id is not None:
+                            raise
 
             for p in persons_qs:
                 if p.grupo_casa_id == group.id:
