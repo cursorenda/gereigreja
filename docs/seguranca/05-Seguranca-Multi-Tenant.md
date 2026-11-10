@@ -861,6 +861,8 @@ A interface deverá deixar claro quando operações dependem de contexto organiz
 
 O contexto não deverá ser invisível em operações cujo impacto possa atingir outra organização.
 
+Nas chaves centrais integradas ao Contexto de Atuação, uma atuação local exige a mesma igreja no contexto revalidado e no request. No seletor global, confirmar a mesma igreja preserva a atuação. Uma troca válida para outra igreja ou a limpeza da igreja ativa remove imediatamente a atuação local e encaminha para nova seleção. Atuações ministeriais não dependem dessa igualdade. A restrição de entrada não substitui a validação de tenant e igreja de cada objeto.
+
 ---
 
 # 43. Revogação de Contexto

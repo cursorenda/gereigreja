@@ -4567,7 +4567,7 @@ def transferencia_caixa_create(request):
 
 
 @login_required
-@page_access_required('financeiro')
+@page_access_required('financeiro', navegacional=False)
 def api_caixas_por_igreja(request, igreja_id):
     """API endpoint para retornar caixas de uma Igreja (para filtro dinâmico no JavaScript)"""
     from django.http import JsonResponse

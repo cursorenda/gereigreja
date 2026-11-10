@@ -559,6 +559,14 @@ A autorização poderá ser aplicada em:
 
 A escolha deverá seguir a arquitetura real do GereIgreja.
 
+## 21.1 Restrição de entrada por Contexto de Atuação
+
+Na Fase 2C2B-1, `page_access_required` aplica a política canônica primeiro. Para as chaves integradas, a entrada também exige uma atuação revalidada e compatível. A atuação restringe a entrada e nunca concede acesso. Nos papéis locais, a igreja do contexto deve coincidir com a igreja ativa no request. A troca global incompatível invalida a atuação local. O menu consulta a mesma decisão para as chaves integradas.
+
+A ausência de contexto válido encaminha a navegação aprovada pela política ao seletor. Escritas, APIs e entradas com atuação incompatível são negadas. A revalidação é reaproveitada apenas na requisição corrente. O resolver continua consultando a política canônica sem depender da sessão.
+
+Este recorte cobre a decisão de entrada nas chaves integradas. Ainda faltam os guards de objeto, as rotas especiais e a integração completa de Secretaria, Financeiro, Administração Ministerial e Portal do Membro. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
+
 ---
 
 # 22. Autorização no Frontend

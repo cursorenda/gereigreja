@@ -11,7 +11,7 @@ Família:
 Apps — Documentação Funcional
 
 Versão:
-1.3
+1.4
 
 Status:
 Oficial
@@ -237,9 +237,15 @@ A seleção explícita usa POST com CSRF. O servidor revalida a chave e resolve 
 
 Ao consultar a atuação ativa, o servidor limpa a chave se ela deixou de ser válida ou se a igreja ativa diverge da igreja do contexto local. A próxima escolha deve ser explícita. A lista desta etapa inclui apenas atuações integradas de Administração, Secretaria e Tesouraria ministeriais, Pastor Local, Secretário Local, Tesoureiro e Membro que o resolver atual considerar elegíveis. O fluxo do Demo permanece separado.
 
-### Planejado para a Fase 2C2 e etapas seguintes
+### Entregue na Fase 2C2B-1
 
-A interseção entre permissões reais e contexto ativo ainda precisa ser aplicada transversalmente às páginas, às operações e ao menu. A integração de Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanece pendente. A Fase 2C1 fica restrita à validação local até a implementação do enforcement na Fase 2C2. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
+Nas chaves integradas, o guard de página avalia primeiro a política canônica e depois restringe a entrada à atuação revalidada. Contextos locais exigem que a igreja da atuação corresponda à igreja ativa. Uma troca global para outra igreja ou para nenhuma igreja invalida imediatamente a atuação local e abre o seletor. As opções do menu associadas às chaves integradas consultam a mesma decisão do backend.
+
+Quando a política canônica aprova a entrada e falta uma atuação válida, a navegação segue para o seletor. Escritas e requisições de API são negadas. A atuação incompatível também é negada. O seletor e as rotas pessoais mantêm seus guards próprios.
+
+### Pendente nas próximas etapas
+
+A restrição transversal ainda depende das rotas da Secretaria fora do guard central, do escopo dos objetos, da importação, do Portal do Membro, das APIs e operações financeiras especiais e da administração ministerial fora das chaves centrais. A importação tem uma lacuna preexistente na vinculação da igreja da planilha ao tenant e à atuação. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. A Fase 2C2B-1 fica restrita à validação local. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
 
 ---
 
@@ -684,7 +690,7 @@ O acesso efetivo deve resultar de política centralizada, contexto correto e men
 
 **Documento:** `APP-09`
 
-**Versão:** `1.3`
+**Versão:** `1.4`
 
 **Status:** **OFICIAL**
 

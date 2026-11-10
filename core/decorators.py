@@ -156,16 +156,23 @@ def secretaria_dashboard_required(view_func):
     return user_passes_test_or_403(test_func)(view_func)
 
 
-def page_access_required(page_key):
-    """Protege uma view usando a matriz central de acesso por página."""
+def page_access_required(page_key, *, navegacional=True):
+    """Protege uma view. Rotas de dados optam por negar em vez de redirecionar."""
     def decorator(view_func):
         @login_required
         @wraps(view_func)
         def _wrapped_view(request, *args, **kwargs):
-            from contas.page_permissions import user_can_access_page
+            from contas.contexto_atuacao_enforcement import AcessoComContexto, avaliar_acesso_com_contexto
 
-            if user_can_access_page(request.user, page_key, request=request):
+            decisao = avaliar_acesso_com_contexto(request, page_key)
+            if decisao is AcessoComContexto.PERMITIDO:
                 return view_func(request, *args, **kwargs)
+            if (
+                decisao is AcessoComContexto.SEM_CONTEXTO
+                and navegacional
+                and request.method in ('GET', 'HEAD')
+            ):
+                return redirect('contas:contexto_atuacao')
 
             raise PermissionDenied("Você não tem permissão para acessar esta página.")
 

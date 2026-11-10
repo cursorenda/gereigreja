@@ -9,17 +9,17 @@
 {% load permissoes_hierarquia %}
 {% load igreja_tags %}
 
-{% user_can_access request.user 'dashboard_secretaria' as can_dashboard_secretaria %}
-{% user_can_access_any_tag request.user 'secretaria_pessoas' 'secretaria_transferencias' 'secretaria_cargos' 'secretaria_grupos_casa' 'secretaria_acompanhamentos' 'secretaria_tags' 'secretaria_relatorios' as can_section_secretaria %}
-{% user_can_access request.user 'recepcao_visitantes' as can_section_recepcao %}
-{% user_can_access_any_tag request.user 'agenda' 'eventos' as can_section_eventos %}
-{% user_can_access request.user 'escola_biblica' as can_section_ebd %}
-{% user_can_access request.user 'financeiro' as can_section_financeiro %}
-{% user_can_access_any_tag request.user 'lideranca_secretaria' 'lideranca_financeira' as can_section_lideranca %}
-{% user_can_access_any_tag request.user 'novidades_sistema' 'configuracoes_sistema' as can_section_sistema %}
-{% user_can_access request.user 'comunicacao_massa' as can_comunicacao_massa %}
-{% user_can_access request.user 'mural_avisos' as can_mural_avisos %}
-{% user_can_access request.user 'suporte' as can_suporte %}
+{% menu_permite_pagina 'dashboard_secretaria' as can_dashboard_secretaria %}
+{% menu_permite_pagina 'secretaria_pessoas' 'secretaria_transferencias' 'secretaria_cargos' 'secretaria_grupos_casa' 'secretaria_acompanhamentos' 'secretaria_tags' 'secretaria_relatorios' as can_section_secretaria %}
+{% menu_permite_pagina 'recepcao_visitantes' as can_section_recepcao %}
+{% menu_permite_pagina 'agenda' 'eventos' as can_section_eventos %}
+{% menu_permite_pagina 'escola_biblica' as can_section_ebd %}
+{% menu_permite_pagina 'financeiro' as can_section_financeiro %}
+{% menu_permite_pagina 'lideranca_secretaria' 'lideranca_financeira' as can_section_lideranca %}
+{% menu_permite_pagina 'novidades_sistema' 'configuracoes_sistema' as can_section_sistema %}
+{% menu_permite_pagina 'comunicacao_massa' as can_comunicacao_massa %}
+{% menu_permite_pagina 'mural_avisos' as can_mural_avisos %}
+{% menu_permite_pagina 'suporte' as can_suporte %}
 {% user_is_admin_ministerio request.user as is_admin_ministerio %}
 {% user_is_secretaria_leader_tag request.user as can_see_lideranca_secretaria %}
 {% user_is_finance_leader request.user as can_see_lideranca_financeira %}
@@ -140,7 +140,7 @@
                 Pessoas
             </a>
             {% endif %}
-            {% user_can_access request.user 'secretaria_relatorios' as can_secretaria_relatorios %}
+            {% menu_permite_pagina 'secretaria_relatorios' as can_secretaria_relatorios %}
             {% if can_dashboard_secretaria or can_secretaria_relatorios %}
             <a class="nav-link collapsed {% if '/secretaria/documentos/' in request.path or 'certificado-batismo' in request.path or 'certificado-apresentacao' in request.path or 'reuniao-membros' in request.path or 'carteirinha' in request.path %}active{% endif %}" href="#" data-bs-toggle="collapse" data-bs-target="#collapseDocumentosSecretaria" aria-expanded="{% if '/secretaria/documentos/' in request.path or 'certificado-batismo' in request.path or 'certificado-apresentacao' in request.path or 'reuniao-membros' in request.path or 'carteirinha' in request.path %}true{% else %}false{% endif %}" aria-controls="collapseDocumentosSecretaria">
                 <div class="sb-nav-link-icon"><i class="fas fa-folder-open"></i></div>
@@ -215,28 +215,28 @@
                 {% endif %}
             </a>
             {% endif %}
-            {% user_can_access request.user 'secretaria_cargos' as can_secretaria_cargos %}
+            {% menu_permite_pagina 'secretaria_cargos' as can_secretaria_cargos %}
             {% if can_secretaria_cargos %}
             <a class="nav-link {% if '/secretaria/cargos/' in request.path %}active{% endif %}" href="{% url 'secretaria:lista_cargos' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-id-badge"></i></div>
                 Cargos
             </a>
             {% endif %}
-            {% user_can_access request.user 'secretaria_grupos_casa' as can_secretaria_grupos %}
+            {% menu_permite_pagina 'secretaria_grupos_casa' as can_secretaria_grupos %}
             {% if can_secretaria_grupos %}
             <a class="nav-link {% if '/secretaria/grupos-casa/' in request.path %}active{% endif %}" href="{% url 'secretaria:lista_grupos_casa' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-house-user"></i></div>
                 Casas e Grupos
             </a>
             {% endif %}
-            {% user_can_access request.user 'secretaria_acompanhamentos' as can_secretaria_acompanhamentos %}
+            {% menu_permite_pagina 'secretaria_acompanhamentos' as can_secretaria_acompanhamentos %}
             {% if can_secretaria_acompanhamentos %}
             <a class="nav-link {% if '/secretaria/visitacao/' in request.path or 'acompanhamentos' in request.path %}active{% endif %}" href="{% url 'secretaria:central_visitacao' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-user-check"></i></div>
                 Central de Visitacao
             </a>
             {% endif %}
-            {% user_can_access request.user 'secretaria_tags' as can_secretaria_tags %}
+            {% menu_permite_pagina 'secretaria_tags' as can_secretaria_tags %}
             {% if can_secretaria_tags %}
             <a class="nav-link {% if '/secretaria/tags/' in request.path %}active{% endif %}" href="{% url 'secretaria:criar_tag' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-tags"></i></div>
@@ -277,7 +277,7 @@
             {% endif %}
             {% if can_section_eventos %}
             <div class="sb-sidenav-menu-heading">Agenda & Eventos</div>
-            {% user_can_access request.user 'agenda' as can_agenda %}
+            {% menu_permite_pagina 'agenda' as can_agenda %}
             {% if can_agenda %}
             <a class="nav-link {% if '/agenda/' in request.path %}active{% endif %}" href="{% url 'agenda:agenda' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-calendar-week"></i></div>
@@ -285,7 +285,7 @@
             </a>
             {% endif %}
 
-            {% user_can_access request.user 'eventos' as can_eventos %}
+            {% menu_permite_pagina 'eventos' as can_eventos %}
             {% if can_eventos %}
             <a class="nav-link {% if '/eventos/' in request.path %}active{% endif %}" href="{% url 'eventos:lista_eventos' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-calendar-alt"></i></div>
@@ -382,7 +382,7 @@
         {# Seção Sistema: Novidades e Configurações do Sistema #}
         {% if request.user.is_authenticated and not request.user.is_superuser and can_section_sistema %}
             <div class="sb-sidenav-menu-heading">Sistema</div>
-            {% user_can_access request.user 'novidades_sistema' as can_novidades_sistema %}
+            {% menu_permite_pagina 'novidades_sistema' as can_novidades_sistema %}
             {% if can_novidades_sistema %}
             <a class="nav-link {% if '/configuracao/novidades/' in request.path %}active{% endif %}" href="{% url 'configuracao:lista_atualizacoes_sistema' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-bullhorn"></i></div>

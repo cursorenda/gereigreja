@@ -2650,6 +2650,8 @@ def _minha_assinatura_legado(request):
 @login_required
 @require_POST
 def set_active_church(request):
+    from contas.contexto_atuacao_sessao import invalidar_contexto_ao_trocar_igreja
+
     requested_value = (request.POST.get('igreja_id_selector') or '').strip()
     previous_church_id = getattr(getattr(request, 'igreja_ativa', None), 'pk', None)
     perfil = getattr(request.user, 'perfil', None)
@@ -2672,12 +2674,15 @@ def set_active_church(request):
     }
 
     if requested_value in ('', 'todas'):
+        contexto_invalidado = invalidar_contexto_ao_trocar_igreja(request, None)
         request.session.pop('igreja_ativa_id', None)
         logger.info(
             "Contexto de igreja removido",
             extra={**log_context, 'new_church_id': None, 'result': 'cleared'},
         )
         messages.info(request, "Contexto de igreja removido.")
+        if contexto_invalidado:
+            return redirect('contas:contexto_atuacao')
         return HttpResponseRedirect(redirect_url)
 
     try:
@@ -2698,6 +2703,7 @@ def set_active_church(request):
         messages.error(request, "Igreja selecionada inválida ou não permitida.")
         return HttpResponseRedirect(redirect_url)
 
+    contexto_invalidado = invalidar_contexto_ao_trocar_igreja(request, igreja_selecionada.pk)
     request.session['igreja_ativa_id'] = igreja_selecionada.pk
     request.session.modified = True
     logger.info(
@@ -2705,6 +2711,8 @@ def set_active_church(request):
         extra={**log_context, 'new_church_id': igreja_selecionada.pk, 'result': 'success'},
     )
     messages.success(request, f"Contexto alterado para a igreja: {igreja_selecionada.nome_igreja}.")
+    if contexto_invalidado:
+        return redirect('contas:contexto_atuacao')
     return HttpResponseRedirect(redirect_url)
 
 

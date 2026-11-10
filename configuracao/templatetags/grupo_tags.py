@@ -11,7 +11,7 @@ register = template.Library()
 
 @register.simple_tag(takes_context=True)
 def apresentacao_contexto_atuacao(context):
-    from contas.contexto_atuacao_sessao import contextos_integrados, obter_contexto_atuacao_ativo
+    from contas.contexto_atuacao_sessao import contextos_integrados_da_requisicao, obter_contexto_atuacao_ativo
 
     request = context.get('request')
     if request is None or not request.user.is_authenticated or request.user.is_superuser:
@@ -19,8 +19,8 @@ def apresentacao_contexto_atuacao(context):
     if request.user.username.startswith('demo_'):
         return {}
 
-    contextos = contextos_integrados(request.user)
-    ativo = obter_contexto_atuacao_ativo(request, contextos_revalidados=contextos)
+    contextos = contextos_integrados_da_requisicao(request)
+    ativo = obter_contexto_atuacao_ativo(request)
     return {'ativo': ativo, 'pode_trocar': bool(contextos)}
 
 

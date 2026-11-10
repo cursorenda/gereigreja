@@ -7,7 +7,7 @@ from django.views.decorators.http import require_http_methods
 
 from .contexto_atuacao_sessao import (
     ativar_contexto_atuacao,
-    contextos_integrados,
+    contextos_integrados_da_requisicao,
     obter_contexto_atuacao_ativo,
 )
 
@@ -29,8 +29,8 @@ def selecionar_contexto_atuacao(request):
         messages.error(request, 'Essa atuação não está disponível. Escolha uma atuação válida.')
         return redirect('contas:contexto_atuacao')
 
-    contextos = contextos_integrados(request.user)
-    obter_contexto_atuacao_ativo(request, contextos_revalidados=contextos)
+    contextos = contextos_integrados_da_requisicao(request)
+    obter_contexto_atuacao_ativo(request)
     if not contextos:
         return redirect('contas:aguardando_acesso')
     return render(request, 'contas/contexto_atuacao.html', {'contextos_atuacao': contextos})

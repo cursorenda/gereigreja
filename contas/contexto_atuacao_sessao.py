@@ -31,8 +31,20 @@ def contextos_integrados(user):
     return tuple(ctx for ctx in resolver_contextos_atuacao(user) if _contexto_integrado(ctx))
 
 
+def contextos_integrados_da_requisicao(request):
+    if not hasattr(request, '_contextos_atuacao_disponiveis'):
+        request._contextos_atuacao_disponiveis = contextos_integrados(request.user)
+    return request._contextos_atuacao_disponiveis
+
+
+def _invalidar_memo(request):
+    if hasattr(request, '_contexto_atuacao_ativo'):
+        del request._contexto_atuacao_ativo
+
+
 def limpar_contexto_atuacao(request):
     request.session.pop(CONTEXTO_ATUACAO_SESSION_KEY, None)
+    _invalidar_memo(request)
 
 
 def ativar_contexto_atuacao(request, chave):
@@ -44,21 +56,32 @@ def ativar_contexto_atuacao(request, chave):
     if contexto.tipo in _TIPOS_LOCAIS:
         dados['igreja_ativa_id'] = contexto.igreja_id
     request.session.update(dados)
+    _invalidar_memo(request)
     return contexto
 
 
-def obter_contexto_atuacao_ativo(request, *, contextos_revalidados=None):
-    if CONTEXTO_ATUACAO_SESSION_KEY not in request.session:
-        return None
-    chave = request.session[CONTEXTO_ATUACAO_SESSION_KEY]
-    if contextos_revalidados is None:
-        contexto = obter_contexto_atuacao(request.user, chave)
-    else:
-        contexto = next((ctx for ctx in contextos_revalidados if ctx.chave == chave), None)
-    if not _contexto_integrado(contexto) or (
-        contexto.tipo in _TIPOS_LOCAIS
-        and request.session.get('igreja_ativa_id') != contexto.igreja_id
-    ):
-        limpar_contexto_atuacao(request)
-        return None
+def obter_contexto_atuacao_ativo(request):
+    if hasattr(request, '_contexto_atuacao_ativo'):
+        return request._contexto_atuacao_ativo
+
+    contexto = None
+    if CONTEXTO_ATUACAO_SESSION_KEY in request.session:
+        chave = request.session[CONTEXTO_ATUACAO_SESSION_KEY]
+        contextos = contextos_integrados_da_requisicao(request)
+        contexto = next((ctx for ctx in contextos if ctx.chave == chave), None)
+        if contexto is None or (
+            contexto.tipo in _TIPOS_LOCAIS
+            and request.session.get('igreja_ativa_id') != contexto.igreja_id
+        ):
+            limpar_contexto_atuacao(request)
+            contexto = None
+    request._contexto_atuacao_ativo = contexto
     return contexto
+
+
+def invalidar_contexto_ao_trocar_igreja(request, igreja_id):
+    contexto = obter_contexto_atuacao_ativo(request)
+    if contexto is None or contexto.tipo not in _TIPOS_LOCAIS or contexto.igreja_id == igreja_id:
+        return False
+    limpar_contexto_atuacao(request)
+    return True

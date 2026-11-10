@@ -62,7 +62,7 @@ def _serialize_selected_people(people_qs):
 
 
 @login_required
-@page_access_required('secretaria_grupos_casa')
+@page_access_required('secretaria_grupos_casa', navegacional=False)
 @require_GET
 def buscar_pessoas_grupo_casa(request):
     """Busca paginada de pessoas para vincular em Grupo/Casa, respeitando escopo do usuário."""
