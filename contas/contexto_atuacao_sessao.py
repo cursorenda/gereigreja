@@ -6,6 +6,7 @@ from .contexto_atuacao import obter_contexto_atuacao, resolver_contextos_atuacao
 
 
 CONTEXTO_ATUACAO_SESSION_KEY = 'contexto_atuacao'
+CONTEXTO_MEMBRO_PESSOA_SESSION_KEY = 'contexto_membro_pessoa'
 _TIPOS_LOCAIS = frozenset({'pastor-local', 'secretario-local', 'tesoureiro'})
 _TIPOS_INTEGRADOS = _TIPOS_LOCAIS | {
     'admin-ministerio', 'secretaria-ministerial', 'tesouraria-ministerial', 'membro',
@@ -56,6 +57,18 @@ def ativar_contexto_atuacao(request, chave):
     if contexto.tipo in _TIPOS_LOCAIS:
         dados['igreja_ativa_id'] = contexto.igreja_id
     request.session.update(dados)
+    if contexto.tipo == 'membro':
+        from secretaria.models import Pessoa
+
+        pessoa_id = Pessoa.objects.filter(
+            usuario_id=request.user.pk,
+            igreja__ministerio_id=contexto.ministerio_id,
+        ).values_list('pk', flat=True).first()
+        if pessoa_id is not None:
+            request.session[CONTEXTO_MEMBRO_PESSOA_SESSION_KEY] = {
+                'source': 'linked',
+                'pessoa_id': pessoa_id,
+            }
     _invalidar_memo(request)
     return contexto
 

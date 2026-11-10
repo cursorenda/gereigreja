@@ -15,6 +15,7 @@ from contas.constants import (
     SECRETARIO_LOCAL,
     TESOUREIRO,
 )
+from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
 from configuracao.models import (
     AssinaturaMinisterio,
     Departamento,
@@ -84,6 +85,21 @@ class SecretariaRootAuthorizationTests(TestCase):
             session.pop('igreja_ativa_id', None)
         else:
             session['igreja_ativa_id'] = igreja.pk
+        grupos = set(user.groups.values_list('name', flat=True))
+        if PASTOR_LOCAL in grupos and igreja is not None:
+            contexto = f'pastor-local:igreja:{igreja.pk}'
+        elif SECRETARIO_LOCAL in grupos and igreja is not None:
+            contexto = f'secretario-local:igreja:{igreja.pk}'
+        elif ADMIN_MINISTERIO in grupos:
+            contexto = f'admin-ministerio:ministerio:{self.ministerio.pk}'
+        elif MEMBRO_COMUM in grupos:
+            contexto = f'membro:ministerio:{self.ministerio.pk}'
+        else:
+            contexto = None
+        if contexto:
+            session[CONTEXTO_ATUACAO_SESSION_KEY] = contexto
+        else:
+            session.pop(CONTEXTO_ATUACAO_SESSION_KEY, None)
         session.save()
         return self.client.get(self.url_secretaria)
 

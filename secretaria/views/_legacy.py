@@ -4455,52 +4455,111 @@ def adicionar_historico_status_manual(request, membro_id=None): # noqa: E302
 # --- FIM VIEW HISTÓRICO MANUAL ---
 
 # --- NOVA VIEW PARA O PORTAL DO MEMBRO COMUM ---
-@login_required
+@page_access_required('portal_membro')
 def portal_membro(request):
     """Portal do membro com visão consolidada e atalhos úteis."""
+    from django.core.exceptions import PermissionDenied
     from django.db.models import Sum
     from django.urls import reverse
     from comunicacao.models import Aviso
     from eventos.models import Evento, ParticipacaoEvento
     from notificacoes.models import Notificacao
     from escola_biblica.models import Aluno, CadastroAluno, Licao, Turma
-    from contas.page_permissions import user_can_access_page
-    from configuracao.models import ConfiguracaoSistema
+    from contas.contexto_atuacao_sessao import (
+        CONTEXTO_MEMBRO_PESSOA_SESSION_KEY,
+        obter_contexto_atuacao_ativo,
+    )
+    from contas.contexto_atuacao_enforcement import (
+        AcessoComContexto,
+        avaliar_acesso_com_contexto,
+    )
+    from configuracao.models import ConfiguracaoSistema, Ministerio
 
-    ministerio = get_ministerio_or_error(request)
+    contexto = obter_contexto_atuacao_ativo(request)
+    if contexto is None or contexto.tipo != 'membro':
+        raise PermissionDenied("O Portal exige uma atuação Membro válida.")
+
+    ministerio = Ministerio.objects.filter(
+        pk=contexto.ministerio_id,
+        ativo=True,
+    ).first()
+    if ministerio is None:
+        raise PermissionDenied("O ministério da atuação Membro não está disponível.")
+
     hoje = timezone.now().date()
     agora = timezone.now()
     membro_obj = None
+
+    marcador_identidade = request.session.get(CONTEXTO_MEMBRO_PESSOA_SESSION_KEY)
+    membro_vinculado = getattr(request.user, 'membro_secretaria', None)
+    if membro_vinculado:
+        igreja_membro = getattr(membro_vinculado, 'igreja', None)
+        marcador_compativel = (
+            marcador_identidade is None
+            or (
+                isinstance(marcador_identidade, dict)
+                and marcador_identidade.get('pessoa_id') == membro_vinculado.pk
+            )
+        )
+        if (
+            igreja_membro
+            and igreja_membro.ministerio_id == contexto.ministerio_id
+            and marcador_compativel
+        ):
+            membro_obj = membro_vinculado
+            request.session[CONTEXTO_MEMBRO_PESSOA_SESSION_KEY] = {
+                'source': 'linked',
+                'pessoa_id': membro_obj.pk,
+            }
+    elif (
+        marcador_identidade is None
+        or (
+            isinstance(marcador_identidade, dict)
+            and marcador_identidade.get('source') == 'fallback'
+        )
+    ):
+        email = (request.user.email or '').strip()
+        if email:
+            candidatas = list(
+                Membro.objects.filter(
+                    email__iexact=email,
+                    igreja__ministerio_id=contexto.ministerio_id,
+                    usuario__isnull=True,
+                ).select_related('igreja')[:2]
+            )
+            if (
+                len(candidatas) == 1
+                and (
+                    marcador_identidade is None
+                    or marcador_identidade.get('pessoa_id') == candidatas[0].pk
+                )
+            ):
+                membro_obj = candidatas[0]
+                request.session[CONTEXTO_MEMBRO_PESSOA_SESSION_KEY] = {
+                    'source': 'fallback',
+                    'pessoa_id': membro_obj.pk,
+                }
+
+    if membro_obj is None:
+        messages.warning(
+            request,
+            "Seu cadastro pessoal ainda não está vinculado de forma segura. Peça à secretaria para revisar o vínculo.",
+        )
+        return render(request, 'secretaria/portal_membro.html', {
+            'titulo_pagina': 'Meu Portal',
+            'portal_reduzido': True,
+            'mensagem_portal': (
+                "Aguardando vínculo seguro com seu cadastro de pessoa. "
+                "Nenhum dado pessoal foi carregado."
+            ),
+        })
+
+    igreja_contexto = membro_obj.igreja
 
     # Lê configurações do ministério (URLs devocionais, etc.)
     _config = ConfiguracaoSistema.objects.filter(ministerio=ministerio).first()
     _biblia_url = (_config.url_biblia_online if _config and _config.url_biblia_online else 'https://www.bibliaonline.com.br/')
     _harpa_url = reverse('hinario:lista')
-
-    # Prioriza vínculo direto com Pessoa/Membro para evitar ambiguidade por e-mail.
-    membro_vinculado = getattr(request.user, 'membro_secretaria', None)
-    if membro_vinculado and getattr(membro_vinculado, 'igreja', None) and membro_vinculado.igreja.ministerio_id == ministerio.id:
-        membro_obj = membro_vinculado
-    else:
-        try:
-            membro_obj = Membro.objects.get(email__iexact=request.user.email, igreja__ministerio=ministerio)
-        except Membro.DoesNotExist:
-            membro_obj = None
-
-    igrejas_permitidas = get_allowed_churches_for_membros(request.user, ministerio)
-    igreja_contexto = None
-    if getattr(request, 'igreja_ativa', None) and igrejas_permitidas.filter(pk=request.igreja_ativa.pk).exists():
-        igreja_contexto = request.igreja_ativa
-    elif membro_obj and membro_obj.igreja_id:
-        igreja_contexto = membro_obj.igreja
-    elif igrejas_permitidas.exists():
-        igreja_contexto = igrejas_permitidas.first()
-
-    if membro_obj is None:
-        messages.warning(
-            request,
-            "Não encontramos seu cadastro de pessoa vinculado a este usuário. O portal foi carregado com dados da conta; para completar, peça o vínculo à secretaria.",
-        )
 
     # Comunicação e notificações
     avisos_qs = Aviso.objects.filter(
@@ -4509,10 +4568,9 @@ def portal_membro(request):
     ).filter(
         Q(data_expiracao__isnull=True) | Q(data_expiracao__gte=hoje)
     )
-    if igreja_contexto:
-        avisos_qs = avisos_qs.filter(Q(igrejas_destino__isnull=True) | Q(igrejas_destino=igreja_contexto)).distinct()
-    else:
-        avisos_qs = avisos_qs.filter(igrejas_destino__isnull=True).distinct()
+    avisos_qs = avisos_qs.filter(
+        Q(igrejas_destino__isnull=True) | Q(igrejas_destino=igreja_contexto),
+    ).distinct()
     avisos_recentes = avisos_qs.order_by('-data_publicacao')[:5]
 
     notificacoes_qs = Notificacao.objects.filter(user=request.user, ministerio=ministerio).order_by('-created_at')
@@ -4520,64 +4578,76 @@ def portal_membro(request):
     notificacoes_nao_lidas = notificacoes_qs.filter(is_read=False).count()
 
     # Eventos e participações
-    eventos_qs = Evento.objects.none()
-    if igreja_contexto:
-        eventos_qs = Evento.objects.filter(igreja=igreja_contexto, data_inicio__gte=agora).order_by('data_inicio')
+    eventos_qs = Evento.objects.filter(
+        igreja=igreja_contexto,
+        data_inicio__gte=agora,
+    ).order_by('data_inicio')
     proximos_eventos = eventos_qs[:6]
 
-    minhas_participacoes = ParticipacaoEvento.objects.none()
-    if membro_obj:
-        minhas_participacoes = ParticipacaoEvento.objects.filter(
-            membro=membro_obj,
-            evento__igreja=igreja_contexto if igreja_contexto else None,
-            evento__data_inicio__gte=agora,
-        ).select_related('evento').order_by('evento__data_inicio')
-        if not igreja_contexto:
-            minhas_participacoes = ParticipacaoEvento.objects.filter(
-                membro=membro_obj,
-                evento__data_inicio__gte=agora,
-            ).select_related('evento').order_by('evento__data_inicio')
+    minhas_participacoes = ParticipacaoEvento.objects.filter(
+        membro=membro_obj,
+        evento__igreja=igreja_contexto,
+        evento__data_inicio__gte=agora,
+    ).select_related('evento').order_by('evento__data_inicio')
 
     # Financeiro pessoal
-    contribuicoes_qs = Receitas.objects.none()
-    total_contribuicoes_ano = 0
-    if membro_obj:
-        contribuicoes_qs = Receitas.objects.filter(membro=membro_obj).order_by('-data')
-        total_contribuicoes_ano = (
-            contribuicoes_qs.filter(data__year=hoje.year).aggregate(total=Sum('valor'))['total']
-            or 0
-        )
+    contribuicoes_qs = Receitas.objects.filter(
+        membro=membro_obj,
+        igreja=igreja_contexto,
+    ).order_by('-data')
+    total_contribuicoes_ano = (
+        contribuicoes_qs.filter(data__year=hoje.year).aggregate(total=Sum('valor'))['total']
+        or 0
+    )
     contribuicoes_recentes = contribuicoes_qs[:6]
 
     # EBD: aluno e professor
-    matriculas_ativas_qs = Aluno.objects.none()
-    cadastros_ebd_qs = CadastroAluno.objects.none()
-    turmas_professor_qs = Turma.objects.none()
-    proximas_licoes_aluno = Licao.objects.none()
-    proximas_licoes_professor = Licao.objects.none()
+    cadastros_ebd_qs = CadastroAluno.objects.filter(
+        pessoa_id=membro_obj.pk,
+        igreja=igreja_contexto,
+    ).order_by('nome')
+    matriculas_ativas_qs = Aluno.objects.filter(
+        cadastro__pessoa_id=membro_obj.pk,
+        cadastro__igreja=igreja_contexto,
+        ativo=True,
+    ).filter(
+        Q(turma__igreja=igreja_contexto)
+        | Q(turma__igreja__isnull=True, turma__classe__igreja=igreja_contexto)
+    ).select_related('turma', 'turma__classe', 'turma__ano_letivo')
+    turmas_professor_qs = Turma.objects.filter(
+        membros__pk=membro_obj.pk,
+    ).filter(
+        Q(igreja=igreja_contexto)
+        | Q(igreja__isnull=True, classe__igreja=igreja_contexto)
+    ).distinct()
 
-    if membro_obj:
-        cadastros_ebd_qs = CadastroAluno.objects.filter(pessoa_id=membro_obj.pk).order_by('nome')
-        matriculas_ativas_qs = Aluno.objects.filter(cadastro__pessoa_id=membro_obj.pk, ativo=True).select_related(
-            'turma', 'turma__classe', 'turma__ano_letivo'
-        )
-        turmas_professor_qs = Turma.objects.filter(membros__pk=membro_obj.pk).distinct()
+    proximas_licoes_aluno = Licao.objects.filter(
+        turma__alunos__cadastro__pessoa_id=membro_obj.pk,
+        turma__alunos__cadastro__igreja=igreja_contexto,
+        data__gte=hoje,
+    ).filter(
+        Q(turma__igreja=igreja_contexto)
+        | Q(turma__igreja__isnull=True, turma__classe__igreja=igreja_contexto)
+    ).select_related('turma').distinct().order_by('data')[:5]
 
-        proximas_licoes_aluno = Licao.objects.filter(
-            turma__alunos__cadastro__pessoa_id=membro_obj.pk,
-            data__gte=hoje,
-        ).select_related('turma').distinct().order_by('data')[:5]
-
-        proximas_licoes_professor = Licao.objects.filter(
-            professor_id=membro_obj.pk,
-            data__gte=hoje,
-        ).select_related('turma').order_by('data')[:5]
+    proximas_licoes_professor = Licao.objects.filter(
+        professor_id=membro_obj.pk,
+        professor__igreja=igreja_contexto,
+        data__gte=hoje,
+    ).filter(
+        Q(turma__igreja=igreja_contexto)
+        | Q(turma__igreja__isnull=True, turma__classe__igreja=igreja_contexto)
+    ).select_related('turma').order_by('data')[:5]
 
     total_ebd_vinculos = matriculas_ativas_qs.count() + turmas_professor_qs.count()
 
     # Atalhos condicionados por permissão/papel
-    can_open_mural = user_can_access_page(request.user, 'comunicacao')
-    can_open_eventos = user_can_access_page(request.user, 'eventos')
+    can_open_mural = (
+        avaliar_acesso_com_contexto(request, 'comunicacao') is AcessoComContexto.PERMITIDO
+    )
+    can_open_eventos = (
+        avaliar_acesso_com_contexto(request, 'eventos') is AcessoComContexto.PERMITIDO
+    )
 
     atalhos = [
         {

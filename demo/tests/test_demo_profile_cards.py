@@ -7,7 +7,10 @@ from django.contrib.auth.models import Group
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from contas.constants import ADMIN_MINISTERIO, MEMBRO_COMUM
+from contas.constants import ADMIN_MINISTERIO, MEMBRO_COMUM, PASTOR_LOCAL
+from contas.contexto_atuacao import obter_contexto_atuacao
+from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
+from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from demo.views import DEMO_PROFILE_OPTIONS, _demo_profile_groups, _resolve_demo_username
 
 
@@ -66,8 +69,22 @@ class DemoProfileCardTests(TestCase):
         user_model = get_user_model()
         cls.admin = user_model.objects.create_user(username='demo_admin', password='demo123')
         cls.member = user_model.objects.create_user(username='demo_membro', password='demo123')
+        cls.pastor = user_model.objects.create_user(username='demo_pastor_local', password='demo123')
         cls.admin.groups.add(Group.objects.get_or_create(name=ADMIN_MINISTERIO)[0])
         cls.member.groups.add(Group.objects.get_or_create(name=MEMBRO_COMUM)[0])
+        cls.pastor.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
+        cls.ministerio = Ministerio.objects.create(
+            nome_fantasia='Ministério Demo',
+            administrador_principal=cls.admin,
+            ativo=True,
+        )
+        cls.igreja = Igreja.objects.create(
+            ministerio=cls.ministerio,
+            nome_igreja='Igreja Demo',
+        )
+        PerfilUsuario.objects.create(user=cls.member, ministerio=cls.ministerio)
+        perfil_pastor = PerfilUsuario.objects.create(user=cls.pastor, ministerio=cls.ministerio)
+        perfil_pastor.igrejas_permitidas.add(cls.igreja)
 
     def setUp(self):
         self.client = Client(enforce_csrf_checks=True)
@@ -111,3 +128,41 @@ class DemoProfileCardTests(TestCase):
         response = self.client.post(url, {**profile, 'csrfmiddlewaretoken': token})
         self.assertRedirects(response, reverse('secretaria:portal_membro'), fetch_redirect_response=False)
         self.assertEqual(self.client.session[SESSION_KEY], str(self.member.pk))
+
+    def test_switch_pastor_to_member_replaces_user_and_activates_its_context(self):
+        self.client.force_login(self.pastor)
+        session = self.client.session
+        session[CONTEXTO_ATUACAO_SESSION_KEY] = f'pastor-local:igreja:{self.igreja.pk}'
+        session['igreja_ativa_id'] = self.igreja.pk
+        session.save()
+
+        url = reverse('demo:demo_trocar_perfil')
+        token = self.get_card_token(url)
+        response = self.client.post(
+            url,
+            {'perfil': 'membro', 'csrfmiddlewaretoken': token},
+        )
+
+        self.assertRedirects(response, reverse('secretaria:portal_membro'), fetch_redirect_response=False)
+        session = self.client.session
+        self.assertEqual(session[SESSION_KEY], str(self.member.pk))
+        contexto_membro = f'membro:ministerio:{self.ministerio.pk}'
+        self.assertEqual(session[CONTEXTO_ATUACAO_SESSION_KEY], contexto_membro)
+        self.assertIsNotNone(obter_contexto_atuacao(self.member, contexto_membro))
+
+    def test_switch_member_to_other_demo_profile_clears_member_context(self):
+        self.client.force_login(self.member)
+        session = self.client.session
+        session[CONTEXTO_ATUACAO_SESSION_KEY] = f'membro:ministerio:{self.ministerio.pk}'
+        session.save()
+
+        url = reverse('demo:demo_trocar_perfil')
+        token = self.get_card_token(url)
+        response = self.client.post(
+            url,
+            {'perfil': 'pastor local', 'csrfmiddlewaretoken': token},
+        )
+
+        session = self.client.session
+        self.assertEqual(session[SESSION_KEY], str(self.pastor.pk))
+        self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, session)

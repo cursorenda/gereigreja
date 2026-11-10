@@ -267,6 +267,8 @@
 
                 {# --- Links de Configuração da Ministério (SÓ PARA NÃO SUPERUSUÁRIOS E NO GRUPO CERTO) --- #}
                 {% if not user.is_superuser and user.groups.all %} {# Verifica se tem grupos associados #}
+                {% menu_permite_pagina 'configuracoes_sistema' as can_admin_ministerio_dropdown %}
+                {% if can_admin_ministerio_dropdown %}
                 {% for group in user.groups.all %}
                     {% if group.name == 'Admin Ministerio' %} {# Verifica se está no grupo específico #}
                         <li>
@@ -299,9 +301,11 @@
                         {% endif %}
                     {% endfor %}
                 {% endif %}
+                    {% endif %}
                 {# --- FIM Links de Configuração da Ministério --- #}
-                    {% user_can_access user 'mural_avisos' as can_mural_avisos_dropdown %}
-                    {% if user.is_authenticated and not user.is_superuser and user.perfil and user.perfil.ministerio and user.perfil.ministerio.ativo %}
+                        {% user_can_access user 'mural_avisos' as can_mural_avisos_dropdown %}
+                        {% menu_permite_pagina 'portal_membro' as can_portal_membro_dropdown %}
+                    {% if can_portal_membro_dropdown %}
                     <li>
                         <a class="dropdown-item" href="{% url 'secretaria:portal_membro' %}">
                             <i class="fas fa-th-large fa-fw me-1 text-muted"></i>Meu Portal
@@ -313,7 +317,7 @@
                             <i class="fas fa-id-card fa-fw me-1 text-muted"></i>Meu Perfil
                         </a>
                     </li>
-                    {% if can_mural_avisos_dropdown %}
+                    {% if can_mural_avisos_dropdown and not can_portal_membro_dropdown %}
                     <li>
                         <a class="dropdown-item" href="{% url 'comunicacao:lista_avisos' %}">
                             <i class="fas fa-bullhorn fa-fw me-1 text-muted"></i>Mural de Avisos

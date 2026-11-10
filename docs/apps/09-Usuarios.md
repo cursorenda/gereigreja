@@ -235,7 +235,7 @@ No login real, o superusuário conserva o destino técnico e pode seguir um `nex
 
 A seleção explícita usa POST com CSRF. O servidor revalida a chave e resolve o destino antes de gravar `contexto_atuacao` na sessão. A sessão de atuação guarda apenas essa chave. Para um papel local, a mesma operação sincroniza `igreja_ativa_id` com a igreja revalidada do contexto. Papéis ministeriais e Membro preservam a escolha de igreja existente. O seletor global permanece disponível.
 
-Ao consultar a atuação ativa, o servidor limpa a chave se ela deixou de ser válida ou se a igreja ativa diverge da igreja do contexto local. A próxima escolha deve ser explícita. A lista desta etapa inclui apenas atuações integradas de Administração, Secretaria e Tesouraria ministeriais, Pastor Local, Secretário Local, Tesoureiro e Membro que o resolver atual considerar elegíveis. O fluxo do Demo permanece separado.
+Ao consultar a atuação ativa, o servidor limpa a chave se ela deixou de ser válida ou se a igreja ativa diverge da igreja do contexto local. A próxima escolha deve ser explícita. A lista desta etapa inclui apenas atuações integradas de Administração, Secretaria e Tesouraria ministeriais, Pastor Local, Secretário Local, Tesoureiro e Membro que o resolver atual considerar elegíveis. O Demo usa contas separadas; seu perfil Membro ativa a atuação antes de abrir o Portal.
 
 ### Entregue na Fase 2C2B-1
 
@@ -243,9 +243,15 @@ Nas chaves integradas, o guard de página avalia primeiro a política canônica 
 
 Quando a política canônica aprova a entrada e falta uma atuação válida, a navegação segue para o seletor. Escritas e requisições de API são negadas. A atuação incompatível também é negada. O seletor e as rotas pessoais mantêm seus guards próprios.
 
+### Entregue na Fase 2C2B2-1B — Portal do Membro
+
+O Portal exige a autorização canônica do grupo exato `Membro Comum` e uma atuação Membro válida do mesmo Ministério. A atuação restringe a experiência; não concede autorização a Admin Ministério ou a papéis acumulados. O vínculo direto `Pessoa.usuario` é a identidade principal. O fallback por e-mail é somente compatibilidade: aceita uma única Pessoa sem usuário vinculado e pertencente ao Ministério do contexto. Ambiguidade, vínculo direto com outro usuário ou ausência de identidade segura resultam em Portal reduzido sem dados pessoais; um marcador de sessão impede que a desvinculação recente redirecione a identidade por e-mail.
+
+`Pessoa.igreja` é a igreja pessoal canônica. Igreja ativa administrativa não escolhe os dados do Portal: avisos e eventos usam a igreja da Pessoa, enquanto contribuições, participações, notificações e vínculos pessoais são filtrados pela própria Pessoa/usuário. Atalhos administrativos são ocultados e Secretaria, Financeiro e Centro Ministerial são negados por URL quando a atuação ativa é Membro. O login Demo do perfil Membro ativa a atuação antes de abrir o Portal.
+
 ### Pendente nas próximas etapas
 
-A restrição transversal ainda depende das rotas da Secretaria fora do guard central, do escopo dos objetos, da importação, do Portal do Membro, das APIs e operações financeiras especiais e da administração ministerial fora das chaves centrais. A importação tem uma lacuna preexistente na vinculação da igreja da planilha ao tenant e à atuação. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. A Fase 2C2B-1 fica restrita à validação local. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
+A integração ainda não cobre Transferências, Importação, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais ou as demais rotas operacionais. A Importação mantém uma lacuna preexistente na vinculação da igreja da planilha ao tenant e à atuação. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. Secretaria e contexto de atuação não estão completamente protegidos por esta entrega. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
 
 ---
 

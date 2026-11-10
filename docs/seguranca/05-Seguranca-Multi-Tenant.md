@@ -863,6 +863,8 @@ O contexto não deverá ser invisível em operações cujo impacto possa atingir
 
 Nas chaves centrais integradas ao Contexto de Atuação, uma atuação local exige a mesma igreja no contexto revalidado e no request. No seletor global, confirmar a mesma igreja preserva a atuação. Uma troca válida para outra igreja ou a limpeza da igreja ativa remove imediatamente a atuação local e encaminha para nova seleção. Atuações ministeriais não dependem dessa igualdade. A restrição de entrada não substitui a validação de tenant e igreja de cada objeto.
 
+No Portal do Membro, o Ministério é revalidado pela atuação e a identidade pessoal deve pertencer a esse mesmo Ministério. `Pessoa.igreja` é a fonte da igreja pessoal para avisos e eventos; `request.igreja_ativa` continua representando sessão/escopo administrativo e não pode substituir a igreja da Pessoa. Contribuições, participações e vínculos devem ser filtrados pela Pessoa autenticada. O fallback por e-mail não prova tenant por si só: além da unicidade inequívoca, a Pessoa deve estar sem usuário vinculado e no Ministério da atuação.
+
 ---
 
 # 43. Revogação de Contexto

@@ -140,6 +140,14 @@
     }
 </style>
 
+{% if portal_reduzido %}
+<div class="container-fluid px-3 px-lg-4 portal-member">
+    <div class="portal-shell">
+        <h1 class="mt-2 mb-3">{{ titulo_pagina }}</h1>
+        <div class="portal-empty">{{ mensagem_portal }}</div>
+    </div>
+</div>
+{% else %}
 <div class="container-fluid px-3 px-lg-4 portal-member">
     <div class="portal-shell">
         <h1 class="mt-2 mb-3">{{ titulo_pagina }}</h1>
@@ -233,9 +241,6 @@
                 {% if membro %}
                     <a href="{% url 'configuracao:editar_meu_perfil' %}" class="btn btn-outline-light btn-sm">
                         <i class="fas fa-user-edit me-1"></i> Editar Perfil
-                    </a>
-                    <a href="{% url 'secretaria:ficha_membro_impressao' membro.chave %}" target="_blank" class="btn btn-outline-light btn-sm">
-                        <i class="fas fa-file-alt me-1"></i> Ficha Cadastral
                     </a>
                 {% endif %}
             </div>
@@ -435,4 +440,5 @@
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}

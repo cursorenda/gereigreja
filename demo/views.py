@@ -130,6 +130,23 @@ def _demo_redirect_home(request, user=None):
     if user_can_access_page(user, 'dashboard_secretaria', request=request):
         return redirect('secretaria:dashboard')
 
+    if user.username == 'demo_membro' and hasattr(request, 'session'):
+        from contas.contexto_atuacao_sessao import (
+            ativar_contexto_atuacao,
+            contextos_integrados_da_requisicao,
+        )
+
+        contexto_membro = next(
+            (
+                contexto
+                for contexto in contextos_integrados_da_requisicao(request)
+                if contexto.tipo == 'membro'
+            ),
+            None,
+        )
+        if contexto_membro is not None:
+            ativar_contexto_atuacao(request, contexto_membro.chave)
+
     return redirect('secretaria:portal_membro')
 
 # View para login demo: seleção de perfil e login automático

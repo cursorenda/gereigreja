@@ -198,7 +198,11 @@ O reagrupamento de um grupo existente também exige POST com CSRF e a mesma pol�
 
 Edição em lote e desvinculação usam a política `secretaria_pessoas`. A edição em lote valida todas as Pessoas na igreja da atuação antes de gravar em uma transação. O detalhe de Grupo de Casa exige `secretaria_grupos_casa` e filtra tanto o grupo quanto seus participantes pela igreja da atuação. Listar e selecionar Pessoas, visualizar, registrar, editar e excluir acompanhamentos exige `secretaria_acompanhamentos` e restringe os dados à igreja da atuação. Escritas usam POST protegido por CSRF.
 
-Transferências, importação e Portal do Membro permanecem fora deste recorte.
+### Portal do Membro
+
+O Portal do Membro usa a atuação Membro e a autorização canônica específica do papel Membro Comum. `Pessoa.usuario` é a identidade principal; o fallback por e-mail é restrito a uma única Pessoa sem usuário vinculado no mesmo Ministério e nunca amplia autorização. `Pessoa.igreja` define o escopo pessoal de avisos e eventos, e os demais dados são filtrados pela própria Pessoa ou conta. Sem identidade segura, o Portal apresenta uma experiência reduzida sem dados pessoais. O enforcement não conclui a proteção integral da Secretaria.
+
+Transferências e Importação permanecem pendentes de enforcement por Contexto de Atuação. Outras rotas, APIs e operações da Secretaria também devem ser avaliadas conforme seus guards e escopos próprios.
 
 ## Admin Ministério
 

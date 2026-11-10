@@ -18,22 +18,28 @@ _SECRETARIA_LOCAL = frozenset({
     'secretaria_cargos', 'secretaria_grupos_casa', 'secretaria_acompanhamentos',
     'secretaria_tags', 'secretaria_relatorios',
 })
+_PAGINAS_OPERACIONAIS = frozenset({
+    'agenda', 'eventos', 'comunicacao', 'comunicacao_massa',
+})
 _PAGINAS_POR_TIPO = {
-    'admin-ministerio': frozenset({'configuracoes_sistema'}),
-    'secretaria-ministerial': frozenset({'lideranca_secretaria'}),
+    'admin-ministerio': frozenset({
+        'configuracoes_sistema', 'centro_ministerial', 'dashboard_secretaria',
+    }) | _PAGINAS_OPERACIONAIS,
+    'secretaria-ministerial': frozenset({
+        'lideranca_secretaria', 'centro_ministerial',
+    }) | _PAGINAS_OPERACIONAIS,
     'tesouraria-ministerial': frozenset({'lideranca_financeira'}),
-    'pastor-local': _SECRETARIA_LOCAL,
-    'secretario-local': _SECRETARIA_LOCAL,
+    'pastor-local': _SECRETARIA_LOCAL | _PAGINAS_OPERACIONAIS,
+    'secretario-local': _SECRETARIA_LOCAL | _PAGINAS_OPERACIONAIS,
     'tesoureiro': frozenset({'financeiro'}),
-    'membro': frozenset(),
+    'membro': frozenset({'portal_membro'}),
 }
 _PAGINAS_INTEGRADAS = frozenset().union(*_PAGINAS_POR_TIPO.values())
 
 
-def avaliar_acesso_com_contexto(request, page_key):
+def restringir_acesso_com_contexto(request, page_key):
+    """Aplica somente a restrição da atuação, após autorização canônica."""
     user = request.user
-    if not user_can_access_page(user, page_key, request=request):
-        return AcessoComContexto.NEGADO_PELA_POLICY
     if page_key not in _PAGINAS_INTEGRADAS or user.is_superuser or user.username.startswith('demo_'):
         return AcessoComContexto.PERMITIDO
 
@@ -48,3 +54,10 @@ def avaliar_acesso_com_contexto(request, page_key):
     if page_key not in _PAGINAS_POR_TIPO.get(contexto.tipo, ()):
         return AcessoComContexto.CONTEXTO_INCOMPATIVEL
     return AcessoComContexto.PERMITIDO
+
+
+def avaliar_acesso_com_contexto(request, page_key):
+    user = request.user
+    if not user_can_access_page(user, page_key, request=request):
+        return AcessoComContexto.NEGADO_PELA_POLICY
+    return restringir_acesso_com_contexto(request, page_key)

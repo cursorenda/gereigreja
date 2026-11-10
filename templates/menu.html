@@ -20,7 +20,9 @@
 {% menu_permite_pagina 'comunicacao_massa' as can_comunicacao_massa %}
 {% menu_permite_pagina 'mural_avisos' as can_mural_avisos %}
 {% menu_permite_pagina 'suporte' as can_suporte %}
-{% user_is_admin_ministerio request.user as is_admin_ministerio %}
+{% menu_permite_pagina 'portal_membro' as can_portal_membro %}
+{% menu_permite_pagina 'centro_ministerial' as can_centro_ministerial %}
+{% menu_permite_pagina 'configuracoes_sistema' as can_admin_ministerio_context %}
 {% user_is_secretaria_leader_tag request.user as can_see_lideranca_secretaria %}
 {% user_is_finance_leader request.user as can_see_lideranca_financeira %}
 
@@ -81,22 +83,24 @@
             {# --- Minha Conta: visível para TODOS os usuários autenticados com ministério ativa --- #}
             {% if request.user.is_authenticated and not request.user.is_superuser and request.user.perfil and request.user.perfil.ministerio and request.user.perfil.ministerio.ativo %}
             <div class="sb-sidenav-menu-heading">Minha Conta</div>
+            {% if can_portal_membro %}
             <a class="nav-link {% if 'portal-membro' in request.path %}active{% endif %}" href="{% url 'secretaria:portal_membro' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-th-large"></i></div>
                 Meu Portal
             </a>
+            {% endif %}
             <a class="nav-link {% if '/configuracao/perfil/' in request.path %}active{% endif %}" href="{% url 'configuracao:meu_perfil' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-user"></i></div>
                 Meu Perfil
             </a>
             {% usuario_tem_departamento_ativo request.user as tem_departamento_ativo %}
-            {% if tem_departamento_ativo %}
+            {% if tem_departamento_ativo and not can_portal_membro %}
             <a class="nav-link {% if '/configuracao/meus-departamentos/' in request.path %}active{% endif %}" href="{% url 'configuracao:meus_departamentos' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-layer-group"></i></div>
                 Meus Departamentos
             </a>
             {% endif %}
-            {% if can_mural_avisos and not can_comunicacao_massa %}
+            {% if can_mural_avisos and not can_comunicacao_massa and not can_portal_membro %}
             <a class="nav-link {% if 'avisos' in request.path %}active{% endif %}" href="{% url 'comunicacao:lista_avisos' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-bullhorn"></i></div>
                 Mural de Avisos
@@ -109,21 +113,21 @@
         {# Menu Completo - Exibido apenas se o usuário tiver uma ministério ATIVA #}
     {% if request.user.is_authenticated and not request.user.is_superuser and request.user.perfil and request.user.perfil.ministerio and request.user.perfil.ministerio.ativo %}
 
-            {% if is_admin_ministerio or can_section_lideranca %}
+            {% if can_centro_ministerial %}
             <div class="sb-sidenav-menu-heading">Centro Ministerial</div>
             <a class="nav-link {% if '/configuracao/meu-ministerio/centro/' in request.path %}active{% endif %}" href="{% url 'configuracao:centro_ministerial' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-sitemap"></i></div>
                 Centro Ministerial
             </a>
             {% endif %}
-            {% if is_admin_ministerio or request.user|has_group:'Pastor Local' or request.user|has_group:'Secretario Local' %}
+            {% if can_admin_ministerio_context or can_section_secretaria %}
             <a class="nav-link {% if '/configuracao/departamentos/' in request.path %}active{% endif %}" href="{% url 'configuracao:gestao_departamentos' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-layer-group"></i></div>
                 Departamentos
             </a>
             {% endif %}
 
-            {% if is_admin_ministerio and can_section_secretaria %}
+            {% if can_admin_ministerio_context and can_section_secretaria %}
             <div class="sb-sidenav-menu-heading">Operação</div>
             {% endif %}
             {% if can_section_secretaria %}
@@ -390,14 +394,14 @@
             </a>
             {% endif %}
             {# Link para Auditoria de Permissões (apenas Admin Ministerio) #}
-            {% if is_admin_ministerio %}
+            {% if can_admin_ministerio_context %}
             <a class="nav-link {% if '/configuracao/auditoria-permissoes/' in request.path %}active{% endif %}" href="{% url 'configuracao:auditoria_permissoes' %}">
                 <div class="sb-nav-link-icon"><i class="fas fa-shield-alt"></i></div>
                 Auditoria de Permissões
             </a>
             {% endif %}
             {# --- SECAO COMUNICACAO: HOME, CAMPANHAS, CONFIGURACAO E RELATORIOS --- #}
-            {% if can_comunicacao_massa or can_mural_avisos %}
+            {% if can_comunicacao_massa or can_mural_avisos and not can_portal_membro %}
             <div class="sb-sidenav-menu-heading">Comunicação</div>
             <a class="nav-link collapsed {% if 'comunicacao' in request.path and 'home' not in request.path and 'email-massa' not in request.path and 'whatsapp' not in request.path and 'avisos' not in request.path and 'templates-email' not in request.path %}active{% endif %}" href="#" data-bs-toggle="collapse" data-bs-target="#collapseComunicacao" aria-expanded="{% if 'comunicacao' in request.path %}true{% else %}false{% endif %}" aria-controls="collapseComunicacao">
                 <div class="sb-nav-link-icon"><i class="fas fa-comments"></i></div>
@@ -426,7 +430,7 @@
                     {% endif %}
                     
                     {# Mural #}
-                    {% if can_mural_avisos %}
+                    {% if can_mural_avisos and not can_portal_membro %}
                     <a class="nav-link {% if 'mural' in request.path or 'avisos' in request.path %}active{% endif %}" href="{% url 'comunicacao:lista_avisos' %}">
                         <div class="sb-nav-link-icon"><i class="fas fa-chalkboard-teacher"></i></div>
                         Mural de Avisos

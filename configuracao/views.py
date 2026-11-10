@@ -1319,12 +1319,27 @@ def centro_ministerial(request):
     Dashboard premium do ministério com visão consolidada para presidência/admin.
     """
     from django.db.models import Count, Q, Sum
+    from django.core.exceptions import PermissionDenied
+    from django.shortcuts import redirect
     from django.utils import timezone
+    from contas.contexto_atuacao_enforcement import (
+        AcessoComContexto,
+        restringir_acesso_com_contexto,
+    )
     from secretaria.utils import is_secretaria_leader
 
     if not (is_admin_ministerio(request.user) or is_secretaria_leader(request.user)):
         messages.error(request, 'Acesso restrito a Presidencia, Secretaria Ministerial ou Admin do Ministerio.')
         return redirect('secretaria:dashboard')
+
+    decisao_contexto = restringir_acesso_com_contexto(request, 'centro_ministerial')
+    if (
+        decisao_contexto is AcessoComContexto.SEM_CONTEXTO
+        and request.method in ('GET', 'HEAD')
+    ):
+        return redirect('contas:contexto_atuacao')
+    if decisao_contexto is not AcessoComContexto.PERMITIDO:
+        raise PermissionDenied("A atuação ativa não permite acessar o Centro Ministerial.")
 
     ministerio = get_ministerio_or_error(request)
 

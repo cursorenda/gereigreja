@@ -97,6 +97,17 @@ def _can_view_internal_menu(user):
     return _is_authenticated(user) and not user_tem_grupo(user, MEMBRO_COMUM)
 
 
+def _can_access_member_portal(user):
+    return _is_authenticated(user) and user_tem_grupo(user, MEMBRO_COMUM)
+
+
+def _can_access_centro_ministerial(user):
+    return _is_authenticated(user) and (
+        user_tem_grupo(user, ADMIN_MINISTERIO)
+        or user_has_permission_level_or_higher(user, LIDERANCA_SECRETARIA)
+    )
+
+
 def _can_manage_reception(user):
     return pode_acessar_secretaria(user)
 
@@ -165,6 +176,8 @@ def pode_acessar_financeiro(user, request=None, igreja=None):
 
 PAGE_ACCESS_RULES = {
     'menu_interno': _can_view_internal_menu,
+    'portal_membro': _can_access_member_portal,
+    'centro_ministerial': _can_access_centro_ministerial,
     'dashboard_secretaria': lambda user, **ctx: pode_acessar_secretaria(user, request=ctx.get('request'), igreja=ctx.get('igreja')) and usuario_pode_usar_modulo(user, 'secretaria'),
     'secretaria_pessoas': lambda user, **ctx: pode_acessar_secretaria(user, request=ctx.get('request'), igreja=ctx.get('igreja')) and usuario_pode_usar_modulo(user, 'secretaria'),
     'secretaria_transferencias': lambda user, **ctx: pode_acessar_secretaria(user, request=ctx.get('request'), igreja=ctx.get('igreja')) and usuario_pode_usar_modulo(user, 'secretaria'),

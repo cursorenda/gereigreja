@@ -498,6 +498,10 @@ def _gerar_insights_dashboard(
 @login_required
 def index(request):
     from contas.constants import MEMBRO_COMUM, user_tem_grupo
+    from contas.contexto_atuacao_enforcement import (
+        AcessoComContexto,
+        restringir_acesso_com_contexto,
+    )
     from contas.page_permissions import user_can_access_page
 
     can_access_dashboard = user_can_access_page(
@@ -514,6 +518,15 @@ def index(request):
 
     if not can_access_dashboard:
         raise PermissionDenied("Você não tem permissão para acessar esta página.")
+
+    decisao_contexto = restringir_acesso_com_contexto(request, 'dashboard_secretaria')
+    if (
+        decisao_contexto is AcessoComContexto.SEM_CONTEXTO
+        and request.method in ('GET', 'HEAD')
+    ):
+        return redirect('contas:contexto_atuacao')
+    if decisao_contexto is not AcessoComContexto.PERMITIDO:
+        raise PermissionDenied("A atuação ativa não permite acessar esta página.")
 
     ministerio = get_ministerio_or_error(request)
     if not ministerio:

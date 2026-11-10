@@ -16,12 +16,7 @@ class AdminMinisterioSemMembroTest(TestCase):
         self.ministerio = Ministerio.objects.create(nome_fantasia="Min Teste", administrador_principal=self.user, ativo=True)
         PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
 
-    def test_admin_ministerio_acessa_portal_sem_membro(self):
+    def test_admin_ministerio_sem_papel_membro_nao_acessa_portal(self):
         self.client.login(username="testeabril", password="123456")
-        # A URL abaixo deve ser ajustada para a view que faz a checagem
         response = self.client.get(reverse("secretaria:portal_membro"))
-        # Não deve redirecionar para editar perfil
-        self.assertNotIn("cadastro de membro não foi encontrado", response.content.decode().lower())
-        self.assertEqual(response.status_code, 200)
-        # O usuário deve conseguir acessar normalmente
-        self.assertIn("Meu Portal", response.content.decode())
+        self.assertEqual(response.status_code, 403)
