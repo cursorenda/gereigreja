@@ -11,7 +11,7 @@ Família:
 Apps — Documentação Funcional
 
 Versão:
-1.1
+1.2
 
 Status:
 Oficial
@@ -221,11 +221,19 @@ O Demo continua usando contas separadas `demo_*`. Selecionar um card autentica o
 
 As páginas `/demo/login/` e `/demo/trocar-perfil/` enviam a seleção por POST protegido por CSRF. A Fase 1 removeu `@csrf_exempt` das duas operações.
 
-A Fase 1 entrega a seleção visual do Demo. O motor de Contexto de Atuação para usuários reais permanece planejado. [Padrão de cards do Design System](../design-system/10-Cards.md#81-cards-de-contexto-de-atuação)
+A Fase 1 entrega a seleção visual do Demo. [Padrão de cards do Design System](../design-system/10-Cards.md#81-cards-de-contexto-de-atuação)
 
-### Planejado / não implementado nesta versão
+### Entregue na Fase 2B
+
+O resolver de contextos funciona no servidor em isolamento. Ele deriva as atuações selecionáveis das fontes vigentes, valida o ministério e usa chaves normalizadas no formato `<tipo>:<escopo>:<id>`. A lista é deduplicada por chave. Para papéis locais, cada igreja precisa estar explicitamente vinculada ao perfil, pertencer ao mesmo ministério, constar no seletor canônico e passar pela política concreta do destino.
+
+A consulta por chave rederiva a lista no servidor e só retorna um contexto que continua selecionável. O resolver opera somente por leitura e não usa sessão. Pastor Regional, EBD, Eventos, Mídia e Recepção ficam fora da lista pública enquanto o destino ou a restrição operacional não estiverem comprovados. O vínculo departamental elegível leva ao Hub pessoal, sujeito ao acesso global vigente, e não concede permissão de módulo. [Resolver de Contexto de Atuação](../../contas/contexto_atuacao.py)
+
+### Planejado / não implementado na Fase 2B
 
 O Contexto de Atuação real manterá um usuário autenticado, múltiplas atuações válidas e um único contexto ativo por vez. A seleção limitará a experiência à atuação escolhida dentro das permissões vigentes do usuário. A identidade autenticada será mantida durante a troca. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
+
+A ativação em sessão, a tela real pós-login, o redirecionamento contextual, a ação **Trocar atuação**, a integração com a igreja ativa e a restrição dos módulos pelo contexto permanecem planejados. As lacunas de política de EBD, Eventos, Mídia e Recepção continuam abertas para as fases seguintes.
 
 ---
 
@@ -670,7 +678,7 @@ O acesso efetivo deve resultar de política centralizada, contexto correto e men
 
 **Documento:** `APP-09`
 
-**Versão:** `1.1`
+**Versão:** `1.2`
 
 **Status:** **OFICIAL**
 
