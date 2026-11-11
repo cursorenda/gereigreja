@@ -2,6 +2,8 @@
 
 
 from datetime import timedelta
+from hashlib import sha256
+import json
 
 from django.db.models import Count, Q, Sum
 from django.db.models.functions import Coalesce
@@ -28,13 +30,27 @@ from .services_relatorios import coletar_dados_relatorio_instantaneo
 from .utils import build_resumo_semanal_ebd, formatar_resumo_semanal_ebd, get_faixa_semana_anterior
 
 
+def construir_assinatura_escopo_dashboard(*, usuario, igrejas, turmas, discriminador=''):
+    """Assina autorização efetiva; permite discriminador adicional quando existir."""
+    escopo = {
+        'gerencial': usuario_pode_gerenciar_ebd(usuario),
+        'grupos': sorted(usuario.groups.values_list('name', flat=True)),
+        'igrejas': sorted(igrejas.values_list('pk', flat=True)),
+        'turmas': sorted(turmas.values_list('pk', flat=True)),
+        'discriminador': discriminador,
+    }
+    return sha256(json.dumps(escopo, sort_keys=True).encode()).hexdigest()
+
+
 def construir_chave_cache_dashboard(
     *, versao, usuario_id, igreja_id, tipo_periodo, ano_letivo, periodo, data_relatorio,
+    ministerio_id=None, assinatura_escopo='',
 ):
     """Monta a chave do cache incluindo todo recorte que altera o painel."""
     return (
         f"ebd:dashboard:v{versao}:u{usuario_id}:ig{igreja_id or 'all'}"
-        f":tp:{tipo_periodo}:a:{ano_letivo}:p:{periodo}:r:{data_relatorio}:summary_scope_v2"
+        f":m:{ministerio_id}:scope:{assinatura_escopo}"
+        f":tp:{tipo_periodo}:a:{ano_letivo}:p:{periodo}:r:{data_relatorio}:summary_scope_v3"
     )
 
 
@@ -282,7 +298,7 @@ def construir_contexto_escopo_dashboard(*, igreja, igrejas_escopo, ano_letivo, a
     }
 
 
-def preparar_resumo_semanal_dashboard(*, ministerio, hoje, igrejas_escopo, ano_letivo):
+def preparar_resumo_semanal_dashboard(*, ministerio, hoje, igrejas_escopo, ano_letivo, turmas=None, ofertas=None):
     """Monta o resumo semanal apenas quando ha ministerio no contexto da EBD."""
     if not ministerio:
         return {'resumo': None, 'formatado': ''}
@@ -293,6 +309,8 @@ def preparar_resumo_semanal_dashboard(*, ministerio, hoje, igrejas_escopo, ano_l
         fim,
         igrejas=igrejas_escopo,
         ano_letivo=ano_letivo,
+        turmas=turmas,
+        ofertas=ofertas,
     )
     return {
         'resumo': resumo,
@@ -307,6 +325,7 @@ def preparar_contexto_operacional_dashboard(
     evasao, turmas_previstas_semana, turmas_sem_chamada_semana,
     houve_janela_operacional, turmas_pendentes_relatorio,
     turmas_parciais_relatorio, relatorio_instantaneo_turmas,
+    turmas=None, ofertas=None,
 ):
     """Reune os elementos operacionais do dashboard sem depender da view."""
     contexto_escopo = construir_contexto_escopo_dashboard(
@@ -320,6 +339,8 @@ def preparar_contexto_operacional_dashboard(
         hoje=hoje,
         igrejas_escopo=igrejas_escopo,
         ano_letivo=ano_letivo,
+        turmas=turmas,
+        ofertas=ofertas,
     )
     pode_publicar_resumo_semanal = bool(ministerio and pode_gerenciar_ebd)
     bloco_decisao = construir_bloco_decisao_dashboard(
@@ -551,6 +572,8 @@ def construir_contexto_completo_dashboard(
     )
     pode_gerenciar_ebd = usuario_pode_gerenciar_ebd(request.user)
     contexto_operacional_dashboard = preparar_contexto_operacional_dashboard(
+        turmas=turmas,
+        ofertas=ofertas_escopo,
         igreja=igreja,
         igrejas_escopo=igrejas_escopo,
         ano_letivo=ano_letivo_selecionado,

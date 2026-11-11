@@ -12,7 +12,7 @@ from django.test import RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio
+from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
 from escola_biblica.forms import AlunoForm, AvaliacaoForm, GerarCronogramaForm, LicaoForm, OfertaClasseForm, TransferenciaAlunoForm
 from escola_biblica.models import Aluno, AnoLetivo, Avaliacao, Classe, Frequencia, Licao, OfertaClasse, PeriodoEBD, TransferenciaAluno, Turma
@@ -867,6 +867,8 @@ class EBDPontosHelpersTest(TestCase):
             versao=2,
             usuario_id=10,
             igreja_id=4,
+            ministerio_id=3,
+            assinatura_escopo='escopo-autorizado',
             tipo_periodo='trimestre',
             ano_letivo='2026',
             periodo='3',
@@ -875,7 +877,7 @@ class EBDPontosHelpersTest(TestCase):
 
         self.assertEqual(
             chave,
-            'ebd:dashboard:v2:u10:ig4:tp:trimestre:a:2026:p:3:r:2026-08-20:summary_scope_v2',
+            'ebd:dashboard:v2:u10:ig4:m:3:scope:escopo-autorizado:tp:trimestre:a:2026:p:3:r:2026-08-20:summary_scope_v3',
         )
 
     def test_servico_distribui_alunos_por_faixa_etaria(self):
@@ -1106,6 +1108,8 @@ class EBDPontosRankingSnapshotTest(TestCase):
             nome_igreja='Igreja EBD Pontos',
             tipo_igreja='congregacao',
         )
+        perfil = PerfilUsuario.objects.create(user=self.admin, ministerio=self.ministerio)
+        perfil.igrejas_permitidas.add(self.igreja)
 
         hoje = timezone.localdate()
         self.ano_letivo = AnoLetivo.objects.create(ano=hoje.year, ativo=True)

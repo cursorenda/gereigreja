@@ -649,6 +649,8 @@ class ChamadaPresencaFluxoTest(TestCase):
 
         # Warm-up para estabilizar queries de sessão/permissão.
         self.client.get(url_pequena)
+        # O auto-sync é autorizado e memorizado por alvo; aquece ambos os alvos.
+        self.client.get(url_grande)
 
         with CaptureQueriesContext(connection) as ctx_pequena:
             resp_pequena = self.client.get(url_pequena)

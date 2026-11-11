@@ -123,17 +123,26 @@ def get_faixa_semana_anterior(data_base=None):
 
 def build_resumo_semanal_ebd(
     ministerio, data_inicio, data_fim, *, igrejas=None, ano_letivo=None,
+    turmas=None, ofertas=None,
 ):
     """Monta o resumo semanal, opcionalmente limitado ao escopo exibido."""
     from django.db.models import Q, Sum
 
+    from configuracao.models import Igreja
     from .models import Aluno, Frequencia, OfertaClasse, Turma
+    from .services_escopo import filtrar_ofertas_por_igrejas, filtrar_turmas_por_igrejas
 
-    turmas_qs = Turma.objects.filter(igreja__ministerio=ministerio)
+    igrejas_qs = Igreja.objects.filter(ministerio=ministerio)
     if igrejas is not None:
-        turmas_qs = turmas_qs.filter(igreja__in=igrejas)
+        # O contrato existente aceita tanto queryset quanto lista de instâncias.
+        igrejas_qs = igrejas_qs.filter(
+            pk__in=igrejas.values('pk') if hasattr(igrejas, 'values') else [getattr(igreja, 'pk', igreja) for igreja in igrejas],
+        )
+    turmas_qs = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas_qs)
     if ano_letivo is not None:
         turmas_qs = turmas_qs.filter(ano_letivo=ano_letivo)
+    if turmas is not None:
+        turmas_qs = turmas_qs.filter(pk__in=turmas)
     turmas_qs = turmas_qs.distinct()
     turmas_ids = list(turmas_qs.values_list('id', flat=True))
     turmas_previstas = len(turmas_ids)
@@ -151,7 +160,7 @@ def build_resumo_semanal_ebd(
     turmas_com_chamada = frequencias_qs.values_list('aluno__turma_id', flat=True).distinct().count()
     turmas_sem_chamada = max(turmas_previstas - turmas_com_chamada, 0)
 
-    ofertas_qs = OfertaClasse.objects.filter(
+    ofertas_qs = filtrar_ofertas_por_igrejas(OfertaClasse.objects.all(), igrejas_qs).filter(
         data__gte=data_inicio,
         data__lte=data_fim,
     ).filter(
@@ -163,6 +172,8 @@ def build_resumo_semanal_ebd(
             Q(turma__in=turmas_qs)
             | Q(turma__isnull=True, classe__igreja__in=igrejas)
         )
+    if ofertas is not None:
+        ofertas_qs = ofertas_qs.filter(pk__in=ofertas)
     total_ofertas = float(ofertas_qs.aggregate(total=Sum('valor'))['total'] or 0)
 
     alunos_novos = Aluno.objects.filter(

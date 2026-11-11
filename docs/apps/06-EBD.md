@@ -494,6 +494,45 @@ A política central vigente de acesso e a implementação da jornada devem preva
 
 # 20. Multi-Tenancy
 
+## Escopo e integridade EBD — 2C2B2-5B0-S1
+
+`services_escopo.py` centraliza o recorte de igrejas do request e a identidade
+canônica de turmas/classes. As fontes não nulas (igreja explícita, classe e
+igrejas dos colaboradores/membros) precisam concordar em uma única igreja.
+Fontes conflitantes, inclusive entre Ministérios, ou ausência de fonte segura
+falham fechado. Nenhum primeiro membro/colaborador é escolhido para autorizar.
+Os dados legados permanecem armazenados; esta correção não os saneia nem altera
+Models, constraints ou migrations.
+
+Views e forms usam o seletor canônico como limite organizacional, intersectado
+com o escopo materializado e a igreja ativa autorizada. Gestor local sem vínculo
+explícito não recebe todas as igrejas do Ministério. O escopo ministerial
+legítimo reconhecido pelos helpers centrais permanece disponível, sujeito à
+policy de cada jornada.
+
+O Professor puro vê no dashboard as mesmas turmas do recorte docente canônico,
+com alunos, classes, avaliações, ofertas e resumo semanal derivados desse recorte.
+O histórico conserva matrículas, frequências e avaliações das turmas autorizadas,
+inclusive matrículas inativas. Uma transferência só expõe seus detalhes quando
+origem e destino estão autorizados. A continuidade do cadastro não concede acesso
+aos dados completos da matrícula/turma de destino. Papéis acumulados continuam
+obedecendo à união canônica atual; não há Contexto Professor nesta fase.
+
+A chamada resolve igreja e autoriza a turma antes de executar auto-sync. O alvo
+de sincronização é intersectado com as turmas autorizadas; negações 403/404 não
+criam lições. Dashboard, lista e wizard reutilizam o mesmo limite no auto-sync.
+O endpoint `get_professor_nome` mantém a policy vigente e retorna JSON 404 para
+objeto fora de escopo ou ambíguo, sem redirecionar ao seletor. Identificador
+malformado/ausente mantém a resposta vazia existente.
+
+O cache do dashboard inclui Ministério, igreja e assinatura dos grupos e do
+conjunto efetivo de igrejas/turmas. A assinatura aceita um discriminador adicional
+para evolução posterior; não há integração com novos Contextos EBD. A memorização
+do auto-sync também distingue o conjunto autorizado de turmas.
+
+`tests/test_ebd_context_scope_characterization.py` evolui os cenários inseguros
+para regressões de negação, preservando a caracterização de papéis acumulados.
+
 A EBD é fortemente dependente de isolamento operacional por igreja.
 
 Operações e consultas devem validar coerência entre:

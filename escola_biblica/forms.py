@@ -2,31 +2,17 @@ from django import forms
 from django.db.models import Prefetch, Q
 from django.forms import BaseFormSet, formset_factory
 from .models import Aluno, Turma, Frequencia, Licao, Avaliacao, Classe, OfertaClasse, Departamento, DEPARTAMENTOS_SUGERIDOS, TransferenciaAluno
+from .services_escopo import (
+    filtrar_alunos_por_igrejas, filtrar_classes_por_igrejas,
+    filtrar_turmas_por_igrejas, igrejas_ebd_do_request,
+)
 
 
 def _get_request_scoped_churches(request):
     if request is None or not getattr(request, 'user', None) or not request.user.is_authenticated:
         return None
 
-    from core.utils import get_igrejas_permitidas, get_request_scoped_churches
-    from configuracao.models import Igreja
-    from contas.constants import SECRETARIA_EBD, user_has_permission_level_or_higher
-
-    igrejas_permitidas = getattr(request, 'igrejas_permitidas', None)
-    if igrejas_permitidas is None:
-        perfil = getattr(request.user, 'perfil', None) or getattr(request.user, 'perfil_usuario', None)
-        ministerio = getattr(perfil, 'ministerio', None)
-        if ministerio:
-            igrejas_permitidas = get_igrejas_permitidas(request.user, ministerio)
-            if not igrejas_permitidas.exists() and user_has_permission_level_or_higher(request.user, SECRETARIA_EBD):
-                igrejas_permitidas = Igreja.objects.filter(ministerio=ministerio)
-        else:
-            igreja_ativa = getattr(request, 'igreja_ativa', None)
-            if igreja_ativa:
-                return type(igreja_ativa)._default_manager.filter(pk=igreja_ativa.pk)
-            return None
-
-    return get_request_scoped_churches(request, igrejas_permitidas)
+    return igrejas_ebd_do_request(request)
 
 # Formulário para chamada de presença em lote
 class ChamadaPresencaForm(forms.Form):
@@ -63,9 +49,7 @@ class AlunoForm(forms.ModelForm):
 
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None and 'turma' in self.fields:
-            turmas = Turma.objects.filter(
-                Q(igreja__in=igrejas) | Q(igreja__isnull=True, membros__igreja__in=igrejas)
-            ).distinct()
+            turmas = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas)
             if request is not None:
                 from .services_permissoes import filtrar_turmas_para_usuario
 
@@ -115,9 +99,7 @@ class TurmaForm(forms.ModelForm):
                     self.fields['igreja'].initial = igrejas.first()
 
             if 'classe' in self.fields:
-                self.fields['classe'].queryset = Classe.objects.filter(
-                    Q(igreja__in=igrejas) | Q(igreja__isnull=True)
-                ).distinct().order_by('nome')
+                self.fields['classe'].queryset = filtrar_classes_por_igrejas(Classe.objects.all(), igrejas).order_by('nome')
 
     @staticmethod
     def _rotulo_colaborador_ebd(membro):
@@ -148,9 +130,7 @@ class LicaoForm(forms.ModelForm):
         turmas = Turma.objects.all()
         if igrejas is not None:
             professores = professores.filter(igreja__in=igrejas).distinct()
-            turmas = turmas.filter(
-                Q(igreja__in=igrejas) | Q(igreja__isnull=True, membros__igreja__in=igrejas)
-            ).distinct()
+            turmas = filtrar_turmas_por_igrejas(turmas, igrejas)
 
         if request is not None:
             from .services_permissoes import filtrar_turmas_para_usuario
@@ -193,16 +173,12 @@ class AvaliacaoForm(forms.ModelForm):
                 turmas_professor = get_turmas_professor(request.user)
         if igrejas is not None:
             if 'aluno' in self.fields:
-                alunos = aluno_queryset.filter(
-                    Q(turma__igreja__in=igrejas) | Q(turma__igreja__isnull=True, turma__membros__igreja__in=igrejas)
-                )
+                alunos = filtrar_alunos_por_igrejas(aluno_queryset, igrejas)
                 if turmas_professor is not None:
                     alunos = alunos.filter(turma__in=turmas_professor)
                 self.fields['aluno'].queryset = alunos.select_related('cadastro', 'turma').distinct().order_by('nome')
             if 'licao' in self.fields:
-                licoes = Licao.objects.filter(
-                    Q(turma__igreja__in=igrejas) | Q(turma__igreja__isnull=True, turma__membros__igreja__in=igrejas)
-                )
+                licoes = Licao.objects.filter(turma__in=filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas))
                 if turmas_professor is not None:
                     licoes = licoes.filter(turma__in=turmas_professor)
                 self.fields['licao'].queryset = licoes.distinct().order_by('-data', 'tema')
@@ -246,9 +222,7 @@ class OfertaClasseForm(forms.ModelForm):
 
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None and 'turma' in self.fields:
-            turmas = Turma.objects.filter(
-                Q(igreja__in=igrejas) | Q(igreja__isnull=True, membros__igreja__in=igrejas)
-            ).distinct()
+            turmas = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas)
             if request is not None:
                 from .services_permissoes import filtrar_turmas_para_usuario
 
@@ -267,13 +241,9 @@ class TransferenciaAlunoForm(forms.ModelForm):
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None:
             if 'aluno' in self.fields:
-                self.fields['aluno'].queryset = Aluno.objects.filter(
-                    Q(turma__igreja__in=igrejas) | Q(turma__igreja__isnull=True, turma__membros__igreja__in=igrejas)
-                ).distinct().order_by('nome')
+                self.fields['aluno'].queryset = filtrar_alunos_por_igrejas(Aluno.objects.all(), igrejas).order_by('nome')
             if 'turma_destino' in self.fields:
-                turmas_destino = Turma.objects.filter(
-                    Q(igreja__in=igrejas) | Q(igreja__isnull=True, membros__igreja__in=igrejas)
-                ).distinct()
+                turmas_destino = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas)
                 if request is not None:
                     from .services_permissoes import filtrar_turmas_para_usuario
 
@@ -314,6 +284,4 @@ class GerarCronogramaForm(forms.Form):
 
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None:
-            self.fields['turma'].queryset = Turma.objects.filter(
-                Q(igreja__in=igrejas) | Q(igreja__isnull=True, membros__igreja__in=igrejas)
-            ).distinct().order_by('nome')
+            self.fields['turma'].queryset = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas).order_by('nome')

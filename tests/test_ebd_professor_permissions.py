@@ -212,6 +212,8 @@ class ProfessorPermissionsTestCase(TestCase):
             user=cls.user_secretario,
             ministerio=cls.ministerio
         )
+        for perfil in (cls.perfil_professor_a, cls.perfil_professor_b, cls.perfil_secretario):
+            perfil.igrejas_permitidas.add(cls.igreja)
         
         # 4. Usuário comum (sem permissões EBD)
         cls.user_comum = User.objects.create_user(

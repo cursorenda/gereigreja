@@ -1,6 +1,63 @@
 """Filtros reutilizáveis de isolamento de dados da Escola Bíblica."""
 
-from django.db.models import Q
+from django.db.models import F, Max, Min, OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
+
+
+def igrejas_ebd_do_request(request):
+    """Recorte canônico, sem promover um gestor local sem vínculos a ministerial."""
+    from core.utils import get_igrejas_selecionaveis, get_request_scoped_churches
+
+    permitidas = get_igrejas_selecionaveis(request.user)
+    materializadas = getattr(request, 'igrejas_permitidas', None)
+    if materializadas is not None:
+        permitidas = permitidas.filter(pk__in=materializadas)
+    ativa_id = getattr(getattr(request, 'igreja_ativa', None), 'pk', None)
+    ativa_id = ativa_id or getattr(request, 'session', {}).get('igreja_ativa_id')
+    if ativa_id and permitidas.filter(pk=ativa_id).exists():
+        return permitidas.filter(pk=ativa_id)
+    return get_request_scoped_churches(request, permitidas)
+
+
+def _com_igreja_coerente(queryset, *, diretas, relacionais):
+    """Todas as fontes não nulas devem identificar UMA igreja, sem ordem arbitrária.
+
+    Subqueries agregadas preservam a cardinalidade do queryset externo e seus
+    aggregates/paginação. Min/Max iguais comprovam unicidade, não precedência.
+    """
+    fontes = [F(campo) for campo in diretas]
+    for indice, caminho in enumerate(relacionais):
+        base = queryset.model.objects.filter(pk=OuterRef('pk')).order_by().values('pk')
+        for nome, agregado in (('min', Min), ('max', Max)):
+            alias = f'_ebd_fonte_{indice}_{nome}'
+            queryset = queryset.alias(**{
+                alias: Subquery(base.annotate(valor=agregado(caminho)).values('valor')),
+            })
+            fontes.append(F(alias))
+    queryset = queryset.alias(_ebd_igreja=Coalesce(*fontes))
+    queryset = queryset.filter(_ebd_igreja__isnull=False)
+    for fonte in fontes:
+        queryset = queryset.filter(
+            Q(**{f'{fonte.name}__isnull': True}) | Q(**{fonte.name: F('_ebd_igreja')}),
+        )
+    return queryset
+
+
+def turmas_com_igreja_canonica(queryset):
+    return _com_igreja_coerente(
+        queryset, diretas=('igreja_id', 'classe__igreja_id'),
+        relacionais=('membros__igreja_id',),
+    )
+
+
+def resolver_igreja_turma(turma):
+    """ID efetivo ou None: registros ambíguos continuam armazenados, sem autorizar."""
+    try:
+        return turmas_com_igreja_canonica(type(turma).objects.filter(pk=turma.pk)).annotate(
+            igreja_efetiva_id=F('_ebd_igreja'),
+        ).values_list('igreja_efetiva_id', flat=True).get()
+    except type(turma).DoesNotExist:
+        return None
 
 
 def aplicar_igreja_filtro_inicial(*, form, igreja_id):
@@ -16,34 +73,26 @@ def aplicar_igreja_filtro_inicial(*, form, igreja_id):
 
 
 def filtrar_turmas_por_igrejas(queryset, igrejas):
-    return queryset.filter(
-        Q(igreja__in=igrejas)
-        | Q(igreja__isnull=True, membros__igreja__in=igrejas),
-    ).distinct()
+    return turmas_com_igreja_canonica(queryset).filter(_ebd_igreja__in=igrejas).distinct()
 
 
 def filtrar_classes_por_igrejas(queryset, igrejas):
-    return queryset.filter(
-        Q(igreja__in=igrejas)
-        | Q(igreja__isnull=True, turma__membros__igreja__in=igrejas),
-    ).distinct()
+    return _com_igreja_coerente(
+        queryset, diretas=('igreja_id',),
+        relacionais=('turma__igreja_id', 'turma__membros__igreja_id'),
+    ).filter(_ebd_igreja__in=igrejas).distinct()
 
 
 def filtrar_alunos_por_igrejas(queryset, igrejas):
-    return queryset.filter(
-        Q(turma__igreja__in=igrejas)
-        | Q(turma__igreja__isnull=True, turma__membros__igreja__in=igrejas),
-    ).distinct()
+    from .models import Turma
+
+    return queryset.filter(turma__in=filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas)).distinct()
 
 
 def filtrar_ofertas_por_igrejas(queryset, igrejas):
+    from .models import Classe, Turma
+
     return queryset.filter(
-        Q(turma__igreja__in=igrejas)
-        | Q(turma__igreja__isnull=True, turma__membros__igreja__in=igrejas)
-        | Q(turma__isnull=True, classe__igreja__in=igrejas)
-        | Q(
-            turma__isnull=True,
-            classe__igreja__isnull=True,
-            classe__turma__membros__igreja__in=igrejas,
-        )
+        Q(turma__in=filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas))
+        | Q(turma__isnull=True, classe__in=filtrar_classes_por_igrejas(Classe.objects.all(), igrejas))
     ).distinct()

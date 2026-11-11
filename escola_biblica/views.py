@@ -1,5 +1,6 @@
 ﻿# --- RELAT├ôRIO GERAL DO DIA DA EBD ---
 import logging
+from hashlib import sha256
 from datetime import date, timedelta
 
 from django.db import transaction
@@ -23,7 +24,6 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
-from core.utils import get_igrejas_permitidas, get_request_scoped_churches
 from contas.constants import SECRETARIA_EBD, user_has_permission_level_or_higher
 from secretaria.models import MembroCargo
 from .services_chamada import (
@@ -46,6 +46,7 @@ from .services_escopo import (
     filtrar_classes_por_igrejas,
     filtrar_ofertas_por_igrejas,
     filtrar_turmas_por_igrejas,
+    igrejas_ebd_do_request,
 )
 from .services_consultas import (
     colapsar_alunos_por_cadastro,
@@ -94,6 +95,7 @@ from .services_permissoes import (
 )
 from .services_observabilidade import log_ebd_audit_event, log_ebd_endpoint
 from .services_dashboard import (
+    construir_assinatura_escopo_dashboard,
     construir_chave_cache_dashboard,
     construir_contexto_completo_dashboard,
     publicar_resumo_semanal_dashboard,
@@ -247,40 +249,9 @@ def _cache_ebd_scope_churches(request, igrejas):
 
 
 def get_ebd_scope_churches(request):
-    from configuracao.models import Igreja
-
     if hasattr(request, '_ebd_scope_churches_cache'):
         return request._ebd_scope_churches_cache
-
-    igrejas_permitidas = getattr(request, 'igrejas_permitidas', None)
-    if igrejas_permitidas is None:
-        perfil = getattr(request.user, 'perfil', None) or getattr(request.user, 'perfil_usuario', None)
-        ministerio = getattr(perfil, 'ministerio', None)
-        if ministerio:
-            igrejas_permitidas = get_igrejas_permitidas(request.user, ministerio)
-            if not igrejas_permitidas.exists() and usuario_pode_gerenciar_ebd(request.user):
-                igrejas_permitidas = Igreja.objects.filter(ministerio=ministerio)
-        else:
-            igreja_ativa = getattr(request, 'igreja_ativa', None)
-            if igreja_ativa:
-                return _cache_ebd_scope_churches(request, Igreja.objects.filter(pk=igreja_ativa.pk))
-            return _cache_ebd_scope_churches(
-                request,
-                Igreja.objects.all() if request.user.is_superuser else Igreja.objects.none(),
-            )
-
-    igreja_ativa = getattr(request, 'igreja_ativa', None)
-    if igreja_ativa and igrejas_permitidas.filter(pk=igreja_ativa.pk).exists():
-        return _cache_ebd_scope_churches(request, igrejas_permitidas.filter(pk=igreja_ativa.pk))
-
-    igreja_ativa_id = request.session.get('igreja_ativa_id')
-    if igreja_ativa_id and igrejas_permitidas.filter(pk=igreja_ativa_id).exists():
-        return _cache_ebd_scope_churches(request, igrejas_permitidas.filter(pk=igreja_ativa_id))
-
-    return _cache_ebd_scope_churches(
-        request,
-        get_request_scoped_churches(request, igrejas_permitidas),
-    )
+    return _cache_ebd_scope_churches(request, igrejas_ebd_do_request(request))
 
 
 def get_ebd_ministerio_config(request):
@@ -337,7 +308,7 @@ def get_ebd_periodo_filtro(request):
     )
 
 
-def auto_sync_ebd_periodos_e_licoes(request, force=False):
+def auto_sync_ebd_periodos_e_licoes(request, force=False, *, turmas=None):
     """
     Garante de forma automática:
     1) períodos do ano atual e próximo ano (conforme configuração ministerial);
@@ -346,15 +317,25 @@ def auto_sync_ebd_periodos_e_licoes(request, force=False):
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
         return
 
+    autorizadas = filtrar_turmas_para_usuario(
+        filtrar_turmas_ebd(Turma.objects.all(), request), request.user,
+    )
+    if turmas is not None:
+        autorizadas = autorizadas.filter(pk__in=turmas)
+    turma_ids = tuple(autorizadas.order_by('pk').values_list('pk', flat=True))
+    if not turma_ids:
+        return
+
     try:
         hoje = timezone.now().date()
         tipo_periodo = get_ebd_tipo_periodo(request)
         dia_semana = get_ebd_dia_semana(request)
-        session_key = _get_ebd_auto_sync_session_key(request, tipo_periodo, dia_semana)
+        assinatura = sha256(repr(turma_ids).encode()).hexdigest()
+        session_key = _get_ebd_auto_sync_session_key(request, tipo_periodo, dia_semana) + ':' + assinatura
         if not force and request.session.get(session_key) == hoje.isoformat():
             return
         total_criadas, periodo_nome = sincronizar_periodos_e_licoes(
-            turmas=filtrar_turmas_ebd(Turma.objects.all(), request),
+            turmas=autorizadas,
             hoje=hoje,
             tipo_periodo=tipo_periodo,
             dia_semana=dia_semana,
@@ -474,7 +455,6 @@ def chamada_presenca(request, turma_id):
     - Secretaria EBD / Superintendente EBD (todas as turmas)
     - Professor da turma (apenas sua turma)
     """
-    auto_sync_ebd_periodos_e_licoes(request)
     turma = get_object_or_404(
         filtrar_turmas_ebd(
             Turma.objects.select_related('igreja', 'classe', 'classe__igreja', 'ano_letivo'),
@@ -485,6 +465,8 @@ def chamada_presenca(request, turma_id):
 
     if not pode_acessar_chamada_turma(request.user, turma):
         raise PermissionDenied("Você não tem permissão para acessar a chamada desta turma.")
+
+    auto_sync_ebd_periodos_e_licoes(request, turmas=Turma.objects.filter(pk=turma.pk))
 
     alunos = turma.alunos.filter(ativo=True).order_by('nome')
     tipo_periodo = get_ebd_tipo_periodo(request)
@@ -1088,11 +1070,12 @@ def get_professor_nome(request):
     nome = ''
     if turma_id:
         try:
-            turma = filtrar_turmas_ebd(Turma.objects.all(), request).filter(pk=turma_id).first()
+            turma = filtrar_turmas_ebd(Turma.objects.all(), request).get(pk=turma_id)
         except (TypeError, ValueError):
-            turma = None
-        if turma is not None:
-            nome = turma.get_professor_nome() or ''
+            return JsonResponse({'professor': ''})
+        except Turma.DoesNotExist:
+            return JsonResponse({'professor': ''}, status=404)
+        nome = turma.get_professor_nome() or ''
     return JsonResponse({'professor': nome})
 
 @page_access_required('escola_biblica')
@@ -1230,6 +1213,10 @@ def aluno_historico_consolidado(request, pk):
         raise PermissionDenied("Voc├¬ n├úo tem permiss├úo para ver detalhes deste aluno.")
 
     cadastro = aluno.cadastro
+    turmas_historico = filtrar_turmas_para_usuario(
+        filtrar_turmas_ebd(Turma.objects.all(), request), request.user,
+    )
+    alunos_escopo = alunos_escopo.filter(turma__in=turmas_historico)
     matriculas = list(
         alunos_escopo.filter(cadastro_id=cadastro.id)
         .order_by('-turma__ano_letivo__ano', '-updated_at', '-id')
@@ -1237,21 +1224,21 @@ def aluno_historico_consolidado(request, pk):
 
     transferencias = list(
         TransferenciaAluno.objects.filter(aluno__cadastro_id=cadastro.id).filter(
-            Q(turma_origem__in=filtrar_turmas_ebd(Turma.objects.all(), request))
-            | Q(turma_destino__in=filtrar_turmas_ebd(Turma.objects.all(), request)),
+            turma_origem__in=turmas_historico,
+            turma_destino__in=turmas_historico,
         )
         .select_related('aluno', 'turma_origem', 'turma_destino', 'usuario_responsavel')
         .order_by('-data_transferencia', '-id')
     )
 
     frequencias = list(
-        filtrar_frequencias_ebd(Frequencia.objects.filter(aluno__cadastro_id=cadastro.id), request)
+        filtrar_frequencias_ebd(Frequencia.objects.filter(aluno__in=alunos_escopo.filter(cadastro_id=cadastro.id)), request)
         .select_related('aluno', 'aluno__turma', 'aluno__turma__ano_letivo')
         .order_by('-data', '-id')
     )
 
     avaliacoes = list(
-        filtrar_avaliacoes_ebd(Avaliacao.objects.filter(aluno__cadastro_id=cadastro.id), request)
+        filtrar_avaliacoes_ebd(Avaliacao.objects.filter(aluno__in=alunos_escopo.filter(cadastro_id=cadastro.id)), request)
         .select_related('aluno', 'aluno__turma', 'licao', 'licao__turma', 'licao__turma__ano_letivo')
         .order_by('-licao__data', '-id')
     )
@@ -1960,7 +1947,6 @@ def classe_delete(request, pk):
 @verificar_assinatura_valida
 @log_ebd_endpoint('dashboard')
 def dashboard(request):
-    auto_sync_ebd_periodos_e_licoes(request)
     perfil = getattr(request.user, 'perfil', None) or getattr(request.user, 'perfil_usuario', None)
     ministerio = getattr(perfil, 'ministerio', None)
 
@@ -1985,13 +1971,18 @@ def dashboard(request):
         messages.success(request, 'Resumo semanal da EBD publicado em Avisos para secretaria/liderança.')
         return redirect('escola_biblica:dashboard')
 
-    turmas = filtrar_turmas_ebd(Turma.objects.all(), request)
-    alunos = filtrar_alunos_ebd(Aluno.objects.all(), request)
+    turmas = filtrar_turmas_para_usuario(filtrar_turmas_ebd(Turma.objects.all(), request), request.user)
+    auto_sync_ebd_periodos_e_licoes(request, turmas=turmas)
+    alunos = filtrar_alunos_ebd(Aluno.objects.filter(turma__in=turmas), request)
     classes = filtrar_classes_ebd(Classe.objects.all(), request)
+    if not usuario_pode_gerenciar_ebd(request.user):
+        classes = classes.filter(pk__in=turmas.values('classe_id'))
     licoes = Licao.objects.filter(turma__in=turmas).distinct()
-    avaliacoes = filtrar_avaliacoes_ebd(Avaliacao.objects.all(), request)
+    avaliacoes = filtrar_avaliacoes_ebd(Avaliacao.objects.filter(aluno__in=alunos), request)
     igrejas_escopo = get_ebd_scope_churches(request)
     ofertas_escopo = filtrar_ofertas_ebd(OfertaClasse.objects.all(), request)
+    if not usuario_pode_gerenciar_ebd(request.user):
+        ofertas_escopo = ofertas_escopo.filter(turma__in=turmas)
 
     igreja = getattr(request, 'igreja_ativa', None)
     if igreja is None and igrejas_escopo.count() == 1:
@@ -2010,6 +2001,10 @@ def dashboard(request):
     cache_key = construir_chave_cache_dashboard(
         versao=cache_version,
         usuario_id=request.user.pk,
+        ministerio_id=getattr(ministerio, 'pk', None),
+        assinatura_escopo=construir_assinatura_escopo_dashboard(
+            usuario=request.user, igrejas=igrejas_escopo, turmas=turmas,
+        ),
         igreja_id=getattr(igreja, 'pk', None),
         tipo_periodo=tipo_periodo,
         ano_letivo=request.GET.get('ano_letivo', ''),
