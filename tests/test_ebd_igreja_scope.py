@@ -6,7 +6,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
-from escola_biblica.models import Aluno, AnoLetivo, Avaliacao, CadastroAluno, Classe, Frequencia, Licao, OfertaClasse, TransferenciaAluno, Turma
+from escola_biblica.models import Aluno, AnoLetivo, Avaliacao, CadastroAluno, Classe, Frequencia, Licao, OfertaClasse, PeriodoEBD, TransferenciaAluno, Turma
+from escola_biblica.utils import gerar_periodos_ebd
 from secretaria.models import Cargo, Membro, MembroCargo, StatusPessoa, TipoPessoa
 
 
@@ -127,6 +128,21 @@ class EBDIgrejaScopeTestCase(TestCase):
         session['igreja_ativa_id'] = self.igreja_central.pk
         session.save()
 
+    def _preparar_calendario_ebd(self):
+        """Datas não futuras, no mesmo trimestre e no dia configurado da EBD."""
+        hoje = date.today()
+        self.igreja_central.ebd_periodo = 'trimestre'
+        self.igreja_central.ebd_dia_semana = hoje.weekday()
+        self.igreja_central.save(update_fields=['ebd_periodo', 'ebd_dia_semana'])
+        for periodo in gerar_periodos_ebd(self.ano_letivo.ano, 'trimestre'):
+            PeriodoEBD.objects.get_or_create(
+                ano_letivo=self.ano_letivo, tipo='trimestre', numero=periodo['numero'],
+                defaults={'data_inicio': periodo['data_inicio'], 'data_fim': periodo['data_fim']},
+            )
+        inicio_trimestre = date(hoje.year, ((hoje.month - 1) // 3) * 3 + 1, 1)
+        semanas = min(4, (hoje - inicio_trimestre).days // 7)
+        return hoje - timedelta(weeks=semanas), hoje
+
     def test_turma_list_filtra_pela_igreja_ativa(self):
         response = self.client.get(reverse('escola_biblica:turma_list'))
 
@@ -163,16 +179,17 @@ class EBDIgrejaScopeTestCase(TestCase):
         self.assertIsNotNone(classe_setor.pk)
 
     def test_ofertas_mesma_data_em_turmas_diferentes(self):
+        _, data_oferta = self._preparar_calendario_ebd()
         OfertaClasse.objects.create(
             turma=self.turma_central,
             classe=self.turma_central.classe,
-            data=date(2026, 2, 1),
+            data=data_oferta,
             valor=10,
         )
         oferta_setor = OfertaClasse.objects.create(
             turma=self.turma_setor,
             classe=self.turma_setor.classe,
-            data=date(2026, 2, 1),
+            data=data_oferta,
             valor=20,
         )
         self.assertIsNotNone(oferta_setor.pk)
@@ -370,6 +387,7 @@ class EBDIgrejaScopeTestCase(TestCase):
         self.assertContains(response, reverse('configuracao:perfil_usuario', args=[usuario_aluno.pk]))
 
     def test_historico_consolidado_anual_exibe_resumo_por_ano(self):
+        data_anterior, data_atual = self._preparar_calendario_ebd()
         turma_destino = Turma.objects.create(
             nome='Turma Central Histórico Anual',
             classe=self.classe,
@@ -389,10 +407,10 @@ class EBDIgrejaScopeTestCase(TestCase):
             turma=turma_destino,
         )
 
-        Frequencia.objects.create(aluno=self.aluno_central, data=date.today() - timedelta(days=30), presente=True)
-        Frequencia.objects.create(aluno=matricula_destino, data=date.today(), presente=False)
+        Frequencia.objects.create(aluno=self.aluno_central, data=data_anterior, presente=True)
+        Frequencia.objects.create(aluno=matricula_destino, data=data_atual, presente=False)
 
-        licao = Licao.objects.create(turma=turma_destino, data=date.today(), tema='Lição Histórico')
+        licao = Licao.objects.create(turma=turma_destino, data=data_atual, tema='Lição Histórico')
         Avaliacao.objects.create(aluno=matricula_destino, licao=licao, nota=8, participacao=True)
 
         response = self.client.get(reverse('escola_biblica:aluno_historico_consolidado', kwargs={'pk': matricula_destino.pk}))
@@ -416,6 +434,7 @@ class EBDIgrejaScopeTestCase(TestCase):
         self.assertContains(response, 'Aluno não encontrado no escopo atual')
 
     def test_relatorio_frequencia_consolida_cadastro_com_matriculas_transferidas(self):
+        data_anterior, data_atual = self._preparar_calendario_ebd()
         turma_destino = Turma.objects.create(
             nome='Turma Central Frequência',
             classe=self.classe,
@@ -435,8 +454,8 @@ class EBDIgrejaScopeTestCase(TestCase):
             turma=turma_destino,
         )
 
-        Frequencia.objects.create(aluno=self.aluno_central, data=date.today() - timedelta(days=7), presente=True)
-        Frequencia.objects.create(aluno=matricula_destino, data=date.today(), presente=False)
+        Frequencia.objects.create(aluno=self.aluno_central, data=data_anterior, presente=True)
+        Frequencia.objects.create(aluno=matricula_destino, data=data_atual, presente=False)
 
         response = self.client.get(reverse('escola_biblica:relatorio_frequencia'))
 
@@ -450,6 +469,7 @@ class EBDIgrejaScopeTestCase(TestCase):
         self.assertEqual(aluno_relatorio.freq_percent, 50.0)
 
     def test_relatorio_alunos_consolida_avaliacoes_de_cadastro_transferido(self):
+        data_anterior, data_atual = self._preparar_calendario_ebd()
         turma_destino = Turma.objects.create(
             nome='Turma Central Avaliação',
             classe=self.classe,
@@ -469,8 +489,8 @@ class EBDIgrejaScopeTestCase(TestCase):
             turma=turma_destino,
         )
 
-        licao_origem = Licao.objects.create(turma=self.turma_central, data=date.today() - timedelta(days=14), tema='Lição Origem')
-        licao_destino = Licao.objects.create(turma=turma_destino, data=date.today(), tema='Lição Destino')
+        licao_origem = Licao.objects.create(turma=self.turma_central, data=data_anterior, tema='Lição Origem')
+        licao_destino = Licao.objects.create(turma=turma_destino, data=data_atual, tema='Lição Destino')
         Avaliacao.objects.create(aluno=self.aluno_central, licao=licao_origem, nota=7, participacao=True)
         Avaliacao.objects.create(aluno=matricula_destino, licao=licao_destino, nota=9, participacao=False)
 
@@ -528,7 +548,7 @@ class EBDIgrejaScopeTestCase(TestCase):
         response = self.client.get(reverse('escola_biblica:aluno_list'))
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'Vinculado à Secretaria')
+        self.assertContains(response, 'Conectado')
         self.assertContains(response, pessoa.nome)
 
     def test_vinculacao_manual_de_aluno_com_pessoa(self):

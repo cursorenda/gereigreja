@@ -1223,7 +1223,7 @@ def aluno_historico_consolidado(request, pk):
         ).first()
 
     if aluno is None:
-        messages.warning(request, 'Aluno n├úo encontrado no escopo atual. Abra o hist├│rico pela lista de alunos.')
+        messages.warning(request, 'Aluno não encontrado no escopo atual. Abra o histórico pela lista de alunos.')
         return redirect('escola_biblica:aluno_list')
 
     if not pode_ver_aluno(request.user, aluno):
@@ -1386,7 +1386,7 @@ def aluno_vinculo_secretaria_lote(request):
             exibicao = ', '.join(vinculos_realizados[:10])
             restantes = len(vinculos_realizados) - 10
             sufixo = f' (+{restantes} outro(s))' if restantes > 0 else ''
-            messages.success(request, f'V├¡nculos aplicados: {exibicao}{sufixo}.')
+            messages.success(request, f'Vínculos aplicados: {exibicao}{sufixo}.')
         else:
             messages.info(request, 'Nenhum v├¡nculo foi selecionado para aplicar.')
 
@@ -2108,7 +2108,7 @@ def aluno_list(request):
             sufixo = f' (+{restantes} outro(s))' if restantes > 0 else ''
             messages.success(
                 request,
-                f'{vinculados} cadastro(s) vinculados automaticamente ├á Secretaria. Vinculados: {exibicao}{sufixo}.',
+                f'{vinculados} cadastro(s) vinculados automaticamente à Secretaria. Vinculados: {exibicao}{sufixo}.',
             )
         if sem_correspondencia:
             messages.warning(request, f'{sem_correspondencia} cadastro(s) continuam sem correspond├¬ncia segura.')
