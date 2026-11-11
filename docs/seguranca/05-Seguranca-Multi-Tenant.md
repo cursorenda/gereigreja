@@ -963,6 +963,8 @@ Devem ser isolados, conforme o domínio:
 * relatórios;
 * exports.
 
+No fluxo comum de Transferências entre igrejas do mesmo Ministério, a solicitação valida a igreja de origem dentro da atuação e mantém o destino no mesmo Ministério. Listagem e ações limitam transferências por origem ou destino conforme a operação; identificadores enviados pelo cliente não substituem a validação do servidor. Na aprovação, a igreja atual da Pessoa é revalidada sob lock e a alteração de igreja e o status são gravados em uma transação. Alterações diretas pelo Django Admin e reconciliação dos vínculos locais são fronteiras ainda pendentes.
+
 ---
 
 # 51. Escola Bíblica

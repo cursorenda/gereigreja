@@ -202,7 +202,13 @@ Edição em lote e desvinculação usam a política `secretaria_pessoas`. A edi�
 
 O Portal do Membro usa a atuação Membro e a autorização canônica específica do papel Membro Comum. `Pessoa.usuario` é a identidade principal; o fallback por e-mail é restrito a uma única Pessoa sem usuário vinculado no mesmo Ministério e nunca amplia autorização. `Pessoa.igreja` define o escopo pessoal de avisos e eventos, e os demais dados são filtrados pela própria Pessoa ou conta. Sem identidade segura, o Portal apresenta uma experiência reduzida sem dados pessoais. O enforcement não conclui a proteção integral da Secretaria.
 
-Transferências e Importação permanecem pendentes de enforcement por Contexto de Atuação. Outras rotas, APIs e operações da Secretaria também devem ser avaliadas conforme seus guards e escopos próprios.
+### Transferências de Pessoas — enforcement do fluxo comum
+
+As rotas comuns de solicitação, listagem, aprovação, recusa e cancelamento aplicam a policy canônica `secretaria_transferencias` antes da restrição por Contexto de Atuação. Solicitações exigem Pessoa na igreja da atuação local; aprovação e recusa usam a igreja de destino; cancelamento usa a igreja de origem. A listagem inclui somente transferências relacionadas às igrejas do escopo ativo. O contexto Admin Ministério permanece limitado pela policy canônica e pelo escopo organizacional disponível.
+
+O servidor revalida origem, destino, Ministério e transferência pendente; a aprovação bloqueia a transferência e a Pessoa, confere se a origem continua atual e grava a mudança de igreja e o status na mesma transação. Isso cobre o fluxo comum, não todo o ciclo de vida: alterações diretas pelo Django Admin e reconciliação de vínculos locais após a transferência permanecem fora deste recorte. Não há constraint de banco para impedir solicitações pendentes duplicadas.
+
+Importação permanece pendente de enforcement por Contexto de Atuação. Outras rotas, APIs e operações da Secretaria também devem ser avaliadas conforme seus guards e escopos próprios. Esta entrega não declara a Secretaria completamente protegida ou concluída.
 
 ## Admin Ministério
 

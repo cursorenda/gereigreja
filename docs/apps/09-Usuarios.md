@@ -249,9 +249,15 @@ O Portal exige a autorização canônica do grupo exato `Membro Comum` e uma atu
 
 `Pessoa.igreja` é a igreja pessoal canônica. Igreja ativa administrativa não escolhe os dados do Portal: avisos e eventos usam a igreja da Pessoa, enquanto contribuições, participações, notificações e vínculos pessoais são filtrados pela própria Pessoa/usuário. Atalhos administrativos são ocultados e Secretaria, Financeiro e Centro Ministerial são negados por URL quando a atuação ativa é Membro. O login Demo do perfil Membro ativa a atuação antes de abrir o Portal.
 
+### Entregue na Fase 2C2B2-2A — fluxo comum de Transferências
+
+As rotas comuns de Transferências usam a policy canônica `secretaria_transferencias` e exigem atuação compatível. A solicitação restringe a origem à igreja local; listagem, aprovação/recusa e cancelamento limitam os objetos às igrejas correspondentes à atuação. A aprovação revalida a origem atual e grava a mudança de igreja e a transição de status atomicamente. O contexto restringe, mas não concede autorização.
+
+O Django Admin de Transferências e a reconciliação de vínculos locais não fazem parte deste enforcement. A Importação, o Financeiro por objeto/API e as demais rotas ainda não integradas permanecem pendentes.
+
 ### Pendente nas próximas etapas
 
-A integração ainda não cobre Transferências, Importação, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais ou as demais rotas operacionais. A Importação mantém uma lacuna preexistente na vinculação da igreja da planilha ao tenant e à atuação. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. Secretaria e contexto de atuação não estão completamente protegidos por esta entrega. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
+A integração ainda não cobre o Django Admin de Transferências, a reconciliação de vínculos locais após transferência, Importação, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais ou as demais rotas operacionais. A Importação mantém uma lacuna preexistente na vinculação da igreja da planilha ao tenant e à atuação. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. Secretaria e contexto de atuação não estão completamente protegidos por esta entrega. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
 
 ---
 

@@ -15,18 +15,24 @@ class TransferenciaMembroForm(forms.ModelForm):
             'observacao': forms.Textarea(attrs={'rows': 3, 'class': 'form-control'}),
         }
 
-    def __init__(self, *args, user=None, membro=None, **kwargs):
+    def __init__(self, *args, user=None, membro=None, igrejas_origem=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.user = user
         self.membro_forcado = membro
+        self.igrejas_origem = igrejas_origem
 
-        self.fields['membro'].queryset = Membro.objects.select_related('igreja').order_by('nome')
+        membros = Membro.objects.select_related('igreja').order_by('nome')
+        self.fields['membro'].queryset = (
+            membros.filter(igreja__in=igrejas_origem)
+            if igrejas_origem is not None
+            else membros.none()
+        )
         self.fields['membro'].widget.attrs.update({'class': 'form-select'})
         self.fields['igreja_destino'].queryset = Igreja.objects.none()
         self.fields['igreja_destino'].widget.attrs.update({'class': 'form-select'})
 
         if membro is not None:
-            self.fields['membro'].queryset = Membro.objects.filter(pk=membro.pk)
+            self.fields['membro'].queryset = self.fields['membro'].queryset.filter(pk=membro.pk)
             self.fields['membro'].initial = membro.pk
             self.fields['membro'].required = False
             self.fields['membro'].disabled = True
@@ -42,6 +48,9 @@ class TransferenciaMembroForm(forms.ModelForm):
 
         if not membro:
             raise ValidationError('Selecione o membro para transferência.')
+
+        if self.igrejas_origem is None or not self.igrejas_origem.filter(pk=membro.igreja_id).exists():
+            raise ValidationError('O membro não pertence ao escopo de origem autorizado.')
 
         if not igreja_destino:
             raise ValidationError('Selecione a igreja de destino.')

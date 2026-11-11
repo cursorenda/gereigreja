@@ -24,6 +24,7 @@ _PAGINAS_OPERACIONAIS = frozenset({
 _PAGINAS_POR_TIPO = {
     'admin-ministerio': frozenset({
         'configuracoes_sistema', 'centro_ministerial', 'dashboard_secretaria',
+        'secretaria_transferencias',
     }) | _PAGINAS_OPERACIONAIS,
     'secretaria-ministerial': frozenset({
         'lideranca_secretaria', 'centro_ministerial',

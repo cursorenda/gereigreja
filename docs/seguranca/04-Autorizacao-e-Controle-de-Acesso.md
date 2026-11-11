@@ -567,7 +567,9 @@ A ausência de contexto válido encaminha a navegação aprovada pela política 
 
 Na Fase 2C2B2-1B, o Portal do Membro exige a policy canônica do papel Membro Comum e atuação Membro do Ministério correspondente. Identidade e dados pessoais não são derivados de permissões administrativas acumuladas nem da igreja ativa administrativa. A política do Portal não é concedida pelo contexto. A raiz da Secretaria e o Centro Ministerial aplicam a restrição de atuação depois de seus guards canônicos.
 
-Este recorte não representa enforcement completo: permanecem pendentes Transferências, Importação, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais e outras rotas ainda não integradas. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
+Na Fase 2C2B2-2A, as rotas comuns de Transferências usam a policy canônica `secretaria_transferencias` e restringem os objetos à atuação: origem para solicitar/cancelar, destino para aprovar/recusar e origem ou destino para listar. Solicitação e aprovação revalidam os vínculos e a aprovação grava a igreja da Pessoa e o status na mesma transação, com bloqueio e validação da origem atual. O Contexto Admin Ministério só opera quando a policy canônica e o escopo organizacional autorizam. O Django Admin continua fora deste fluxo.
+
+Este recorte não representa enforcement completo: permanecem pendentes Importação, reconciliação de vínculos locais após transferência, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais e outras rotas ainda não integradas. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
 
 ---
 

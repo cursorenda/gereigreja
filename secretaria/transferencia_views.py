@@ -1,5 +1,4 @@
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
 from django.core.exceptions import ValidationError
@@ -8,22 +7,72 @@ from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from contas.constants import SECRETARIO_LOCAL, user_has_permission_level_or_higher
-from core.utils import get_igrejas_permitidas
+from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+from contas.constants import ADMIN_MINISTERIO, user_tem_grupo
+from contas.page_permissions import user_can_access_page
+from configuracao.models import Igreja
+from core.decorators import page_access_required
+from core.utils import get_igrejas_permitidas, get_igrejas_selecionaveis
 from notificacoes.models import Notificacao
 
-from .models import Membro, TransferenciaMembro
+from .models import Membro, Pessoa, TransferenciaMembro
 from .transferencia_forms import TransferenciaMembroForm
 
 
 def _get_igrejas_permitidas(request):
     if hasattr(request, 'igrejas_permitidas') and request.igrejas_permitidas is not None:
         return request.igrejas_permitidas
-    return None
+    return Igreja.objects.none()
 
 
-def _can_manage_transferencias(user):
-    return user.is_superuser or user_has_permission_level_or_higher(user, SECRETARIO_LOCAL)
+def _igrejas_no_escopo_da_atuacao(request):
+    contexto = obter_contexto_atuacao_ativo(request)
+    if contexto is None:
+        return Igreja.objects.none()
+
+    igrejas = _get_igrejas_permitidas(request).filter(
+        ministerio_id=contexto.ministerio_id,
+    )
+    if contexto.tipo in {'pastor-local', 'secretario-local'}:
+        return igrejas.filter(pk=contexto.igreja_id)
+    if contexto.tipo == 'admin-ministerio':
+        return igrejas
+    return Igreja.objects.none()
+
+
+def _transferencias_no_escopo(request):
+    igrejas = _igrejas_no_escopo_da_atuacao(request)
+    return TransferenciaMembro.objects.filter(
+        Q(igreja_origem__in=igrejas) | Q(igreja_destino__in=igrejas)
+    )
+
+
+def _transferencias_com_destino_no_escopo(request):
+    return TransferenciaMembro.objects.filter(
+        igreja_destino__in=_igrejas_no_escopo_da_atuacao(request)
+    )
+
+
+def _transferencias_com_origem_no_escopo(request):
+    return TransferenciaMembro.objects.filter(
+        igreja_origem__in=_igrejas_no_escopo_da_atuacao(request)
+    )
+
+
+def _pode_notificar_gestor(usuario, igreja):
+    if user_can_access_page(usuario, 'secretaria_transferencias', igreja=igreja):
+        return True
+    if not user_tem_grupo(usuario, ADMIN_MINISTERIO):
+        return False
+
+    igreja_admin = get_igrejas_selecionaveis(usuario, igreja.ministerio).filter(
+        tipo_igreja__in=('sede', 'independente'),
+    ).first()
+    return igreja_admin is not None and user_can_access_page(
+        usuario,
+        'secretaria_transferencias',
+        igreja=igreja_admin,
+    )
 
 
 def _notificar_igreja_destino_sobre_transferencia(transferencia):
@@ -41,7 +90,7 @@ def _notificar_igreja_destino_sobre_transferencia(transferencia):
         if usuario == transferencia.usuario_solicitante:
             continue
 
-        if not _can_manage_transferencias(usuario):
+        if not _pode_notificar_gestor(usuario, transferencia.igreja_destino):
             continue
 
         igrejas_usuario = get_igrejas_permitidas(usuario, ministerio)
@@ -69,7 +118,7 @@ def _notificar_gestores_igreja(igreja, transferencia, mensagem, exclude_user=Non
     for usuario in destinatarios:
         if exclude_user and usuario.pk == exclude_user.pk:
             continue
-        if not _can_manage_transferencias(usuario):
+        if not _pode_notificar_gestor(usuario, igreja):
             continue
         igrejas_usuario = get_igrejas_permitidas(usuario, ministerio)
         if not igrejas_usuario.filter(pk=igreja.pk).exists():
@@ -103,12 +152,9 @@ def _parse_int_or_none(value):
         return None
 
 
-@login_required
+@page_access_required('secretaria_transferencias', navegacional=True)
 def solicitar_transferencia(request):
-    if not _can_manage_transferencias(request.user):
-        raise PermissionDenied
-
-    igrejas_permitidas = _get_igrejas_permitidas(request)
+    igrejas_origem = _igrejas_no_escopo_da_atuacao(request)
 
     # Em POST, o campo membro pode vir desabilitado no form (não enviado);
     # por isso mantemos fallback para o membro_id da querystring.
@@ -122,36 +168,74 @@ def solicitar_transferencia(request):
 
     if membro_id is not None:
         membro_qs = Membro.objects.select_related('igreja', 'igreja__ministerio')
-        if igrejas_permitidas is not None:
-            membro_qs = membro_qs.filter(igreja__in=igrejas_permitidas)
+        membro_qs = membro_qs.filter(igreja__in=igrejas_origem)
         membro = get_object_or_404(membro_qs, pk=membro_id)
 
     if request.method == 'POST':
-        form = TransferenciaMembroForm(request.POST, user=request.user, membro=membro)
+        form = TransferenciaMembroForm(
+            request.POST,
+            user=request.user,
+            membro=membro,
+            igrejas_origem=igrejas_origem,
+        )
         if form.is_valid():
-            transferencia = form.save(commit=False)
-            transferencia.membro = form.cleaned_data['membro']
-            transferencia.igreja_origem = transferencia.membro.igreja
-            transferencia.usuario_solicitante = request.user
-            transferencia.status = TransferenciaMembro.STATUS_AGUARDANDO
-            transferencia.save()
+            membro_id = form.cleaned_data['membro'].pk
+            with transaction.atomic():
+                membro_atual = get_object_or_404(
+                    Membro.objects.select_for_update().select_related('igreja', 'igreja__ministerio')
+                    .filter(igreja__in=igrejas_origem),
+                    pk=membro_id,
+                )
+                igreja_destino = get_object_or_404(
+                    Igreja.objects.select_for_update(),
+                    pk=form.cleaned_data['igreja_destino'].pk,
+                )
+                if (
+                    igreja_destino.pk == membro_atual.igreja_id
+                    or igreja_destino.ministerio_id != membro_atual.igreja.ministerio_id
+                ):
+                    form.add_error(
+                        'igreja_destino',
+                        'A igreja de destino deve ser diferente da origem e pertencer ao mesmo Ministério.',
+                    )
+                elif TransferenciaMembro.objects.filter(
+                    membro_id=membro_atual.pk,
+                    status=TransferenciaMembro.STATUS_AGUARDANDO,
+                ).exists():
+                    form.add_error(
+                        None,
+                        'Já existe uma transferência pendente para este membro.',
+                    )
+                else:
+                    transferencia = form.save(commit=False)
+                    transferencia.membro = membro_atual
+                    transferencia.igreja_origem = membro_atual.igreja
+                    transferencia.igreja_destino = igreja_destino
+                    transferencia.usuario_solicitante = request.user
+                    transferencia.status = TransferenciaMembro.STATUS_AGUARDANDO
+                    transferencia.save()
 
-            _notificar_igreja_destino_sobre_transferencia(transferencia)
-            Notificacao.objects.create(
-                user=request.user,
-                ministerio=transferencia.igreja_origem.ministerio,
-                message=(
-                    f"Solicitação registrada: {transferencia.membro.nome} -> "
-                    f"{transferencia.igreja_destino.nome_igreja}. Aguardando aprovação."
-                ),
-                notification_type='info',
-                url='/secretaria/transferencias/',
-            )
+            if not form.errors:
+                _notificar_igreja_destino_sobre_transferencia(transferencia)
+                Notificacao.objects.create(
+                    user=request.user,
+                    ministerio=transferencia.igreja_origem.ministerio,
+                    message=(
+                        f"Solicitação registrada: {transferencia.membro.nome} -> "
+                        f"{transferencia.igreja_destino.nome_igreja}. Aguardando aprovação."
+                    ),
+                    notification_type='info',
+                    url='/secretaria/transferencias/',
+                )
 
-            messages.success(request, 'Solicitação de transferência criada com sucesso.')
-            return redirect('secretaria:lista_transferencias')
+                messages.success(request, 'Solicitação de transferência criada com sucesso.')
+                return redirect('secretaria:lista_transferencias')
     else:
-        form = TransferenciaMembroForm(user=request.user, membro=membro)
+        form = TransferenciaMembroForm(
+            user=request.user,
+            membro=membro,
+            igrejas_origem=igrejas_origem,
+        )
 
     return render(
         request,
@@ -163,14 +247,9 @@ def solicitar_transferencia(request):
     )
 
 
-@login_required
+@page_access_required('secretaria_transferencias', navegacional=True)
 def lista_transferencias(request):
-    if not _can_manage_transferencias(request.user):
-        raise PermissionDenied
-
-    igrejas_permitidas = _get_igrejas_permitidas(request)
-
-    transferencias = TransferenciaMembro.objects.select_related(
+    transferencias = _transferencias_no_escopo(request).select_related(
         'membro',
         'igreja_origem',
         'igreja_destino',
@@ -178,14 +257,9 @@ def lista_transferencias(request):
         'usuario_aprovador',
     )
 
-    if igrejas_permitidas is not None:
-        transferencias = transferencias.filter(
-            Q(igreja_origem__in=igrejas_permitidas) | Q(igreja_destino__in=igrejas_permitidas)
-        )
-
-    igrejas_permitidas_ids = []
-    if igrejas_permitidas is not None:
-        igrejas_permitidas_ids = list(igrejas_permitidas.values_list('id', flat=True))
+    igrejas_permitidas_ids = list(
+        _igrejas_no_escopo_da_atuacao(request).values_list('id', flat=True)
+    )
 
     return render(
         request,
@@ -197,29 +271,40 @@ def lista_transferencias(request):
     )
 
 
-@login_required
+@page_access_required('secretaria_transferencias', navegacional=True)
 def aprovar_transferencia(request, pk):
-    if not _can_manage_transferencias(request.user):
-        raise PermissionDenied
-
-    igrejas_permitidas = _get_igrejas_permitidas(request)
-
-    qs = TransferenciaMembro.objects.select_related('membro', 'igreja_destino')
-    if igrejas_permitidas is not None:
-        qs = qs.filter(igreja_destino__in=igrejas_permitidas)
-
-    transferencia = get_object_or_404(qs, pk=pk)
-
     if request.method == 'POST':
-        if transferencia.status != TransferenciaMembro.STATUS_AGUARDANDO:
-            messages.warning(request, 'A transferência já foi processada anteriormente.')
-            return redirect('secretaria:lista_transferencias')
-
         with transaction.atomic():
-            membro = transferencia.membro
-            membro.igreja = transferencia.igreja_destino
-            membro.save(update_fields=['igreja'])
+            transferencia = get_object_or_404(
+                _transferencias_com_destino_no_escopo(request)
+                .select_for_update()
+                .select_related('igreja_origem', 'igreja_destino'),
+                pk=pk,
+            )
+            if transferencia.status != TransferenciaMembro.STATUS_AGUARDANDO:
+                messages.warning(request, 'A transferência já foi processada anteriormente.')
+                return redirect('secretaria:lista_transferencias')
 
+            membro = get_object_or_404(
+                Membro.objects.select_for_update().select_related('igreja'),
+                pk=transferencia.membro_id,
+            )
+            if (
+                membro.igreja_id != transferencia.igreja_origem_id
+                or transferencia.igreja_origem.ministerio_id
+                != transferencia.igreja_destino.ministerio_id
+                or membro.igreja.ministerio_id
+                != transferencia.igreja_origem.ministerio_id
+            ):
+                messages.error(
+                    request,
+                    'A solicitação está obsoleta ou possui igrejas incompatíveis e não pode ser aprovada.',
+                )
+                return redirect('secretaria:lista_transferencias')
+
+            Pessoa.objects.filter(pk=membro.pk).update(
+                igreja_id=transferencia.igreja_destino_id,
+            )
             transferencia.status = TransferenciaMembro.STATUS_APROVADA
             transferencia.data_aprovacao = timezone.now()
             transferencia.usuario_aprovador = request.user
@@ -239,6 +324,12 @@ def aprovar_transferencia(request, pk):
         messages.success(request, 'Transferência aprovada e membro movido para a igreja de destino.')
         return redirect('secretaria:lista_transferencias')
 
+    transferencia = get_object_or_404(
+        _transferencias_com_destino_no_escopo(request).select_related(
+            'membro', 'igreja_origem', 'igreja_destino',
+        ),
+        pk=pk,
+    )
     return render(
         request,
         'secretaria/transferencia_aprovar.html',
@@ -246,30 +337,31 @@ def aprovar_transferencia(request, pk):
     )
 
 
-@login_required
+@page_access_required('secretaria_transferencias', navegacional=True)
 def recusar_transferencia(request, pk):
-    if not _can_manage_transferencias(request.user):
-        raise PermissionDenied
-
-    igrejas_permitidas = _get_igrejas_permitidas(request)
-    qs = TransferenciaMembro.objects.select_related('membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante')
-    if igrejas_permitidas is not None:
-        qs = qs.filter(igreja_destino__in=igrejas_permitidas)
-
-    transferencia = get_object_or_404(qs, pk=pk)
-
     if request.method == 'POST':
-        if transferencia.status != TransferenciaMembro.STATUS_AGUARDANDO:
-            messages.warning(request, 'A transferência já foi processada anteriormente.')
-            return redirect('secretaria:lista_transferencias')
-
         motivo = request.POST.get('motivo', '').strip()
+        with transaction.atomic():
+            transferencia = get_object_or_404(
+                _transferencias_com_destino_no_escopo(request)
+                .select_for_update()
+                .select_related('membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante'),
+                pk=pk,
+            )
+            if transferencia.status != TransferenciaMembro.STATUS_AGUARDANDO:
+                messages.warning(request, 'A transferência já foi processada anteriormente.')
+                return redirect('secretaria:lista_transferencias')
 
-        transferencia.status = TransferenciaMembro.STATUS_RECUSADA
-        transferencia.data_aprovacao = timezone.now()
-        transferencia.usuario_aprovador = request.user
-        _append_observacao(transferencia, f"[Recusa] {motivo}" if motivo else "[Recusa] Sem motivo informado")
-        transferencia.save(update_fields=['status', 'data_aprovacao', 'usuario_aprovador', 'observacao'])
+            transferencia.status = TransferenciaMembro.STATUS_RECUSADA
+            transferencia.data_aprovacao = timezone.now()
+            transferencia.usuario_aprovador = request.user
+            _append_observacao(
+                transferencia,
+                f"[Recusa] {motivo}" if motivo else "[Recusa] Sem motivo informado",
+            )
+            transferencia.save(
+                update_fields=['status', 'data_aprovacao', 'usuario_aprovador', 'observacao'],
+            )
 
         mensagem = (
             f"Transferência recusada por {transferencia.igreja_destino.nome_igreja}: "
@@ -296,6 +388,12 @@ def recusar_transferencia(request, pk):
         messages.success(request, 'Transferência recusada e origem notificada.')
         return redirect('secretaria:lista_transferencias')
 
+    transferencia = get_object_or_404(
+        _transferencias_com_destino_no_escopo(request).select_related(
+            'membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante',
+        ),
+        pk=pk,
+    )
     return render(
         request,
         'secretaria/transferencia_recusar.html',
@@ -303,38 +401,40 @@ def recusar_transferencia(request, pk):
     )
 
 
-@login_required
+@page_access_required('secretaria_transferencias', navegacional=True)
 def cancelar_transferencia(request, pk):
-    if not _can_manage_transferencias(request.user):
-        raise PermissionDenied
-
-    transferencia = get_object_or_404(
-        TransferenciaMembro.objects.select_related('membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante'),
-        pk=pk,
-    )
-
-    ministerio = transferencia.igreja_origem.ministerio
-    igrejas_usuario = get_igrejas_permitidas(request.user, ministerio)
-    pode_cancelar = (
-        request.user.pk == transferencia.usuario_solicitante_id
-        or request.user.is_superuser
-        or igrejas_usuario.filter(pk=transferencia.igreja_origem_id).exists()
-    )
-    if not pode_cancelar:
-        raise PermissionDenied
-
     if request.method == 'POST':
-        if transferencia.status != TransferenciaMembro.STATUS_AGUARDANDO:
-            messages.warning(request, 'A transferência já foi processada anteriormente.')
-            return redirect('secretaria:lista_transferencias')
-
         motivo = request.POST.get('motivo', '').strip()
+        with transaction.atomic():
+            transferencia = get_object_or_404(
+                _transferencias_com_origem_no_escopo(request)
+                .select_for_update()
+                .select_related('membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante'),
+                pk=pk,
+            )
+            ministerio = transferencia.igreja_origem.ministerio
+            igrejas_usuario = get_igrejas_permitidas(request.user, ministerio)
+            pode_cancelar = (
+                request.user.pk == transferencia.usuario_solicitante_id
+                or request.user.is_superuser
+                or igrejas_usuario.filter(pk=transferencia.igreja_origem_id).exists()
+            )
+            if not pode_cancelar:
+                raise PermissionDenied
+            if transferencia.status != TransferenciaMembro.STATUS_AGUARDANDO:
+                messages.warning(request, 'A transferência já foi processada anteriormente.')
+                return redirect('secretaria:lista_transferencias')
 
-        transferencia.status = TransferenciaMembro.STATUS_CANCELADA
-        transferencia.data_aprovacao = timezone.now()
-        transferencia.usuario_aprovador = request.user
-        _append_observacao(transferencia, f"[Cancelamento] {motivo}" if motivo else "[Cancelamento] Sem motivo informado")
-        transferencia.save(update_fields=['status', 'data_aprovacao', 'usuario_aprovador', 'observacao'])
+            transferencia.status = TransferenciaMembro.STATUS_CANCELADA
+            transferencia.data_aprovacao = timezone.now()
+            transferencia.usuario_aprovador = request.user
+            _append_observacao(
+                transferencia,
+                f"[Cancelamento] {motivo}" if motivo else "[Cancelamento] Sem motivo informado",
+            )
+            transferencia.save(
+                update_fields=['status', 'data_aprovacao', 'usuario_aprovador', 'observacao'],
+            )
 
         mensagem = (
             f"Transferência cancelada na origem ({transferencia.igreja_origem.nome_igreja}): "
@@ -352,6 +452,21 @@ def cancelar_transferencia(request, pk):
 
         messages.success(request, 'Transferência cancelada e destino notificado.')
         return redirect('secretaria:lista_transferencias')
+
+    transferencia = get_object_or_404(
+        _transferencias_com_origem_no_escopo(request).select_related(
+            'membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante',
+        ),
+        pk=pk,
+    )
+    ministerio = transferencia.igreja_origem.ministerio
+    igrejas_usuario = get_igrejas_permitidas(request.user, ministerio)
+    if (
+        request.user.pk != transferencia.usuario_solicitante_id
+        and not request.user.is_superuser
+        and not igrejas_usuario.filter(pk=transferencia.igreja_origem_id).exists()
+    ):
+        raise PermissionDenied
 
     return render(
         request,
