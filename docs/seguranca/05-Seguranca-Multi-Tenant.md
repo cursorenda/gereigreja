@@ -955,6 +955,8 @@ Nas rotas cobertas pela Fase 2C2B2-4A, o escopo financeiro efetivo é a interse�
 
 # 50. Secretaria
 
+Na Fase 2C2B2-5S1, consultas e gravações de presença da Recepção validam Evento e Pessoa no servidor e exigem a mesma igreja, inclusive nos aliases legados e na criação parcial com presença automática. Ausência de igreja e parâmetros de debug não autorizam consultas globais. Eventos, convidados e alvos de perfil/permissões são resolvidos dentro do escopo canônico do operador. O histórico de notificações enviadas usa `usuario → perfil → ministerio`, exclui vínculos pessoais contraditórios e registros sem atribuição segura, e só depois aplica o limite de 200; superuser mantém sua visão técnica. Essas correções não concluem a integração transversal de Contexto.
+
 Devem ser isolados, conforme o domínio:
 
 * membros;

@@ -26,6 +26,7 @@ class VisitantePresencaFlowTest(TestCase):
         # Ensure test_user has a group that grants permission (Admin Ministerio)
         group, _ = Group.objects.get_or_create(name='Admin Ministerio')
         self.test_user.groups.add(group)
+        self.test_user.groups.add(Group.objects.get_or_create(name='Pastor Local')[0])
 
         # Create TipoPessoa 'Visitante' and StatusPessoa 'Ativo'
         self.tipo_visitante, _ = TipoPessoa.objects.get_or_create(nome='Visitante')
@@ -37,6 +38,10 @@ class VisitantePresencaFlowTest(TestCase):
 
         self.client = Client()
         self.client.login(username='operator', password='pass')
+        session = self.client.session
+        session['igreja_ativa_id'] = self.igreja.pk
+        session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
+        session.save()
 
     def test_criar_visitante_e_registrar_presenca(self):
         # Create visitante via AJAX POST

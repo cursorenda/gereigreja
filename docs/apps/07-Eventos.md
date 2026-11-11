@@ -386,6 +386,8 @@ A documentação do sistema híbrido de participantes registra explicitamente fi
 
 # 18. Permissões e Segurança
 
+Nas rotas corrigidas pela Fase 2C2B2-5S1, edição, exclusão, presença, detalhe e exportação resolvem o Evento a partir de queryset previamente limitado às igrejas canônicas do operador/request. Autocompletes e critérios aplicam o mesmo escopo no servidor, sem fallback global por ausência de igreja. O formulário restringe igrejas e convidados; parâmetros enviados pelo navegador não ampliam esse escopo. A policy `eventos` e sua restrição central existente continuam obrigatórias. Esta fase não cria uma atuação específica de Eventos.
+
 A autorização deve ser validada no backend.
 
 A existência de botão ou rota não constitui autorização.

@@ -27,12 +27,13 @@ class EventosOrigemETiposTest(TestCase):
         self.perfil = PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
         self.perfil.igrejas_permitidas.add(self.igreja)
 
-        grupo, _ = Group.objects.get_or_create(name='Tesoureiro')
+        grupo, _ = Group.objects.get_or_create(name='Pastor Local')
         self.user.groups.add(grupo)
 
         self.client.force_login(self.user)
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk
+        session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
         session.save()
 
     def test_criar_evento_form_restringe_tipos_nao_corriqueiros(self):

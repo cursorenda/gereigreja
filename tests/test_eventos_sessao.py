@@ -15,11 +15,12 @@ class EventoSessaoPresenceTest(TestCase):
         self.user = User.objects.create_user(username='tester', password='pass')
         # Create a Ministerio required by Igreja (ministerio is non-nullable)
         # Ministerio expects 'nome_fantasia' and a required administrador_principal
-        self.ministerio = Ministerio.objects.create(nome_fantasia='Ministerio Teste', administrador_principal=self.user)
+        self.ministerio = Ministerio.objects.create(nome_fantasia='Ministerio Teste', administrador_principal=self.user, ativo=True)
         self.igreja = Igreja.objects.create(nome_igreja='Igreja Teste', ministerio=self.ministerio)
 
         # Cria perfil do usuário
-        PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
+        perfil = PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
+        perfil.igrejas_permitidas.add(self.igreja)
 
         # Tipo e status necessários
         self.tipo_membro = TipoPessoa.objects.create(nome='Membro')
@@ -28,13 +29,17 @@ class EventoSessaoPresenceTest(TestCase):
         # Create a member
         self.membro = Membro.objects.create(nome='Fulano', igreja=self.igreja, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo)
 
-        # Adiciona o usuário ao grupo Tesoureiro
+        # O cenário de presença exige um papel canônico de Eventos.
         from django.contrib.auth.models import Group
-        grupo, _ = Group.objects.get_or_create(name='Tesoureiro')
+        grupo, _ = Group.objects.get_or_create(name='Pastor Local')
         self.user.groups.add(grupo)
 
         self.client = Client()
         self.client.login(username='tester', password='pass')
+        session = self.client.session
+        session['igreja_ativa_id'] = self.igreja.pk
+        session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
+        session.save()
 
     def test_evento_with_three_days_creates_sessions_and_marks_presence_per_session(self):
         start = timezone.now().replace(hour=10, minute=0, second=0, microsecond=0)

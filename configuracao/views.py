@@ -1,5 +1,6 @@
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth import get_user_model
+from django.db.models import Q
 from .forms import ConfiguracaoSistemaForm
 from .models import ConfiguracaoSistema
 from contas.constants import (
@@ -24,9 +25,16 @@ from configuracao.services_assinatura import (
 
 # --- NOVA VIEW: Perfil de qualquer usuário (admin/gestor pode ver o perfil de outro usuário) ---
 def _usuario_pode_ver_perfil(viewer, target_user):
-    if viewer.is_superuser or viewer.groups.filter(name__in=[ADMIN_MINISTERIO, 'Gestor']).exists():
+    if viewer.is_superuser:
         return True
     if viewer == target_user:
+        return True
+
+    perfil_operador = getattr(viewer, 'perfil', None)
+    perfil_alvo = getattr(target_user, 'perfil', None)
+    if not perfil_operador or not perfil_alvo or perfil_operador.ministerio_id != perfil_alvo.ministerio_id:
+        return False
+    if viewer.groups.filter(name__in=[ADMIN_MINISTERIO, 'Gestor']).exists():
         return True
 
     try:
@@ -34,6 +42,17 @@ def _usuario_pode_ver_perfil(viewer, target_user):
 
         membro_logado = getattr(viewer, 'membro_secretaria', None)
         if membro_logado:
+            from core.utils import get_igrejas_selecionaveis
+
+            igrejas = get_igrejas_selecionaveis(viewer, perfil_operador.ministerio).filter(
+                ministerio_id=perfil_operador.ministerio_id,
+            )
+            pessoa_alvo = getattr(target_user, 'membro_secretaria', None)
+            alvo_no_escopo = perfil_alvo.igrejas_permitidas.filter(pk__in=igrejas).exists() or (
+                pessoa_alvo is not None and igrejas.filter(pk=pessoa_alvo.igreja_id).exists()
+            )
+            if not alvo_no_escopo:
+                return False
             return MembroCargo.objects.filter(
                 membro=membro_logado,
                 cargo__is_ebd=True,
@@ -259,7 +278,16 @@ def _montar_contexto_hub_perfil(request, usuario_alvo, perfil_usuario_obj, titul
 @login_required
 def perfil_usuario(request, user_id):
     User = get_user_model()
-    user = User.objects.filter(id=user_id).first()
+    users = User.objects.all()
+    if not request.user.is_superuser:
+        perfil = getattr(request.user, 'perfil', None)
+        users = users.filter(perfil__ministerio_id=perfil.ministerio_id) if perfil else users.none()
+        if perfil:
+            users = users.filter(
+                Q(membro_secretaria__isnull=True)
+                | Q(membro_secretaria__igreja__ministerio_id=perfil.ministerio_id)
+            )
+    user = get_object_or_404(users, id=user_id)
     if not user or not hasattr(user, 'perfil'):
         from django.contrib import messages
         messages.error(request, 'Usuário ou perfil não encontrado.')

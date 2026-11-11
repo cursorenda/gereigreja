@@ -10,10 +10,11 @@ import uuid
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.db import close_old_connections, models
 from django.db.models import Count, Q
-from django.http import JsonResponse
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone
@@ -37,6 +38,25 @@ from secretaria.views.visitacao_metrics import build_visitacao_metrics
 from secretaria.views._helpers import _membros_queryset_por_escopo, get_request_scoped_churches
 
 logger = logging.getLogger(__name__)
+
+
+def _igrejas_recepcao_permitidas(request):
+    if request.user.is_superuser:
+        return Igreja.objects.all()
+    ministerio = get_ministerio_or_error(request)
+    igrejas = get_allowed_churches_for_membros(request.user, ministerio).filter(ministerio=ministerio)
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+
+    contexto = obter_contexto_atuacao_ativo(request)
+    if contexto is not None:
+        if contexto.tipo == 'membro' or contexto.ministerio_id != ministerio.pk:
+            raise PermissionDenied('A atuação ativa não permite operar a Recepção.')
+        if contexto.igreja_id is not None:
+            igrejas = igrejas.filter(pk=contexto.igreja_id)
+    igreja_ativa = getattr(request, 'igreja_ativa', None)
+    if igreja_ativa is not None:
+        igrejas = igrejas.filter(pk=igreja_ativa.pk)
+    return igrejas
 
 
 def _normalize_posted_ids(raw_values):
@@ -300,6 +320,7 @@ def lista_visitantes(request):
 # ---------------------------------------------------------------------------
 
 @login_required
+@page_access_required('recepcao_visitantes', navegacional=False)
 def buscar_visitantes(request):
     termo = request.GET.get('q', '').strip()
     try:
@@ -311,65 +332,20 @@ def buscar_visitantes(request):
         return unicodedata.normalize('NFKD', txt).encode('ASCII', 'ignore').decode('ASCII') if txt else ''
 
     visitantes = []
+    allowed_churches = _igrejas_recepcao_permitidas(request)
     evento_id = request.GET.get('evento')
     tipos_ids = []
     status_ids = []
     if evento_id:
         try:
-            evento = Evento.objects.get(pk=evento_id)
+            evento = get_object_or_404(Evento.objects.filter(igreja__in=allowed_churches), pk=evento_id)
             tipos_ids = list(evento.tipos_participantes.values_list('id', flat=True))
             status_ids = list(evento.status_participantes.values_list('id', flat=True))
         except Evento.DoesNotExist:
             pass
     if termo:
         termo_sem_acento = remover_acentos(termo.lower())
-        membros = Membro.objects.all()
-        try:
-            if getattr(__import__('django.conf', fromlist=['settings']).settings, 'DEBUG', False) and request.GET.get('force_global') == '1':
-                membros = Membro.objects.all()
-                raise StopIteration
-            ministerio = get_ministerio_or_error(request)
-            allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
-
-            try:
-                if request.GET.get('recepcao') == '1' and hasattr(request, 'igreja_ativa') and request.igreja_ativa:
-                    from configuracao.models import Igreja as _Igreja
-                    if getattr(allowed_churches, 'filter', None) is not None:
-                        allowed_churches = allowed_churches | _Igreja.objects.filter(pk=request.igreja_ativa.pk)
-                    else:
-                        try:
-                            if all(getattr(ig, 'pk', None) != request.igreja_ativa.pk for ig in allowed_churches):
-                                allowed_churches = list(allowed_churches) + [request.igreja_ativa]
-                        except Exception:
-                            allowed_churches = _Igreja.objects.filter(pk=request.igreja_ativa.pk)
-                    logger.debug('buscar_visitantes: recepcao fallback applied; igreja_ativa=%s', request.igreja_ativa)
-            except Exception as exc:
-                logger.warning('buscar_visitantes: falha no fallback de recepcao: %s', exc)
-
-            escola_qs_kwargs = None
-            if hasattr(request, 'igreja_ativa') and request.igreja_ativa:
-                try:
-                    if getattr(allowed_churches, 'filter', None) and allowed_churches.filter(pk=request.igreja_ativa.pk).exists():
-                        escola_qs_kwargs = {'igreja': request.igreja_ativa}
-                    elif hasattr(allowed_churches, '__contains__') and request.igreja_ativa in allowed_churches:
-                        escola_qs_kwargs = {'igreja': request.igreja_ativa}
-                except Exception:
-                    escola_qs_kwargs = None
-
-            if escola_qs_kwargs is None:
-                if getattr(allowed_churches, 'exists', None) and allowed_churches.exists():
-                    escola_qs_kwargs = {'igreja__in': allowed_churches}
-                elif ministerio and is_admin_org(request.user):
-                    escola_qs_kwargs = {'igreja__ministerio': ministerio}
-                else:
-                    escola_qs_kwargs = None
-
-            if escola_qs_kwargs is None:
-                membros = Membro.objects.none()
-            else:
-                membros = membros.filter(**escola_qs_kwargs)
-        except Exception:
-            membros = Membro.objects.all()
+        membros = Membro.objects.filter(igreja__in=allowed_churches)
         if tipos_ids:
             membros = membros.filter(tipo_pessoa_id__in=tipos_ids)
         if status_ids:
@@ -414,6 +390,7 @@ def buscar_visitantes(request):
 @verificar_assinatura_valida
 @page_access_required('recepcao_visitantes')
 def registrar_presenca_visitante_evento(request):
+    igrejas_recepcao = _igrejas_recepcao_permitidas(request)
     busca_evento = request.GET.get('busca_evento', '').strip()
     try:
         close_old_connections()
@@ -486,12 +463,14 @@ def registrar_presenca_visitante_evento(request):
     pessoas_presentes = []
     if evento_id:
         try:
-            evento_selecionado = Evento.objects.get(pk=evento_id)
-            pessoas_presentes = PresencaVisitanteEvento.objects.filter(evento=evento_selecionado).select_related('membro').order_by('-data_registro')
+            evento_selecionado = get_object_or_404(Evento.objects.filter(igreja__in=igrejas_recepcao), pk=evento_id)
+            pessoas_presentes = PresencaVisitanteEvento.objects.filter(evento=evento_selecionado, membro__igreja=evento_selecionado.igreja).select_related('membro').order_by('-data_registro')
         except Evento.DoesNotExist:
             evento_selecionado = None
             pessoas_presentes = []
             messages.error(request, 'Evento selecionado não encontrado.')
+        except Http404:
+            raise
         except Exception as e:
             logger.exception('Erro ao carregar evento selecionado: %s', e)
             evento_selecionado = None
@@ -512,6 +491,8 @@ def registrar_presenca_visitante_evento(request):
         if form.is_valid():
             membro = form.cleaned_data['membro']
             evento = form.cleaned_data['evento']
+            get_object_or_404(Evento.objects.filter(igreja__in=igrejas_recepcao), pk=evento.pk)
+            get_object_or_404(Membro.objects.filter(igreja=evento.igreja), pk=membro.pk)
             if PresencaVisitanteEvento.objects.filter(membro=membro, evento=evento).exists():
                 messages.warning(request, f'A pessoa "{membro.nome}" já está registrada neste evento!')
             else:
@@ -556,9 +537,11 @@ def registrar_presenca_visitante_evento(request):
 # ---------------------------------------------------------------------------
 
 @login_required
+@page_access_required('recepcao_visitantes', navegacional=False)
 @require_POST
 def ajax_registrar_presenca_evento(request):
     """Endpoint AJAX para registrar presença e retornar JSON."""
+    allowed_churches = _igrejas_recepcao_permitidas(request)
     try:
         try:
             close_old_connections()
@@ -579,7 +562,7 @@ def ajax_registrar_presenca_evento(request):
             return JsonResponse({'error': 'Evento ou membro não informado.', 'trace_id': trace_id}, status=400)
 
         try:
-            evento = Evento.objects.get(pk=evento_id)
+            evento = get_object_or_404(Evento.objects.filter(igreja__in=allowed_churches), pk=evento_id)
         except Evento.DoesNotExist:
             return JsonResponse({'error': 'Evento não encontrado.', 'trace_id': trace_id}, status=404)
 
@@ -591,9 +574,9 @@ def ajax_registrar_presenca_evento(request):
             except Exception:
                 membro_numeric = None
             if membro_numeric is not None:
-                membro = Membro.objects.filter(models.Q(pk=membro_numeric) | models.Q(chave=membro_numeric)).first()
+                membro = Membro.objects.filter(igreja=evento.igreja).filter(models.Q(pk=membro_numeric) | models.Q(chave=membro_numeric)).first()
             if not membro:
-                membro = Membro.objects.filter(models.Q(pk=membro_id) | models.Q(chave=membro_id)).first()
+                membro = Membro.objects.filter(igreja=evento.igreja).filter(models.Q(pk=membro_id) | models.Q(chave=membro_id)).first()
         except Exception as e:
             logger.exception('Erro buscando membro para registrar presença: %s', e)
             membro = None
@@ -626,6 +609,8 @@ def ajax_registrar_presenca_evento(request):
             logger.exception('Erro renderizando presenca item: %s', e)
             presenca_html = ''
         return JsonResponse({'presenca': presenca_data, 'presenca_html': presenca_html, 'trace_id': trace_id})
+    except (Http404, PermissionDenied):
+        raise
     except Exception as e:
         logger.exception('Erro ajax_registrar_presenca_evento: %s', e)
         try:
@@ -635,6 +620,7 @@ def ajax_registrar_presenca_evento(request):
 
 
 @login_required
+@page_access_required('recepcao_visitantes', navegacional=False)
 @require_GET
 def ajax_get_presencas_evento(request):
     """Retorna fragmento HTML com as presenças do evento."""
@@ -646,10 +632,10 @@ def ajax_get_presencas_evento(request):
     if not evento_id:
         return JsonResponse({'error': 'evento não informado.'}, status=400)
     try:
-        evento = Evento.objects.get(pk=evento_id)
+        evento = get_object_or_404(Evento.objects.filter(igreja__in=_igrejas_recepcao_permitidas(request)), pk=evento_id)
     except Evento.DoesNotExist:
         return JsonResponse({'error': 'evento não encontrado.'}, status=404)
-    presencas = PresencaVisitanteEvento.objects.filter(evento=evento).select_related('membro').order_by('-data_registro')
+    presencas = PresencaVisitanteEvento.objects.filter(evento=evento, membro__igreja=evento.igreja).select_related('membro').order_by('-data_registro')
     try:
         html = render_to_string('secretaria/partials/_presencas_list.html', {'presencas': presencas}, request=request)
     except Exception as e:
@@ -754,6 +740,7 @@ def cadastrar_visitante(request):
 # ---------------------------------------------------------------------------
 
 @login_required
+@page_access_required('recepcao_visitantes', navegacional=False)
 def criar_visitante_parcial(request):
     """Retorna o formulário parcial do visitante para uso em modal (GET) ou cria via AJAX (POST→JSON)."""
     try:
@@ -761,7 +748,7 @@ def criar_visitante_parcial(request):
     except Exception as exc:
         logger.warning('criar_visitante_parcial: falha em close_old_connections: %s', exc)
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_membros(request.user)
+    allowed_churches = _igrejas_recepcao_permitidas(request)
 
     if request.method == 'POST':
         is_ajax = bool(request.headers.get('x-requested-with') == 'XMLHttpRequest')
@@ -779,6 +766,16 @@ def criar_visitante_parcial(request):
             default_status = None
 
         data = request.POST.copy()
+        auto_submit_flag = data.get('auto_submit_presenca') or request.GET.get('auto_submit_presenca')
+        evento_id_for_auto = data.get('evento') or request.GET.get('evento')
+        evento_auto = None
+        if auto_submit_flag and evento_id_for_auto:
+            evento_auto = get_object_or_404(
+                Evento.objects.filter(igreja__in=allowed_churches), pk=evento_id_for_auto,
+            )
+            if data.get('igreja') and str(data['igreja']) != str(evento_auto.igreja_id):
+                raise PermissionDenied('Visitante e evento devem pertencer à mesma igreja.')
+            data['igreja'] = str(evento_auto.igreja_id)
         data['tipo_pessoa'] = str(tipo_visitante.pk)
         if default_status:
             data['status_pessoa'] = str(default_status.pk)
@@ -787,6 +784,9 @@ def criar_visitante_parcial(request):
                 data['igreja'] = str(request.igreja_ativa.pk) if hasattr(request, 'igreja_ativa') and request.igreja_ativa else ''
         except Exception as exc:
             logger.warning('criar_visitante_parcial: falha ao injetar igreja ativa no payload: %s', exc)
+
+        if data.get('igreja'):
+            get_object_or_404(allowed_churches, pk=data['igreja'])
 
         try:
             if not data.get('genero'):
@@ -863,7 +863,7 @@ def criar_visitante_parcial(request):
                 try:
                     from eventos.models import ParticipacaoEvento, EventoSessao
                     from django.utils import timezone as _tz
-                    evento_obj = Evento.objects.get(pk=evento_id_for_auto)
+                    evento_obj = evento_auto
                     presenca_obj = PresencaVisitanteEvento(evento=evento_obj, membro=visitante, responsavel_registro=request.user)
                     presenca_obj.save()
                     sessao_id = None
@@ -961,11 +961,11 @@ def criar_visitante_parcial(request):
             igreja_field_qs = form.fields['igreja'].queryset
             try:
                 if not igreja_field_qs.filter(pk=request.igreja_ativa.pk).exists():
-                    form.fields['igreja'].queryset = Igreja.objects.filter(pk=request.igreja_ativa.pk) | igreja_field_qs
+                    form.fields['igreja'].queryset = igreja_field_qs.filter(pk__in=allowed_churches)
             except Exception as exc:
                 logger.warning('criar_visitante_parcial: falha ao ajustar queryset de igreja: %s', exc)
                 try:
-                    form.fields['igreja'].queryset = Igreja.objects.filter(pk=request.igreja_ativa.pk)
+                    form.fields['igreja'].queryset = allowed_churches.filter(pk=request.igreja_ativa.pk)
                 except Exception as exc2:
                     logger.warning('criar_visitante_parcial: falha no fallback de queryset de igreja: %s', exc2)
             try:

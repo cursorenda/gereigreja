@@ -573,7 +573,9 @@ Na Fase 2C2B2-3, a rota comum de Importação mantém `secretaria.add_pessoa` e 
 
 Na Fase 2C2B2-4A, as rotas financeiras cobertas verificam a policy canônica antes do contexto e intersectam o escopo explícito de igrejas do perfil com a atuação ativa. Tesoureiro fica restrito à própria igreja; Tesouraria Ministerial continua limitada ao tenant e ao escopo canônico. Forms, lookups e conciliação OFX recebem escopo do servidor, e fechamento/reabertura são atômicos. Contexto não concede autorização.
 
-Este recorte não representa enforcement completo: Django Admin, reconciliação de vínculos locais após transferência, rotas e canais financeiros não cobertos, Administração Ministerial fora das chaves centrais, outros canais de importação e demais rotas permanecem fora do escopo. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
+Na Fase 2C2B2-5S1, os caminhos corrigidos de Eventos resolvem objetos e convidados dentro das igrejas canônicas do operador/request, preservando o guard central existente. Os AJAX de Recepção exigem `recepcao_visitantes`, usam escopo de igreja/tenant e rejeitam atuação Membro ativa; não criam uma atuação Recepção. Comparação de permissões e perfil de outro usuário exigem alvo no tenant autorizado. Notificações enviadas são filtradas pelo vínculo explícito do usuário ao Ministério antes do limite de exibição; registros sem atribuição segura não são exibidos ao operador ministerial.
+
+Este recorte não representa enforcement completo: Django Admin, reconciliação de vínculos locais após transferência, rotas e canais financeiros não cobertos, Administração Ministerial fora das chaves centrais, outros canais de importação e demais rotas permanecem fora do escopo. EBD e equipes locais continuam sem integração de atuação própria. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
 
 ---
 

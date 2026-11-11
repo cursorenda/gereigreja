@@ -4,7 +4,8 @@ from django.utils import timezone
 
 from django.contrib.auth import get_user_model
 
-from configuracao.models import Ministerio, Igreja
+from configuracao.models import Ministerio, Igreja, PerfilUsuario
+from django.contrib.auth.models import Group
 from secretaria.models import TipoPessoa, StatusPessoa, Membro, PresencaVisitanteEvento
 from eventos.models import Evento
 
@@ -14,8 +15,11 @@ class AjaxRegistrarPresencaEventoTest(TestCase):
         User = get_user_model()
         self.user = User.objects.create_user(username='tester', password='pw')
         # criar ministerio e igreja
-        self.ministerio = Ministerio.objects.create(nome_fantasia='MinTest', administrador_principal=self.user)
+        self.ministerio = Ministerio.objects.create(nome_fantasia='MinTest', administrador_principal=self.user, ativo=True)
         self.igreja = Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Igreja Teste')
+        perfil = PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
+        perfil.igrejas_permitidas.add(self.igreja)
+        self.user.groups.add(Group.objects.get_or_create(name='Pastor Local')[0])
 
         # tipos e status necessários
         self.tipo_visitante = TipoPessoa.objects.create(nome='Visitante')
@@ -36,6 +40,11 @@ class AjaxRegistrarPresencaEventoTest(TestCase):
             tipo_pessoa=self.tipo_visitante,
             status_pessoa=self.status_ativo,
         )
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['igreja_ativa_id'] = self.igreja.pk
+        session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
+        session.save()
 
     def test_ajax_registrar_presenca_evento_creates_presence_and_returns_json(self):
         self.client.force_login(self.user)

@@ -8,6 +8,27 @@ from django.contrib.auth.decorators import login_required
 from core.decorators import page_access_required, verificar_assinatura_valida
 
 
+def _igrejas_eventos_permitidas(request):
+	from configuracao.models import Igreja
+	from core.utils import get_igrejas_selecionaveis
+	if request.user.is_superuser:
+		return Igreja.objects.all()
+	perfil = getattr(request.user, 'perfil', None)
+	if not perfil or not perfil.ministerio_id:
+		return Igreja.objects.none()
+	igrejas = get_igrejas_selecionaveis(request.user, perfil.ministerio).filter(
+		ministerio_id=perfil.ministerio_id,
+	)
+	igreja_ativa = getattr(request, 'igreja_ativa', None)
+	if igreja_ativa is not None:
+		igrejas = igrejas.filter(pk=igreja_ativa.pk)
+	return igrejas
+
+
+def _eventos_no_escopo(request):
+	return Evento.objects.filter(igreja__in=_igrejas_eventos_permitidas(request))
+
+
 
 def _obter_sessao_evento(evento, sessao_id):
 	"""Resolve a sessão selecionada para o evento, mantendo o fallback atual."""
@@ -299,6 +320,7 @@ def _extrair_presencas_submetidas(request, participacoes, evento_obj=None, sessa
 
 
 @login_required
+@page_access_required('eventos', navegacional=False)
 @require_GET
 def autocomplete_convidados(request):
 	try:
@@ -308,21 +330,12 @@ def autocomplete_convidados(request):
 		status = request.GET.get('status', '').split(',') if request.GET.get('status') else []
 		igreja_id = request.GET.get('igreja')
 
+		igrejas = _igrejas_eventos_permitidas(request)
+		membros = Membro.objects.filter(igreja__in=igrejas).select_related('tipo_pessoa', 'status_pessoa', 'igreja')
 		if igreja_id:
-			from core.utils import validar_acesso_igreja
-			from configuracao.models import Igreja
-			try:
-				igreja_obj = Igreja.objects.get(pk=igreja_id)
-				if not validar_acesso_igreja(request.user, igreja_obj):
-					return HttpResponseForbidden()
-			except Igreja.DoesNotExist:
+			if not igrejas.filter(pk=igreja_id).exists():
 				return HttpResponseForbidden()
-
-		membros = Membro.objects.select_related('tipo_pessoa', 'status_pessoa', 'igreja')
-		if igreja_id:
 			membros = membros.filter(igreja_id=igreja_id)
-		elif hasattr(request, 'igreja_ativa') and request.igreja_ativa:
-			membros = membros.filter(igreja=request.igreja_ativa)
 
 		if filtro == 'membro_obreiro':
 			membros = membros.filter(tipo_pessoa__nome__in=['Membro', 'Obreiro'])
@@ -364,6 +377,7 @@ def autocomplete_convidados(request):
 
 
 @login_required
+@page_access_required('eventos', navegacional=False)
 @require_GET
 def contar_participantes_criterios(request):
 	"""Endpoint AJAX para contar quantas pessoas atendem os critérios selecionados."""
@@ -378,7 +392,7 @@ def contar_participantes_criterios(request):
 			return JsonResponse({'count': 0, 'descricao': 'Igreja não selecionada'})
 		from configuracao.models import Igreja
 		try:
-			igreja = Igreja.objects.get(pk=igreja_id)
+			igreja = _igrejas_eventos_permitidas(request).get(pk=igreja_id)
 			if hasattr(request, 'igreja_ativa') and request.igreja_ativa:
 				if igreja.ministerio != request.igreja_ativa.ministerio:
 					return JsonResponse({'count': 0, 'descricao': 'Acesso negado'}, status=403)
@@ -424,6 +438,7 @@ def contar_participantes_criterios(request):
 
 
 @login_required
+@page_access_required('eventos', navegacional=False)
 @require_GET
 def listar_participantes_criterios(request):
 	"""Endpoint AJAX para listar pessoas que atendem os critérios selecionados."""
@@ -433,6 +448,8 @@ def listar_participantes_criterios(request):
 		igreja_id = request.GET.get('igreja')
 		if not igreja_id:
 			return JsonResponse({'pessoas': []})
+		if not _igrejas_eventos_permitidas(request).filter(pk=igreja_id).exists():
+			return HttpResponseForbidden()
 		membros = Membro.objects.filter(igreja_id=igreja_id).select_related('tipo_pessoa', 'status_pessoa')
 		if tipos_ids:
 			membros = membros.filter(tipo_pessoa_id__in=tipos_ids)
@@ -457,6 +474,7 @@ def listar_participantes_criterios(request):
 
 
 @login_required
+@page_access_required('eventos', navegacional=False)
 @require_GET
 def autocomplete_responsaveis(request):
 	"""Retorna lista de responsáveis (usuários) que são membros da igreja especificada."""
@@ -468,7 +486,7 @@ def autocomplete_responsaveis(request):
 		from configuracao.models import Igreja
 		User = get_user_model()
 		try:
-			igreja = Igreja.objects.get(pk=igreja_id)
+			igreja = _igrejas_eventos_permitidas(request).get(pk=igreja_id)
 		except Igreja.DoesNotExist:
 			return JsonResponse({'responsaveis': [], 'error': 'Recurso não encontrado'})
 
@@ -479,7 +497,7 @@ def autocomplete_responsaveis(request):
 		if ministerio_usuario and igreja.ministerio != ministerio_usuario:
 			return JsonResponse({'responsaveis': [], 'error': 'Acesso negado'}, status=403)
 
-		if hasattr(request, 'igreja_ativa'):
+		if getattr(request, 'igreja_ativa', None) is not None:
 			if request.igreja_ativa.pk != int(igreja_id):
 				return JsonResponse({'responsaveis': [], 'error': 'Acesso negado'}, status=403)
 
@@ -509,9 +527,10 @@ from django.db.models.functions import Coalesce
 from django.utils.text import slugify
 # Exportação de participantes para Excel
 @login_required
+@page_access_required('eventos', navegacional=False)
 def exportar_participantes_excel(request, pk):
 	from .models import ParticipacaoEvento, Evento
-	evento = Evento.objects.get(pk=pk)
+	evento = get_object_or_404(_eventos_no_escopo(request), pk=pk)
 	
 	# SEGURANÇA: Validar escopo da igreja do evento
 	igrejas_permitidas = getattr(request, 'igrejas_permitidas', None)
@@ -831,7 +850,7 @@ def criar_evento_profissional(request):
 		if 'igreja' in form.fields:
 			form.fields['igreja'].initial = igreja_obj.pk
 			form.fields['igreja'].widget = form.fields['igreja'].widget.__class__()
-			form.fields['igreja'].queryset = form.fields['igreja'].queryset.model.objects.filter(pk=igreja_obj.pk)
+			form.fields['igreja'].queryset = form.fields['igreja'].queryset.filter(pk=igreja_obj.pk)
 	# 2. Tenta pegar do perfil do usuário
 	elif hasattr(request.user, 'perfil') and hasattr(request.user.perfil, 'igreja') and request.user.perfil.igreja:
 		igreja_obj = request.user.perfil.igreja
@@ -850,7 +869,7 @@ from .models import ParticipacaoEvento, EventoSessao
 @page_access_required('eventos')
 @require_http_methods(["GET", "POST"])
 def marcar_presenca_evento(request, pk):
-	evento = get_object_or_404(Evento, pk=pk)
+	evento = get_object_or_404(_eventos_no_escopo(request), pk=pk)
 	# Sessões do evento (se houver)
 	sessoes = list(evento.sessoes.all().order_by('numero'))
 	sessao_id = request.GET.get('sessao') or request.POST.get('sessao')
@@ -1212,7 +1231,7 @@ from django.core.paginator import Paginator
 
 @page_access_required('eventos')
 def excluir_evento_profissional(request, pk):
-	evento = get_object_or_404(Evento, pk=pk)
+	evento = get_object_or_404(_eventos_no_escopo(request), pk=pk)
 	if request.method == 'POST':
 		from .services_mutations import delete_event
 		delete_event(evento)
@@ -1222,7 +1241,7 @@ def excluir_evento_profissional(request, pk):
 
 @page_access_required('eventos')
 def editar_evento_profissional(request, pk):
-	evento = get_object_or_404(Evento, pk=pk)
+	evento = get_object_or_404(_eventos_no_escopo(request), pk=pk)
 	from django.utils import timezone
 	if request.method == 'POST':
 		import logging
@@ -1886,8 +1905,9 @@ def prestacao_contas_eventos(request):
 ## DUPLICIDADE REMOVIDA: manter apenas uma definição de criar_evento_profissional
 
 @login_required
+@page_access_required('eventos')
 def detalhe_evento_profissional(request, pk):
-	evento = get_object_or_404(Evento, pk=pk)
+	evento = get_object_or_404(_eventos_no_escopo(request), pk=pk)
 	
 	# SEGURANÇA: Validar escopo da igreja do evento
 	igrejas_permitidas = getattr(request, 'igrejas_permitidas', None)
@@ -1970,7 +1990,7 @@ def detalhe_evento_profissional(request, pk):
 	perc_participantes_membros_ativos = (membros_presentes.count() / participantes_presentes.count() * 100) if participantes_presentes.count() else 0
 	# % dos participantes que são congregados ativos
 	perc_participantes_congregados_ativos = (congregados_presentes.count() / participantes_presentes.count() * 100) if participantes_presentes.count() else 0
-	evento = get_object_or_404(Evento, pk=pk)
+	evento = get_object_or_404(_eventos_no_escopo(request), pk=pk)
 
 	# Ao recalcular participacoes em outra seção do código, respeitamos a
 	# mesma lógica de sessao definida acima (se houver sessoes, já filtramos

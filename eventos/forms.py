@@ -68,7 +68,7 @@ class EventoForm(forms.ModelForm):
 		
 		# Inicializar querysets (filtro de responsáveis aplicado na view)
 		self.fields['responsavel'].queryset = User.objects.none()
-		self.fields['convidados'].queryset = Membro.objects.all()
+		self.fields['convidados'].queryset = Membro.objects.none()
 		
 		self.fields['tipos_participantes'].queryset = TipoPessoa.objects.all()
 		self.fields['status_participantes'].queryset = StatusPessoa.objects.all()
@@ -245,7 +245,7 @@ class EventoForm(forms.ModelForm):
 
 		# Convidados: todos membros ativos e visitantes
 		from secretaria.models import Membro
-		self.fields['convidados'].queryset = Membro.objects.all().order_by('nome')
+		self.fields['convidados'].queryset = Membro.objects.none()
 		self.fields['convidados'].widget.attrs['style'] = 'width: 100%'
 
 		# Se edição, preencher convidados já vinculados
@@ -274,6 +274,20 @@ class EventoForm(forms.ModelForm):
 		igrejas_queryset = Igreja.objects.none()
 		if ministerio_ativo:
 			igrejas_queryset = Igreja.objects.filter(ministerio=ministerio_ativo)
+		if self.request is not None:
+			from core.utils import get_igrejas_selecionaveis
+
+			igrejas_queryset = igrejas_queryset.filter(
+				pk__in=get_igrejas_selecionaveis(self.request.user, ministerio_ativo),
+			)
+			igreja_ativa = getattr(self.request, 'igreja_ativa', None)
+			if igreja_ativa is not None:
+				igrejas_queryset = igrejas_queryset.filter(pk=igreja_ativa.pk)
+		else:
+			igrejas_queryset = Igreja.objects.none()
+		self.fields['convidados'].queryset = Membro.objects.filter(
+			igreja__in=igrejas_queryset,
+		).order_by('nome')
 		# Se for edição, preferir a igreja já salva como inicial (garante que apareça)
 		if instance and getattr(instance, 'igreja', None):
 			self.fields['igreja'].initial = instance.igreja.pk
@@ -330,8 +344,9 @@ class EventoForm(forms.ModelForm):
 		igreja_field = self.cleaned_data.get('igreja')
 		if igreja_field:
 			return igreja_field
-		if self.request and hasattr(self.request, 'igreja_ativa') and self.request.igreja_ativa:
-			return self.request.igreja_ativa
+		if self.request and getattr(self.request, 'igreja_ativa', None):
+			if self.fields['igreja'].queryset.filter(pk=self.request.igreja_ativa.pk).exists():
+				return self.request.igreja_ativa
 		return igreja_field
 
 	def clean(self):

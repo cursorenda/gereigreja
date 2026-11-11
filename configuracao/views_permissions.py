@@ -207,7 +207,16 @@ def comparar_usuario_grupo(request, user_id, group_id):
     from django.shortcuts import get_object_or_404
     from django.http import JsonResponse
     
-    user = get_object_or_404(User, id=user_id)
+    users = User.objects.all()
+    if not request.user.is_superuser:
+        perfil = getattr(request.user, 'perfil', None)
+        users = users.filter(perfil__ministerio_id=perfil.ministerio_id) if perfil else users.none()
+        if perfil:
+            users = users.filter(
+                Q(membro_secretaria__isnull=True)
+                | Q(membro_secretaria__igreja__ministerio_id=perfil.ministerio_id)
+            )
+    user = get_object_or_404(users, id=user_id)
     group = get_object_or_404(Group, id=group_id)
     
     # Permissions do usuário (via grupos)
