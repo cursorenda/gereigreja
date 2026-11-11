@@ -1247,17 +1247,26 @@ class OFXImportService:
 
         return sugestoes
 
-    def confirmar_conciliacao(self, lancamento_id, tipo, referencia_id, usuario=None):
+    def confirmar_conciliacao(
+        self,
+        lancamento_id,
+        tipo,
+        referencia_id,
+        escopo_igrejas=None,
+        usuario=None,
+    ):
         tipo = (tipo or '').strip().lower()
         if tipo not in {'receita', 'despesa'}:
             raise ValueError('Tipo de conciliacao invalido. Use receita ou despesa.')
+        if escopo_igrejas is None:
+            raise PermissionDenied('Escopo financeiro obrigatório para conciliação.')
 
         with transaction.atomic():
             lancamento = (
                 LancamentoExtratoOFX.objects
                 .select_for_update()
                 .select_related('importacao', 'importacao__igreja')
-                .get(pk=lancamento_id)
+                .get(pk=lancamento_id, importacao__igreja__in=escopo_igrejas)
             )
 
             if lancamento.conciliado:
@@ -1295,12 +1304,15 @@ class OFXImportService:
 
         return lancamento
 
-    def desfazer_conciliacao(self, lancamento_id):
+    def desfazer_conciliacao(self, lancamento_id, escopo_igrejas=None):
+        if escopo_igrejas is None:
+            raise PermissionDenied('Escopo financeiro obrigatório para desfazer conciliação.')
         with transaction.atomic():
             lancamento = (
                 LancamentoExtratoOFX.objects
                 .select_for_update()
-                .get(pk=lancamento_id)
+                .select_related('importacao')
+                .get(pk=lancamento_id, importacao__igreja__in=escopo_igrejas)
             )
 
             if not lancamento.conciliado:
@@ -1321,7 +1333,20 @@ class OFXImportService:
 
         return lancamento
 
-    def conciliar_melhores_sugestoes(self, importacao, usuario=None, score_minimo=90, dry_run=False):
+    def conciliar_melhores_sugestoes(
+        self,
+        importacao,
+        usuario=None,
+        score_minimo=90,
+        dry_run=False,
+        escopo_igrejas=None,
+    ):
+        if not dry_run and (
+            escopo_igrejas is None
+            or not escopo_igrejas.filter(pk=importacao.igreja_id).exists()
+        ):
+            raise PermissionDenied('Importação fora do escopo financeiro autorizado.')
+
         sugestoes = self.gerar_sugestoes_conciliacao(importacao)
         total_conciliados = 0
         total_ignorados_score = 0
@@ -1386,6 +1411,7 @@ class OFXImportService:
                     lancamento_id=item.get('lancamento_id'),
                     tipo=melhor.get('tipo'),
                     referencia_id=melhor.get('id'),
+                    escopo_igrejas=escopo_igrejas,
                     usuario=usuario,
                 )
                 referencias_usadas.add(chave_referencia)

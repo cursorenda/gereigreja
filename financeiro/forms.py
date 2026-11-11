@@ -19,7 +19,6 @@ from .policies import (
     categorias_receita_permitidas_por_fundo,
 )
 # --- IMPORTAR UTILS DE PERMISSÃO ---
-from .utils import is_admin_org
 import logging
 
 # Define o logger no nível do módulo para ser usado por todos os formulários
@@ -55,12 +54,19 @@ class TransferenciaCaixaForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         request = kwargs.pop('request', None)
+        allowed_churches = kwargs.pop('allowed_churches', None)
         # Compatibilidade com chamadas antigas
         kwargs.pop('ministerio', None)
         kwargs.pop('user', None)
         kwargs.pop('allowed_churches', None)
         super().__init__(*args, **kwargs)
 
+        if allowed_churches is None and request is not None and hasattr(request, 'user'):
+            from .authorization import get_effective_finance_scope
+
+            allowed_churches = get_effective_finance_scope(request, write=True)
+        if allowed_churches is None:
+            allowed_churches = Igreja.objects.none()
         igreja_ativa = getattr(request, 'igreja_ativa', None) if request else None
         
         # Configurar labels
@@ -72,9 +78,11 @@ class TransferenciaCaixaForm(forms.ModelForm):
         self.fields['observacao'].label = "Observação (Opcional)"
         self.fields['observacao'].required = False
 
-        if igreja_ativa:
+        if igreja_ativa and allowed_churches.filter(pk=igreja_ativa.pk).exists():
             caixas_queryset = ContaBancaria.objects.filter(igreja=igreja_ativa).order_by('nome_identificacao')
-        elif self.instance and self.instance.pk and self.instance.caixa_origem:
+        elif self.instance and self.instance.pk and self.instance.caixa_origem and allowed_churches.filter(
+            pk=self.instance.caixa_origem.igreja_id,
+        ).exists():
             caixas_queryset = ContaBancaria.objects.filter(igreja=self.instance.caixa_origem.igreja).order_by('nome_identificacao')
         else:
             caixas_queryset = ContaBancaria.objects.none()
@@ -210,7 +218,7 @@ class ReceitaForm(forms.ModelForm):
         elif self.is_bound and 'igreja' in self.data and self.data['igreja']:
             try:
                 igreja_id_post = int(self.data['igreja'])
-                igreja_para_filtrar_campos_dependentes = Igreja.objects.get(pk=igreja_id_post)
+                igreja_para_filtrar_campos_dependentes = self.fields['igreja'].queryset.get(pk=igreja_id_post)
             except (ValueError, TypeError, Igreja.DoesNotExist):
                 pass
         elif igreja_selecionada_inicial:
@@ -370,7 +378,7 @@ class DespesaForm(forms.ModelForm):
         elif self.is_bound and 'igreja' in self.data and self.data['igreja']:
             try:
                 igreja_id_post = int(self.data['igreja'])
-                igreja_para_filtrar_contas = Igreja.objects.get(pk=igreja_id_post)
+                igreja_para_filtrar_contas = self.fields['igreja'].queryset.get(pk=igreja_id_post)
             except (ValueError, TypeError, Igreja.DoesNotExist):
                 pass
         elif igreja_selecionada_inicial:
@@ -475,10 +483,8 @@ class FechamentoCaixaForm(forms.Form):
         igreja_selecionada_inicial = kwargs.pop('igreja_selecionada_inicial', None)
         super().__init__(*args, **kwargs)
 
-        if user and not is_admin_org(user) and allowed_churches is not None:
+        if allowed_churches is not None:
             self.fields['igreja'].queryset = allowed_churches
-        elif ministerio:
-            self.fields['igreja'].queryset = Igreja.objects.filter(ministerio=ministerio)
         else:
             self.fields['igreja'].queryset = Igreja.objects.none()
         self.fields['igreja'].empty_label = "Selecione a Igreja"
@@ -491,7 +497,9 @@ class FechamentoCaixaForm(forms.Form):
         igreja_para_fundo = None
         if self.is_bound and self.data.get('igreja'):
             try:
-                igreja_para_fundo = Igreja.objects.filter(pk=int(self.data.get('igreja'))).first()
+                igreja_para_fundo = self.fields['igreja'].queryset.filter(
+                    pk=int(self.data.get('igreja')),
+                ).first()
             except (TypeError, ValueError):
                 igreja_para_fundo = None
 
@@ -592,10 +600,8 @@ class RecorrenciaContaPagarForm(forms.ModelForm):
         igreja_selecionada_inicial = kwargs.pop('igreja_selecionada_inicial', None)
         super().__init__(*args, **kwargs)
 
-        if user and not is_admin_org(user) and allowed_churches is not None:
+        if allowed_churches is not None:
             self.fields['igreja'].queryset = allowed_churches
-        elif ministerio:
-            self.fields['igreja'].queryset = Igreja.objects.filter(ministerio=ministerio)
         else:
             self.fields['igreja'].queryset = Igreja.objects.none()
 
@@ -603,7 +609,7 @@ class RecorrenciaContaPagarForm(forms.ModelForm):
             self.fields['fornecedor'].queryset = Fornecedor.objects.filter(ministerio=ministerio, ativo=True)
             self.fields['categoria'].queryset = CategoriaDespesa.objects.filter(ministerio=ministerio)
             self.fields['conta_debito_padrao'].queryset = ContaBancaria.objects.filter(
-                igreja__ministerio=ministerio
+                igreja__in=allowed_churches
             ).order_by('igreja__nome_igreja', 'nome_identificacao')
         else:
             self.fields['fornecedor'].queryset = Fornecedor.objects.none()

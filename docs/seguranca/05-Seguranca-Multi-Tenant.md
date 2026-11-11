@@ -949,6 +949,8 @@ Devem ser isolados:
 
 Vazamento financeiro entre igrejas é incidente crítico.
 
+Nas rotas cobertas pela Fase 2C2B2-4A, o escopo financeiro efetivo é a interseção do escopo explícito do usuário com a igreja ou o tenant do Contexto de Atuação. Lookups de objetos e conciliação OFX devem filtrar no servidor; escopo vazio não pode recorrer a todas as igrejas do Ministério. Fechamento e reabertura mantêm suas gravações relacionadas em transação atômica. A cobertura não inclui Django Admin nem fluxos financeiros não integrados.
+
 ---
 
 # 50. Secretaria

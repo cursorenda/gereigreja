@@ -3,7 +3,7 @@ from .models import PermissaoCaixa
 # --- Gestão de Permissões de Caixa ---
 from django.contrib.auth.decorators import login_required
 from core.decorators import page_access_required
-from financeiro.authorization import get_finance_read_scope, get_finance_write_scope
+from financeiro.authorization import get_effective_finance_scope
 
 
 @login_required
@@ -11,7 +11,7 @@ from financeiro.authorization import get_finance_read_scope, get_finance_write_s
 
 def gerenciar_permissoes_caixa(request, caixa_id):
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     caixa = get_object_or_404(ContaBancaria, pk=caixa_id, igreja__in=allowed_churches)
     User = get_user_model()
     usuarios = User.objects.filter(
@@ -81,7 +81,7 @@ from django.http import Http404, HttpResponse
 from django.db.models import Sum, Q, Count # Adicionado Count
 # --- IMPORTAR UTILS DE PERMISSÃO ---
 
-from .utils import has_finance_view_permission, has_finance_edit_permission, get_allowed_churches_for_user, is_finance_leader, is_admin_org # Importar is_admin_org
+from .utils import has_finance_view_permission, has_finance_edit_permission, is_finance_leader, is_admin_org # Importar is_admin_org
 from core.utils import get_ministerio_or_error # Importar de core.utils # noqa: E402
 # --- FIM IMPORT ---
 from decimal import Decimal # Import Decimal
@@ -320,7 +320,7 @@ def painel_financeiro(request):
     """ Painel/Dashboard Financeiro da Ministério ou de uma Igreja específica. """
     ministerio = get_ministerio_or_error(request)
     try:
-        allowed_churches = get_allowed_churches_for_user(request.user) # Igrejas permitidas
+        allowed_churches = get_effective_finance_scope(request, ministerio)
         # --- FILTRO DE IGREJA ---
         igreja_id_filtro_get = request.GET.get('igreja_filtro', '') # Pega o ID da igreja do GET, default ''
         igreja_selecionada_para_dados = None # Igreja usada para filtrar os DADOS do painel
@@ -940,7 +940,7 @@ def painel_financeiro(request):
 def lista_receitas(request): # noqa: E302
     ministerio = get_ministerio_or_error(request)
     try:
-        allowed_churches = get_finance_read_scope(request.user, ministerio)
+        allowed_churches = get_effective_finance_scope(request, ministerio)
         igrejas_base = allowed_churches
         # --- Lógica para filtrar pela igreja ativa ou por todas permitidas ---
         if request.igreja_ativa:
@@ -1130,14 +1130,11 @@ def lista_receitas(request): # noqa: E302
 @page_access_required('financeiro')
 def conciliacao_ofx(request):
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio)
     score_minimo_atual = 90
 
     importacoes = ImportacaoExtratoOFX.objects.select_related('igreja', 'conta_bancaria', 'usuario')
-    if allowed_churches.exists():
-        importacoes = importacoes.filter(igreja__in=allowed_churches)
-    else:
-        importacoes = importacoes.filter(igreja__ministerio=ministerio)
+    importacoes = importacoes.filter(igreja__in=allowed_churches)
     importacoes = importacoes.order_by('-importado_em')
 
     importacao_id = request.GET.get('importacao')
@@ -1173,20 +1170,23 @@ def conciliacao_ofx(request):
             service = OFXImportService()
             importacao_alvo = None
             if acao in {'conciliar_melhores', 'previsualizar_melhores', 'exportar_previsao_csv', 'exportar_previsao_xlsx'}:
-                importacoes_para_lote = ImportacaoExtratoOFX.objects.filter(pk=importacao_id_post)
-                if allowed_churches.exists():
-                    importacoes_para_lote = importacoes_para_lote.filter(igreja__in=allowed_churches)
-                else:
-                    importacoes_para_lote = importacoes_para_lote.filter(igreja__ministerio=ministerio)
+                importacoes_para_lote = ImportacaoExtratoOFX.objects.filter(
+                    pk=importacao_id_post,
+                    igreja__in=allowed_churches,
+                )
                 importacao_alvo = get_object_or_404(importacoes_para_lote)
 
             if acao == 'desfazer':
-                service.desfazer_conciliacao(lancamento_id=lancamento_id)
+                service.desfazer_conciliacao(
+                    lancamento_id=lancamento_id,
+                    escopo_igrejas=allowed_churches,
+                )
                 messages.success(request, 'Conciliação desfeita com sucesso.')
                 return redirect(redirect_url)
             elif acao == 'conciliar_melhores':
                 resumo = service.conciliar_melhores_sugestoes(
                     importacao=importacao_alvo,
+                    escopo_igrejas=allowed_churches,
                     usuario=request.user,
                     score_minimo=score_minimo_atual,
                 )
@@ -1202,6 +1202,7 @@ def conciliacao_ofx(request):
             elif acao == 'previsualizar_melhores':
                 previsao_lote = service.conciliar_melhores_sugestoes(
                     importacao=importacao_alvo,
+                    escopo_igrejas=allowed_churches,
                     usuario=request.user,
                     score_minimo=score_minimo_atual,
                     dry_run=True,
@@ -1217,6 +1218,7 @@ def conciliacao_ofx(request):
             elif acao == 'exportar_previsao_csv':
                 previsao_csv = service.conciliar_melhores_sugestoes(
                     importacao=importacao_alvo,
+                    escopo_igrejas=allowed_churches,
                     usuario=request.user,
                     score_minimo=score_minimo_atual,
                     dry_run=True,
@@ -1276,6 +1278,7 @@ def conciliacao_ofx(request):
             elif acao == 'exportar_previsao_xlsx':
                 previsao_xlsx = service.conciliar_melhores_sugestoes(
                     importacao=importacao_alvo,
+                    escopo_igrejas=allowed_churches,
                     usuario=request.user,
                     score_minimo=score_minimo_atual,
                     dry_run=True,
@@ -1343,6 +1346,7 @@ def conciliacao_ofx(request):
                     lancamento_id=lancamento_id,
                     tipo=tipo,
                     referencia_id=referencia_id,
+                    escopo_igrejas=allowed_churches,
                     usuario=request.user,
                 )
                 messages.success(request, 'Conciliação confirmada com sucesso.')
@@ -1390,7 +1394,7 @@ def conciliacao_ofx(request):
 @page_access_required('financeiro')
 def cadastrar_receita(request): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     igreja_padrao_para_form = None # Inicializa
     next_url = _get_safe_next_url(request, 'financeiro:lista_receitas')
 
@@ -1631,7 +1635,7 @@ def cadastrar_receita(request): # noqa: E302
 @page_access_required('financeiro')
 def cadastrar_receita_evento(request, evento_id):
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     evento = get_object_or_404(Evento, pk=evento_id, igreja__in=allowed_churches)
     _, conta_evento_efetiva_id = ReceitaFluxoService.construir_initial_receita_evento(evento)
 
@@ -1688,7 +1692,7 @@ def cadastrar_receita_evento(request, evento_id):
 @page_access_required('financeiro')
 def cadastrar_receita_caixa_eventos(request):
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     igreja_padrao_para_form = ReceitaFluxoService.resolver_igreja_padrao_receita_caixa_eventos(
         request=request,
         allowed_churches=allowed_churches,
@@ -1760,7 +1764,7 @@ def cadastrar_receita_caixa_eventos(request):
 @page_access_required('financeiro')
 def editar_receita(request, pk): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     # Garante que a receita pertence às igrejas permitidas
     receita = get_object_or_404(Receitas, pk=pk, igreja__in=allowed_churches)
 
@@ -1806,7 +1810,7 @@ def editar_receita(request, pk): # noqa: E302
 def excluir_receita(request, pk): # noqa: E302
     # Apenas quem pode editar pode excluir
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     receita = get_object_or_404(Receitas, pk=pk, igreja__in=allowed_churches)
 
     if receita.fechado:
@@ -1844,7 +1848,7 @@ def excluir_receita(request, pk): # noqa: E302
 def lista_despesas(request): # noqa: E302
     ministerio = get_ministerio_or_error(request)
     try:
-        allowed_churches = get_finance_read_scope(request.user, ministerio)
+        allowed_churches = get_effective_finance_scope(request, ministerio)
         despesas_qs = Despesas.objects.filter(igreja__in=allowed_churches).select_related('igreja', 'categoria', 'evento').order_by('-data')
 
         # --- Lógica para filtrar pela igreja ativa ou por todas permitidas ---
@@ -2006,7 +2010,7 @@ def lista_despesas(request): # noqa: E302
 @page_access_required('financeiro')
 def cadastrar_despesa(request): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     igreja_padrao_para_form = None # Inicializa
     next_url = _get_safe_next_url(request, 'financeiro:lista_despesas')
 
@@ -2228,7 +2232,7 @@ def cadastrar_despesa(request): # noqa: E302
 @page_access_required('financeiro')
 def cadastrar_despesa_evento(request, evento_id):
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     evento = get_object_or_404(Evento, pk=evento_id, igreja__in=allowed_churches)
     conta_evento_efetiva_id = evento.conta_bancaria_evento_id or getattr(evento.igreja, 'conta_padrao_eventos_id', None)
 
@@ -2308,7 +2312,7 @@ def cadastrar_despesa_evento(request, evento_id):
 @page_access_required('financeiro')
 def cadastrar_despesa_caixa_eventos(request):
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     igreja_padrao_para_form = None
 
     if not allowed_churches.exists():
@@ -2409,7 +2413,7 @@ def cadastrar_despesa_caixa_eventos(request):
 @page_access_required('financeiro')
 def editar_despesa(request, pk): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     despesa = get_object_or_404(Despesas, pk=pk, igreja__in=allowed_churches)
 
     if despesa.fechado:
@@ -2455,7 +2459,7 @@ def editar_despesa(request, pk): # noqa: E302
 @page_access_required('financeiro')
 def excluir_despesa(request, pk): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     despesa = get_object_or_404(Despesas, pk=pk, igreja__in=allowed_churches)
 
     if despesa.fechado:
@@ -2490,7 +2494,7 @@ def aprovar_despesa(request, pk):
     if not _user_pode_aprovar_saida(request.user):
         raise PermissionDenied('Você não tem permissão para aprovar despesas.')
 
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     despesa = get_object_or_404(Despesas, pk=pk, igreja__in=allowed_churches)
 
     if despesa.criado_por_id == request.user.id:
@@ -2528,7 +2532,7 @@ def reprovar_despesa(request, pk):
     if not _user_pode_aprovar_saida(request.user):
         raise PermissionDenied('Você não tem permissão para reprovar despesas.')
 
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     despesa = get_object_or_404(Despesas, pk=pk, igreja__in=allowed_churches)
 
     if despesa.criado_por_id == request.user.id:
@@ -2608,7 +2612,7 @@ def cadastrar_categoria_despesa(request): # noqa: E302
 def lista_contas_bancarias(request): # noqa: E302
     ministerio = get_ministerio_or_error(request)
     try:
-        allowed_churches = get_finance_read_scope(request.user, ministerio)
+        allowed_churches = get_effective_finance_scope(request, ministerio)
         query = request.GET.get('q', '').strip()
         tipo_selecionado = request.GET.get('tipo', 'todos')
 
@@ -2669,7 +2673,7 @@ def lista_contas_bancarias(request): # noqa: E302
 @page_access_required('financeiro')
 def criar_conta_bancaria(request): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     igreja_inicial_para_form = None 
 
 
@@ -2739,7 +2743,7 @@ def criar_conta_bancaria(request): # noqa: E302
 @page_access_required('financeiro')
 def editar_conta_bancaria(request, pk): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     conta_bancaria = get_object_or_404(ContaBancaria, pk=pk, igreja__in=allowed_churches)
 
     if request.method == 'POST':
@@ -2772,7 +2776,7 @@ def editar_conta_bancaria(request, pk): # noqa: E302
 @page_access_required('financeiro')
 def excluir_conta_bancaria(request, pk): # noqa: E302
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     conta_bancaria = get_object_or_404(ContaBancaria, pk=pk, igreja__in=allowed_churches)
 
     # Verificar se a conta está em uso antes de excluir
@@ -2819,7 +2823,7 @@ def lista_fechamentos_caixa(request): # noqa: E302
     
     # --- Lógica para filtrar pela igreja ativa ou por todas permitidas ---
     try:
-        allowed_churches = get_allowed_churches_for_user(request.user)
+        allowed_churches = get_effective_finance_scope(request, ministerio)
         dept_filtro = (request.GET.get('dept_filtro') or '').strip()
         if request.igreja_ativa and allowed_churches.filter(pk=request.igreja_ativa.pk).exists():
             igrejas_escopo = Igreja.objects.filter(pk=request.igreja_ativa.pk)
@@ -2872,7 +2876,7 @@ def criar_fechamento_caixa(request): # noqa: E302
     ou valida a seleção e mostra a pré-visualização (POST inicial).
     """
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     igreja_inicial_para_form = None
     if request.igreja_ativa and request.igreja_ativa in allowed_churches:
@@ -3042,7 +3046,7 @@ def finalizar_fechamento_caixa(request): # noqa: E302
             return redirect('financeiro:criar_fechamento_caixa')
 
         # Garante que a igreja pertence às permitidas
-        allowed_churches = get_allowed_churches_for_user(request.user)
+        allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
         # Usar filter().first() ou get() com verificação
         igreja_selecionada = allowed_churches.filter(pk=igreja_id).first()
         if not igreja_selecionada:
@@ -3097,25 +3101,26 @@ def finalizar_fechamento_caixa(request): # noqa: E302
         saldo_final = total_entradas - total_saidas
 
         # 4. Criar o registro de Fechamento
-        novo_fechamento = FechamentoCaixa.objects.create(
-            igreja=igreja_selecionada,
-            fundo_departamental=fundo_selecionado,
-            data_inicio=data_inicio,
-            data_fim=data_fim,
-            total_entradas=total_entradas,
-            total_saidas=total_saidas,
-            saldo_final=saldo_final,
-            status='fechado',
-            observacoes=observacoes
-        )
+        with transaction.atomic():
+            novo_fechamento = FechamentoCaixa.objects.create(
+                igreja=igreja_selecionada,
+                fundo_departamental=fundo_selecionado,
+                data_inicio=data_inicio,
+                data_fim=data_fim,
+                total_entradas=total_entradas,
+                total_saidas=total_saidas,
+                saldo_final=saldo_final,
+                status='fechado',
+                observacoes=observacoes
+            )
 
-        # 5. Marcar receitas e despesas como fechadas
-        receitas.update(fechado=True)
-        despesas.update(fechado=True)
+            # 5. Marcar receitas e despesas como fechadas
+            receitas.update(fechado=True)
+            despesas.update(fechado=True)
 
-        from comunicacao.services import agendar_agradecimentos_dizimo_fechamento
+            from comunicacao.services import agendar_agradecimentos_dizimo_fechamento
 
-        resumo_dizimos = agendar_agradecimentos_dizimo_fechamento(fechamento=novo_fechamento)
+            resumo_dizimos = agendar_agradecimentos_dizimo_fechamento(fechamento=novo_fechamento)
 
         mensagem_sucesso = (
             f'Caixa da igreja "{igreja_selecionada.nome_igreja}" fechado com sucesso para o período '
@@ -3149,7 +3154,7 @@ def finalizar_fechamento_caixa(request): # noqa: E302
 def detalhe_fechamento_caixa(request, pk): # noqa: E302
     """ Mostra os detalhes de um fechamento específico. """
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio)
     # Garante que o fechamento pertence às igrejas permitidas
     fechamento = get_object_or_404(FechamentoCaixa, pk=pk, igreja__in=allowed_churches)
     try:
@@ -3193,7 +3198,7 @@ def detalhe_fechamento_caixa(request, pk): # noqa: E302
 def reabrir_fechamento_caixa(request, pk): # noqa: E302
     """ Reabre um caixa fechado, marcando as receitas/despesas como abertas novamente. """
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     # Garante que o fechamento pertence às igrejas permitidas
     fechamento = get_object_or_404(FechamentoCaixa, pk=pk, igreja__in=allowed_churches)
 
@@ -3203,15 +3208,23 @@ def reabrir_fechamento_caixa(request, pk): # noqa: E302
 
     if request.method == 'POST': # Ação de reabrir deve ser POST
         try:
-            # Marcar receitas e despesas como abertas novamente
-            Receitas.objects.filter(igreja=fechamento.igreja, data__range=(fechamento.data_inicio, fechamento.data_fim), fechado=True).update(fechado=False)
-            Despesas.objects.filter(igreja=fechamento.igreja, data__range=(fechamento.data_inicio, fechamento.data_fim), fechado=True).update(fechado=False)
-
-            # Excluir o registro de fechamento
             data_inicio_str = fechamento.data_inicio.strftime("%d/%m/%Y")
             data_fim_str = fechamento.data_fim.strftime("%d/%m/%Y")
             igreja_nome = fechamento.igreja.nome_igreja
-            fechamento.delete()
+            with transaction.atomic():
+                # Marcar receitas e despesas como abertas novamente
+                Receitas.objects.filter(
+                    igreja=fechamento.igreja,
+                    data__range=(fechamento.data_inicio, fechamento.data_fim),
+                    fechado=True,
+                ).update(fechado=False)
+                Despesas.objects.filter(
+                    igreja=fechamento.igreja,
+                    data__range=(fechamento.data_inicio, fechamento.data_fim),
+                    fechado=True,
+                ).update(fechado=False)
+
+                fechamento.delete()
 
             messages.success(request, f'Caixa da igreja "{igreja_nome}" ({data_inicio_str} a {data_fim_str}) foi reaberto com sucesso! As transações estão disponíveis para edição.')
             return redirect('financeiro:lista_fechamentos_caixa')
@@ -3230,7 +3243,7 @@ def reabrir_fechamento_caixa(request, pk): # noqa: E302
 def relatorio_mensal_detalhe(request, pk): # noqa: E302
     """ Gera o relatório formatado de um fechamento de caixa específico. """
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio)
     # Garante que o fechamento pertence às igrejas permitidas
     fechamento = get_object_or_404(FechamentoCaixa, pk=pk, igreja__in=allowed_churches)
     try:
@@ -3493,7 +3506,7 @@ def lista_contas_pagar(request): # noqa: E302
     # --- Lógica para filtrar pela igreja ativa ou por todas permitidas ---
     
     try:
-        allowed_churches = get_allowed_churches_for_user(request.user) # Base de igrejas permitidas
+        allowed_churches = get_effective_finance_scope(request, ministerio)
         igreja_contexto_filtro_dados = None # Igreja que efetivamente filtrará os dados principais
         if request.igreja_ativa and request.igreja_ativa in allowed_churches:
             igreja_contexto_filtro_dados = request.igreja_ativa
@@ -3629,7 +3642,7 @@ def gerar_despesas_fixas_mes(request):
         raise PermissionDenied('Você não tem permissão para gerar despesas fixas manualmente.')
 
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     igreja_id = None
     if request.igreja_ativa and request.igreja_ativa in allowed_churches:
@@ -3676,7 +3689,7 @@ def gerar_despesas_fixas_mes(request):
 def lista_recorrencias_contas_pagar(request):
     """Lista templates de despesas fixas com filtros básicos."""
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     igreja_id = request.GET.get('igreja', '')
     ativo = request.GET.get('ativo', 'SIM')
 
@@ -3709,7 +3722,7 @@ def lista_recorrencias_contas_pagar(request):
 def criar_recorrencia_conta_pagar(request):
     """Cria um template de despesa fixa recorrente."""
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     if not has_finance_edit_permission(request.user):
         raise PermissionDenied('Você não tem permissão para criar recorrências.')
@@ -3759,7 +3772,7 @@ def criar_recorrencia_conta_pagar(request):
 def editar_recorrencia_conta_pagar(request, pk):
     """Edita um template de despesa fixa recorrente."""
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     if not has_finance_edit_permission(request.user):
         raise PermissionDenied('Você não tem permissão para editar recorrências.')
@@ -3821,7 +3834,7 @@ def alternar_status_recorrencia_conta_pagar(request, pk):
         raise PermissionDenied('Você não tem permissão para alterar status de recorrências.')
 
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     recorrencia = get_object_or_404(
         RecorrenciaContaPagar,
         pk=pk,
@@ -3843,7 +3856,7 @@ def criar_conta_pagar(request): # noqa: E302
     if not has_finance_edit_permission(request.user):
         raise PermissionDenied('Você não tem permissão para criar contas a pagar.')
 
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     if not allowed_churches.exists():
         messages.error(request, "Você não tem permissão para adicionar contas a pagar ou não está associado a nenhuma igreja específica.")
@@ -3933,7 +3946,7 @@ def registrar_pagamento_conta_pagar(request, pk): # noqa: E302
     if not has_finance_edit_permission(request.user):
         raise PermissionDenied('Você não tem permissão para registrar pagamentos.')
 
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
     # Permite pagar apenas contas Pendentes ou Vencidas E que pertençam às igrejas permitidas
     conta = get_object_or_404(ContaPagar, pk=pk, ministerio=ministerio, status__in=['PEN', 'VEN'], igreja__in=allowed_churches)
 
@@ -3997,7 +4010,7 @@ def registrar_pagamento_lote_contas_pagar(request):
         raise PermissionDenied('Você não tem permissão para registrar pagamentos em lote.')
 
     ministerio = get_ministerio_or_error(request)
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     if not request.igreja_ativa or request.igreja_ativa not in allowed_churches:
         messages.warning(request, 'Selecione uma igreja ativa para realizar pagamento em lote.')
@@ -4105,20 +4118,20 @@ def editar_conta_pagar(request, pk): # noqa: E302
     if not has_finance_edit_permission(request.user):
         raise PermissionDenied('Você não tem permissão para editar contas a pagar.')
 
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     if request.method == 'POST':
         try:
             with transaction.atomic():
                 locked_payable = get_object_or_404(
-                    ContaPagar.objects.select_for_update(),
+                    ContaPagar.objects.select_for_update().filter(
+                        igreja__in=allowed_churches,
+                    ),
                     pk=pk,
                     ministerio=ministerio,
                     status__in=['PEN', 'VEN'],
                 )
                 conta = locked_payable
-                allowed_churches = get_finance_write_scope(request.user, ministerio)
-                get_object_or_404(allowed_churches, pk=locked_payable.igreja_id)
                 before = build_payable_authorization_edit_snapshot(locked_payable)
                 financial_status_before = locked_payable.status
                 form = ContaPagarForm(
@@ -4209,7 +4222,7 @@ def detalhe_conta_pagar(request, pk): # noqa: E302
     """ Exibe os detalhes completos de uma conta a pagar. """
     ministerio = get_ministerio_or_error(request)
     # --- Lógica para filtrar pela igreja ativa ou por todas permitidas ---
-    allowed_churches = get_allowed_churches_for_user(request.user)
+    allowed_churches = get_effective_finance_scope(request, ministerio)
     if request.igreja_ativa and request.igreja_ativa in allowed_churches:
         # Se uma igreja ativa está selecionada, garante que a conta pertence a ela
         conta = get_object_or_404(ContaPagar, pk=pk, ministerio=ministerio, igreja=request.igreja_ativa)
@@ -4218,8 +4231,9 @@ def detalhe_conta_pagar(request, pk): # noqa: E302
         conta = get_object_or_404(ContaPagar, pk=pk, ministerio=ministerio, igreja__in=allowed_churches)
     # Usar select_related para otimizar
 
-    conta = ContaPagar.objects.select_related(
-        # Re-busca com select_related após garantir a permissão
+    conta = ContaPagar.objects.filter(
+        igreja__in=allowed_churches,
+    ).select_related(
         'igreja', 'fornecedor', 'categoria', 'conta_debito', 'usuario_criacao'
     ).get(pk=pk, ministerio=ministerio) # A permissão já foi verificada acima
 
@@ -4240,19 +4254,19 @@ def cancelar_conta_pagar(request, pk): # noqa: E302
     if not has_finance_edit_permission(request.user):
         raise PermissionDenied('Você não tem permissão para cancelar contas a pagar.')
 
-    allowed_churches = get_finance_write_scope(request.user, ministerio)
+    allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
 
     if request.method == 'POST':
         try:
             with transaction.atomic():
                 conta = get_object_or_404(
-                    ContaPagar.objects.select_for_update(),
+                    ContaPagar.objects.select_for_update().filter(
+                        igreja__in=allowed_churches,
+                    ),
                     pk=pk,
                     ministerio=ministerio,
                     status__in=['PEN', 'VEN'],
                 )
-                allowed_churches = get_finance_write_scope(request.user, ministerio)
-                get_object_or_404(allowed_churches, pk=conta.igreja_id)
                 conta.status = 'CAN'
                 conta.save(update_fields=['status', 'data_atualizacao']) # Atualiza só os campos necessários
             messages.success(request, f'Conta a pagar "{conta.descricao}" cancelada com sucesso.')
@@ -4273,7 +4287,7 @@ def cancelar_conta_pagar(request, pk): # noqa: E302
 @page_access_required('lideranca_financeira')
 def painel_lideranca_financeiro(request):
     ministerio_usuario = get_ministerio_or_error(request)
-    allowed_churches_base_financeiro = get_allowed_churches_for_user(request.user)
+    allowed_churches_base_financeiro = get_effective_finance_scope(request, ministerio_usuario)
 
     # print(f"DEBUG (Financeiro): Usuário: {request.user.username}, É Líder Financeiro: {is_finance_leader(request.user)}") # Removido para produção
     # print(f"DEBUG (Financeiro): allowed_churches_base_financeiro: {list(allowed_churches_base_financeiro)}") # Removido para produção
@@ -4573,7 +4587,7 @@ def api_caixas_por_igreja(request, igreja_id):
     from django.http import JsonResponse
     
     igreja = get_object_or_404(
-        get_allowed_churches_for_user(request.user),
+        get_effective_finance_scope(request),
         pk=igreja_id,
     )
     

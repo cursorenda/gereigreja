@@ -395,6 +395,10 @@ A documentação de evolução registra como padrão:
 - segregação por igreja;
 - segregação por fundo ou departamento quando aplicável.
 
+Nas rotas cobertas pela Fase 2C2B2-4A, a autorização canônica da página é verificada antes da restrição por Contexto de Atuação. O escopo efetivo intersecta as igrejas explicitamente permitidas ao usuário com a atuação ativa: Tesoureiro fica restrito à igreja do contexto, e Tesouraria Ministerial permanece limitada ao escopo ministerial canônico. O contexto restringe; nunca concede autorização.
+
+Views, formulários, lookups de objetos e conciliação OFX devem aplicar esse escopo no servidor. Escopo vazio permanece vazio e não pode ser substituído por todas as igrejas do Ministério. Fechamento e reabertura atualizam o registro e as movimentações relacionadas em transação atômica.
+
 Permissões funcionais propostas para departamentos incluem:
 
 - visualizar;
@@ -430,6 +434,8 @@ evento, quando houver
 A documentação de fundos e conciliação explicita validações de mesma igreja.
 
 Nenhum filtro, importação, conciliação ou relatório deve permitir atravessar tenants.
+
+Nas operações financeiras cobertas pela Fase 2C2B2-4A, objetos e importações OFX são resolvidos dentro do escopo efetivo autorizado. O escopo do contexto ministerial não amplia as igrejas explicitamente autorizadas no tenant.
 
 ---
 

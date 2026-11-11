@@ -571,7 +571,9 @@ Na Fase 2C2B2-2A, as rotas comuns de Transferências usam a policy canônica `se
 
 Na Fase 2C2B2-3, a rota comum de Importação mantém `secretaria.add_pessoa` e exige a policy canônica `secretaria_pessoas` antes da validação de contexto. O contexto local restringe o destino à própria igreja; Admin Ministério permanece limitado à policy e às igrejas selecionáveis do Ministério. A igreja da planilha é resolvida no servidor dentro desse escopo, e CPF existente em outra igreja não altera `Pessoa.igreja`. A importação não substitui Transferências.
 
-Este recorte não representa enforcement completo: Django Admin, reconciliação de vínculos locais após transferência, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais, outros canais de importação e demais rotas permanecem fora do escopo. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
+Na Fase 2C2B2-4A, as rotas financeiras cobertas verificam a policy canônica antes do contexto e intersectam o escopo explícito de igrejas do perfil com a atuação ativa. Tesoureiro fica restrito à própria igreja; Tesouraria Ministerial continua limitada ao tenant e ao escopo canônico. Forms, lookups e conciliação OFX recebem escopo do servidor, e fechamento/reabertura são atômicos. Contexto não concede autorização.
+
+Este recorte não representa enforcement completo: Django Admin, reconciliação de vínculos locais após transferência, rotas e canais financeiros não cobertos, Administração Ministerial fora das chaves centrais, outros canais de importação e demais rotas permanecem fora do escopo. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
 
 ---
 

@@ -18,6 +18,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, connection, transaction
+from django.db.models.query import QuerySet
 from django.db.models.signals import post_delete, post_save
 from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpResponse
@@ -25,7 +26,7 @@ from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, PASTOR_REGIONAL, TESOUREIRO
+from contas.constants import ADMIN_MINISTERIO, LIDERANCA_FINANCEIRA, PASTOR_LOCAL, PASTOR_REGIONAL, TESOUREIRO
 from configuracao.models import Departamento, DepartamentoCapacidade, Igreja, Ministerio, PerfilUsuario, Plano
 from configuracao.models import Ministerio as CurrentMinisterio
 from eventos.models import Evento
@@ -88,13 +89,44 @@ from financeiro.views import (
 )
 import financeiro.views as financeiro_views
 import financeiro.models as financeiro_models
-from financeiro.authorization import can_approve_payable, get_finance_approval_scope, get_finance_write_scope
+from financeiro.authorization import (
+    can_approve_payable,
+    get_effective_finance_scope,
+    get_finance_approval_scope,
+    get_finance_write_scope,
+)
 from financeiro.utils import get_allowed_churches_for_user
+
+
+def _activate_local_context(client, igreja, tipo):
+    session = client.session
+    session['igreja_ativa_id'] = igreja.pk
+    session['contexto_atuacao'] = f'{tipo}:igreja:{igreja.pk}'
+    session.save()
+
+
+def _activate_tesoureiro_context(client, igreja):
+    _activate_local_context(client, igreja, 'tesoureiro')
+
+
+def _enable_finance_module_for_tests():
+    plano, _ = Plano.objects.get_or_create(
+        nome='pioneiro',
+        defaults={
+            'codigo_plano': 'pioneiro',
+            'permite_modulo_financeiro': True,
+            'ativo': True,
+        },
+    )
+    if not plano.permite_modulo_financeiro:
+        plano.permite_modulo_financeiro = True
+        plano.save(update_fields=['permite_modulo_financeiro'])
 
 
 class BaseFinanceiroTestCase(TestCase):
     def setUp(self):
         self.factory = RequestFactory()
+        _enable_finance_module_for_tests()
         User = get_user_model()
         self.user = User.objects.create_user(
             username="tesoureiro_financeiro_test",
@@ -3602,6 +3634,7 @@ class RecorrenciaFluxoPagamentoIntegracaoTest(BaseFinanceiroTestCase):
         self.user.groups.add(grupo_tesoureiro)
 
         self.client.force_login(self.user)
+        _activate_tesoureiro_context(self.client, self.igreja)
         self.fornecedor = Fornecedor.objects.create(
             ministerio=self.ministerio,
             nome='Fornecedor Integracao Recorrencia',
@@ -3684,10 +3717,10 @@ class RecorrenciaPermissoesViewTest(BaseFinanceiroTestCase):
             self.perfil.ministerio = self.ministerio
             self.perfil.save(update_fields=['ministerio'])
         self.perfil.igrejas_permitidas.set([self.igreja])
+        grupo_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
+        self.user.groups.add(grupo_tesoureiro)
         self.client.force_login(self.user)
-        session = self.client.session
-        session['igreja_ativa_id'] = self.igreja.id
-        session.save()
+        _activate_tesoureiro_context(self.client, self.igreja)
 
         self.fornecedor = Fornecedor.objects.create(
             ministerio=self.ministerio,
@@ -3708,7 +3741,10 @@ class RecorrenciaPermissoesViewTest(BaseFinanceiroTestCase):
     def test_criar_recorrencia_sem_permissao_de_edicao_lanca_erro(self):
         request = self.factory.get(reverse('financeiro:criar_recorrencia_conta_pagar'))
         request.user = self.user
-        request.session = {}
+        request.session = {
+            'igreja_ativa_id': self.igreja.pk,
+            'contexto_atuacao': f'tesoureiro:igreja:{self.igreja.pk}',
+        }
         request.igreja_ativa = self.igreja
 
         with patch('contas.page_permissions.user_can_access_page', return_value=True), patch(
@@ -3722,7 +3758,10 @@ class RecorrenciaPermissoesViewTest(BaseFinanceiroTestCase):
             reverse('financeiro:editar_recorrencia_conta_pagar', args=[self.recorrencia.id])
         )
         request.user = self.user
-        request.session = {}
+        request.session = {
+            'igreja_ativa_id': self.igreja.pk,
+            'contexto_atuacao': f'tesoureiro:igreja:{self.igreja.pk}',
+        }
         request.igreja_ativa = self.igreja
 
         with patch('contas.page_permissions.user_can_access_page', return_value=True), patch(
@@ -3734,7 +3773,10 @@ class RecorrenciaPermissoesViewTest(BaseFinanceiroTestCase):
     def test_gerar_despesas_fixas_sem_permissao_de_edicao_lanca_erro(self):
         request = self.factory.post(reverse('financeiro:gerar_despesas_fixas_mes'))
         request.user = self.user
-        request.session = {}
+        request.session = {
+            'igreja_ativa_id': self.igreja.pk,
+            'contexto_atuacao': f'tesoureiro:igreja:{self.igreja.pk}',
+        }
         request.igreja_ativa = self.igreja
 
         with patch('contas.page_permissions.user_can_access_page', return_value=True), patch(
@@ -3789,9 +3831,7 @@ class PagamentoLoteContasPagarViewTest(BaseFinanceiroTestCase):
         self.user.groups.add(grupo_tesoureiro)
 
         self.client.force_login(self.user)
-        session = self.client.session
-        session['igreja_ativa_id'] = self.igreja.id
-        session.save()
+        _activate_tesoureiro_context(self.client, self.igreja)
 
         self.fornecedor = Fornecedor.objects.create(
             ministerio=self.ministerio,
@@ -3881,6 +3921,7 @@ class PagamentoLoteContasPagarViewTest(BaseFinanceiroTestCase):
 
 class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
     def setUp(self):
+        _enable_finance_module_for_tests()
         User = get_user_model()
         self.admin_principal = User.objects.create_user(
             username='admin-principal-payment-hardening',
@@ -3943,6 +3984,10 @@ class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
         self.client.force_login(user)
         session = self.client.session
         session['igreja_ativa_id'] = igreja.pk
+        if user.groups.filter(name=TESOUREIRO).exists():
+            session['contexto_atuacao'] = f'tesoureiro:igreja:{igreja.pk}'
+        elif user.groups.filter(name=PASTOR_LOCAL).exists():
+            session['contexto_atuacao'] = f'pastor-local:igreja:{igreja.pk}'
         session.save()
 
     def _criar_conta_pagar(self, igreja, descricao):
@@ -4003,8 +4048,8 @@ class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
             data=self._payload_lote(conta_lote, self.conta_a),
         )
 
-        self.assertEqual(response_individual.status_code, 404)
-        self.assertEqual(response_lote.status_code, 302)
+        self.assertEqual(response_individual.status_code, 403)
+        self.assertEqual(response_lote.status_code, 403)
         self._assert_pagamento_nao_alterado(conta_individual, self.conta_a)
         self._assert_pagamento_nao_alterado(conta_lote, self.conta_a)
 
@@ -4022,7 +4067,7 @@ class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
             data=self._payload_individual(self.conta_b),
         )
 
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.status_code, 403)
         self._assert_pagamento_nao_alterado(conta_b, self.conta_b)
 
     def test_regional_write_scope_nao_expande_para_igreja_descendente(self):
@@ -4037,7 +4082,7 @@ class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
         self.assertEqual(scope_ids, {self.igreja_b.pk})
         self.assertNotIn(self.igreja_c.pk, scope_ids)
 
-    def test_pastor_local_no_write_scope_paga_conta_individual(self):
+    def test_contexto_pastor_local_nao_permite_pagamento_financeiro(self):
         pastor = self._criar_usuario(
             'pastor-local-payment-hardening',
             PASTOR_LOCAL,
@@ -4051,10 +4096,8 @@ class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
             data=self._payload_individual(self.conta_a),
         )
 
-        self.assertEqual(response.status_code, 302)
-        conta.refresh_from_db()
-        self.assertEqual(conta.status, 'PAG')
-        self.assertTrue(Despesas.objects.filter(origem_conta_pagar=conta).exists())
+        self.assertEqual(response.status_code, 403)
+        self._assert_pagamento_nao_alterado(conta, self.conta_a)
 
     def test_tesoureiro_no_write_scope_paga_individual_e_lote(self):
         tesoureiro = self._criar_usuario(
@@ -4151,6 +4194,7 @@ class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
 
 class _ContaPagarPaymentAuthorizationBaseTestCase(TestCase):
     def setUp(self):
+        _enable_finance_module_for_tests()
         User = get_user_model()
         self.actor = User.objects.create_user(
             username=f'payment-authorization-{uuid4().hex}',
@@ -4988,6 +5032,7 @@ class DespesasDeleteAtomicityIdempotencyTest(BaseFinanceiroTestCase):
         self.client.force_login(self.user)
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk
+        session['contexto_atuacao'] = f'tesoureiro:igreja:{self.igreja.pk}'
         session.save()
         self.categoria = CategoriaDespesa.objects.create(
             ministerio=self.ministerio,
@@ -5196,6 +5241,7 @@ class DespesasMirrorHttpDeleteGovernanceTest(BaseFinanceiroTestCase):
         self.client.force_login(self.user)
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk
+        session['contexto_atuacao'] = f'tesoureiro:igreja:{self.igreja.pk}'
         session.save()
         self.categoria = CategoriaDespesa.objects.create(
             ministerio=self.ministerio,
@@ -5384,9 +5430,7 @@ class ContaPagarPaymentAuthorizationHttpTest(_ContaPagarPaymentAuthorizationBase
     def setUp(self):
         super().setUp()
         self.client.force_login(self.actor)
-        session = self.client.session
-        session['igreja_ativa_id'] = self.igreja.pk
-        session.save()
+        _activate_tesoureiro_context(self.client, self.igreja)
 
     def _post_individual(self, payable):
         payload = {
@@ -5598,9 +5642,7 @@ class ContaPagarPaymentAuthorizationBatchTest(_ContaPagarPaymentAuthorizationBas
     def setUp(self):
         super().setUp()
         self.client.force_login(self.actor)
-        session = self.client.session
-        session['igreja_ativa_id'] = self.igreja.pk
-        session.save()
+        _activate_tesoureiro_context(self.client, self.igreja)
 
     def _post_batch(self, payables):
         return self.client.post(
@@ -5764,6 +5806,7 @@ class ContaPagarFormScopeHardeningTest(TestCase):
 
 class ContaPagarManagementAuthorizationHardeningTest(TestCase):
     def setUp(self):
+        _enable_finance_module_for_tests()
         User = get_user_model()
         self.admin_principal = User.objects.create_user(
             username='admin-principal-payable-management',
@@ -5850,6 +5893,10 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
         self.client.force_login(user)
         session = self.client.session
         session['igreja_ativa_id'] = igreja.pk
+        if user.groups.filter(name=TESOUREIRO).exists():
+            session['contexto_atuacao'] = f'tesoureiro:igreja:{igreja.pk}'
+        elif user.groups.filter(name=PASTOR_LOCAL).exists():
+            session['contexto_atuacao'] = f'pastor-local:igreja:{igreja.pk}'
         session.save()
 
     def _payload(self, igreja, descricao, valor='100.00'):
@@ -6115,7 +6162,7 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
         conta = self._criar_conta(self.igreja_a, 'Conta Pendente Igreja A')
         self._atribuir_fingerprint_atual(conta)
         self._configurar_politica(self.igreja_a, approval_required=False, version=2)
-        politica_b = self._configurar_politica(self.igreja_b, approval_required=True, version=13)
+        self._configurar_politica(self.igreja_b, approval_required=True, version=13)
         conta.authorization_status = ContaPagar.AUTHORIZATION_PENDING
         conta.authorization_origin = ContaPagar.AUTHORIZATION_ORIGIN_POLICY_REQUIRED
         conta.authorization_policy_version = 4
@@ -6127,23 +6174,15 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
             data=self._payload(self.igreja_b, 'Conta Pendente Igreja B', valor='150.00'),
         )
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('igreja', response.context['form'].errors)
         conta.refresh_from_db()
-        self.assertEqual(conta.igreja_id, self.igreja_b.pk)
+        self.assertEqual(conta.igreja_id, self.igreja_a.pk)
+        self.assertFalse(ContaPagar.objects.filter(igreja=self.igreja_b, descricao='Conta Pendente Igreja B').exists())
         self.assertEqual(conta.authorization_status, ContaPagar.AUTHORIZATION_PENDING)
         self.assertEqual(conta.authorization_origin, ContaPagar.AUTHORIZATION_ORIGIN_POLICY_REQUIRED)
-        self.assertEqual(conta.authorization_policy_version, politica_b.version)
-        self.assertEqual(
-            list(
-                ContaPagarAutorizacaoEvento.objects.filter(conta_pagar=conta)
-                .order_by('id')
-                .values_list('event_type', flat=True)
-            ),
-            [
-                ContaPagarAutorizacaoEvento.EVENT_EDITED,
-                ContaPagarAutorizacaoEvento.EVENT_APPROVAL_REQUESTED,
-            ],
-        )
+        self.assertEqual(conta.authorization_policy_version, 4)
+        self.assertFalse(ContaPagarAutorizacaoEvento.objects.filter(conta_pagar=conta).exists())
 
     def test_edicao_manual_material_invalida_aprovacao_com_evidencia_historica(self):
         conta = self._criar_conta(self.igreja_a, 'Conta Aprovada Original')
@@ -6494,7 +6533,7 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
             data=self._payload(self.igreja_a, 'Conta Escopo Vazio'),
         )
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(ContaPagar.objects.filter(descricao='Conta Escopo Vazio').exists())
         self.assertFalse(get_finance_write_scope(tesoureiro, self.ministerio).exists())
         self.assertEqual(Despesas.objects.count(), 0)
@@ -6508,6 +6547,7 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
             [self.igreja_a],
         )
         self.client.force_login(tesoureiro)
+        _activate_tesoureiro_context(self.client, self.igreja_a)
 
         for igreja, descricao in (
             (self.igreja_b, 'Conta Igreja B Adulterada'),
@@ -6535,7 +6575,7 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
         )
         self.assertEqual(Despesas.objects.count(), 0)
 
-    def test_pastor_local_no_escopo_cria_edita_e_cancela_conta(self):
+    def test_contexto_pastor_local_nao_concede_acesso_ao_financeiro(self):
         pastor, _ = self._criar_usuario(
             'pastor-local-gerencia-payable-management',
             PASTOR_LOCAL,
@@ -6547,27 +6587,8 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
             reverse('financeiro:criar_conta_pagar'),
             data=self._payload(self.igreja_a, 'Conta Pastor Local'),
         )
-        self.assertEqual(response_criacao.status_code, 302)
-        conta = ContaPagar.objects.get(descricao='Conta Pastor Local')
-        self.assertEqual(conta.igreja_id, self.igreja_a.pk)
-        self.assertEqual(conta.status, 'PEN')
-
-        response_edicao = self.client.post(
-            reverse('financeiro:editar_conta_pagar', args=[conta.pk]),
-            data=self._payload(self.igreja_a, 'Conta Pastor Local Editada', valor='125.00'),
-        )
-        self.assertEqual(response_edicao.status_code, 302)
-        conta.refresh_from_db()
-        self.assertEqual(conta.descricao, 'Conta Pastor Local Editada')
-        self.assertEqual(conta.valor, Decimal('125.00'))
-
-        response_cancelamento = self.client.post(
-            reverse('financeiro:cancelar_conta_pagar', args=[conta.pk]),
-        )
-        self.assertEqual(response_cancelamento.status_code, 302)
-        conta.refresh_from_db()
-        self.assertEqual(conta.status, 'CAN')
-        self.assertFalse(Despesas.objects.filter(origem_conta_pagar=conta).exists())
+        self.assertEqual(response_criacao.status_code, 403)
+        self.assertFalse(ContaPagar.objects.filter(descricao='Conta Pastor Local').exists())
 
     def test_tesoureiro_no_escopo_cria_conta(self):
         tesoureiro, _ = self._criar_usuario(
@@ -6649,8 +6670,8 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
             reverse('financeiro:cancelar_conta_pagar', args=[conta.pk]),
         )
 
-        self.assertEqual(response_edicao.status_code, 404)
-        self.assertEqual(response_cancelamento.status_code, 404)
+        self.assertEqual(response_edicao.status_code, 403)
+        self.assertEqual(response_cancelamento.status_code, 403)
         self._assert_conta_inalterada(conta, 'Conta Escopo Vazio Existente', '100.00', self.igreja_a, 'PEN')
         perfil.refresh_from_db()
         self.assertFalse(perfil.igrejas_permitidas.exists())
@@ -6746,8 +6767,8 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
         response_cancelamento_sem_escopo = self.client.post(
             reverse('financeiro:cancelar_conta_pagar', args=[conta_a.pk]),
         )
-        self.assertEqual(response_edicao_sem_escopo.status_code, 404)
-        self.assertEqual(response_cancelamento_sem_escopo.status_code, 404)
+        self.assertEqual(response_edicao_sem_escopo.status_code, 403)
+        self.assertEqual(response_cancelamento_sem_escopo.status_code, 403)
         self._assert_conta_inalterada(conta_a, 'Conta Admin Sem Escopo', '100.00', self.igreja_a, 'PEN')
         perfil_sem_escopo.refresh_from_db()
         self.assertFalse(perfil_sem_escopo.igrejas_permitidas.exists())
@@ -6767,8 +6788,8 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
         response_cancelamento_fora_escopo = self.client.post(
             reverse('financeiro:cancelar_conta_pagar', args=[conta_b.pk]),
         )
-        self.assertEqual(response_edicao_fora_escopo.status_code, 404)
-        self.assertEqual(response_cancelamento_fora_escopo.status_code, 404)
+        self.assertEqual(response_edicao_fora_escopo.status_code, 403)
+        self.assertEqual(response_cancelamento_fora_escopo.status_code, 403)
         self._assert_conta_inalterada(conta_b, 'Conta Admin Fora do Escopo', '100.00', self.igreja_b, 'PEN')
 
     def test_regional_tem_apenas_escopo_explicito_sem_descendente(self):
@@ -7191,6 +7212,7 @@ VERSION:102
             lancamento_id=lancamento.id,
             tipo='receita',
             referencia_id=receita.id,
+            escopo_igrejas=Igreja.objects.filter(pk=self.igreja.pk),
             usuario=self.user,
         )
 
@@ -7223,6 +7245,7 @@ VERSION:102
                 lancamento_id=lancamento.id,
                 tipo='despesa',
                 referencia_id=despesa.id,
+                escopo_igrejas=Igreja.objects.filter(pk=self.igreja.pk),
                 usuario=self.user,
             )
 
@@ -7247,10 +7270,14 @@ VERSION:102
             lancamento_id=lancamento.id,
             tipo='receita',
             referencia_id=receita.id,
+            escopo_igrejas=Igreja.objects.filter(pk=self.igreja.pk),
             usuario=self.user,
         )
 
-        atualizado = self.service.desfazer_conciliacao(lancamento_id=lancamento.id)
+        atualizado = self.service.desfazer_conciliacao(
+            lancamento_id=lancamento.id,
+            escopo_igrejas=Igreja.objects.filter(pk=self.igreja.pk),
+        )
 
         self.assertFalse(atualizado.conciliado)
         self.assertEqual(atualizado.conciliado_tipo, '')
@@ -7287,6 +7314,7 @@ VERSION:102
 
         resumo = self.service.conciliar_melhores_sugestoes(
             importacao=importacao,
+            escopo_igrejas=Igreja.objects.filter(pk=self.igreja.pk),
             usuario=self.user,
             score_minimo=90,
         )
@@ -7338,6 +7366,7 @@ VERSION:102
 
         resumo = self.service.conciliar_melhores_sugestoes(
             importacao=importacao,
+            escopo_igrejas=Igreja.objects.filter(pk=self.igreja.pk),
             usuario=self.user,
             score_minimo=90,
             dry_run=True,
@@ -7357,7 +7386,18 @@ VERSION:102
 class OFXConciliacaoViewTest(BaseFinanceiroTestCase):
     def setUp(self):
         super().setUp()
+        grupo_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
+        self.user.groups.add(grupo_tesoureiro)
+        perfil, _ = PerfilUsuario.objects.get_or_create(
+            user=self.user,
+            defaults={'ministerio': self.ministerio},
+        )
+        perfil.igrejas_permitidas.add(self.igreja)
         self.client.force_login(self.user)
+        session = self.client.session
+        session['contexto_atuacao'] = f'tesoureiro:igreja:{self.igreja.pk}'
+        session['igreja_ativa_id'] = self.igreja.pk
+        session.save()
         self.service = OFXImportService()
         self.conta = ContaBancaria.objects.create(
             igreja=self.igreja,
@@ -7399,10 +7439,109 @@ VERSION:102
 </OFX>
 """
 
+    def test_acoes_individuais_ofx_rejeitam_lancamento_de_outra_igreja(self):
+        igreja_b = Igreja.objects.create(
+            ministerio=self.ministerio,
+            nome_igreja='Igreja B OFX',
+            tipo_igreja='regional',
+        )
+        conta_b = ContaBancaria.objects.create(
+            igreja=igreja_b,
+            nome_identificacao='Conta OFX Igreja B',
+            tipo='bancaria',
+        )
+        importacao_b = self.service.importar_para_banco(
+            self.ofx_content,
+            conta_bancaria=conta_b,
+            usuario=self.user,
+            arquivo_nome='igreja_b.ofx',
+        )
+        receita_b = Receitas.objects.create(
+            igreja=igreja_b,
+            categoria='oferta',
+            data=date(2026, 5, 10),
+            valor=Decimal('150.50'),
+            conta_bancaria=conta_b,
+            fechado=False,
+        )
+        lancamento_b = importacao_b.lancamentos.get(fit_id='VIEW-ENTRADA-01')
+
+        confirmar = self.client.post(
+            reverse('financeiro:conciliacao_ofx'),
+            {
+                'importacao_id': importacao_b.pk,
+                'lancamento_id': lancamento_b.pk,
+                'tipo': 'receita',
+                'referencia_id': receita_b.pk,
+            },
+        )
+
+        lancamento_b.refresh_from_db()
+        self.assertEqual(confirmar.status_code, 302)
+        self.assertFalse(lancamento_b.conciliado)
+
+        self.service.confirmar_conciliacao(
+            lancamento_id=lancamento_b.pk,
+            tipo='receita',
+            referencia_id=receita_b.pk,
+            escopo_igrejas=Igreja.objects.filter(pk=igreja_b.pk),
+            usuario=self.user,
+        )
+        desfazer = self.client.post(
+            reverse('financeiro:conciliacao_ofx'),
+            {
+                'acao': 'desfazer',
+                'importacao_id': importacao_b.pk,
+                'lancamento_id': lancamento_b.pk,
+            },
+        )
+
+        lancamento_b.refresh_from_db()
+        self.assertEqual(desfazer.status_code, 302)
+        self.assertTrue(lancamento_b.conciliado)
+
     def test_view_conciliacao_ofx_renderiza(self):
         response = self.client.get(reverse('financeiro:conciliacao_ofx'))
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, 'financeiro/ofx/conciliacao_ofx.html')
+
+    def test_view_conciliacao_ofx_resolve_contexto_no_maximo_uma_vez(self):
+        from contas.contexto_atuacao import resolver_contextos_atuacao
+
+        with patch(
+            'contas.contexto_atuacao_sessao.resolver_contextos_atuacao',
+            wraps=resolver_contextos_atuacao,
+        ) as resolver:
+            response = self.client.get(reverse('financeiro:conciliacao_ofx'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(resolver.call_count, 1)
+
+    def test_view_conciliacao_ofx_nao_expande_escopo_vazio_para_o_ministerio(self):
+        igreja_b = Igreja.objects.create(
+            ministerio=self.ministerio,
+            nome_igreja='Igreja B OFX Sem Escopo',
+            tipo_igreja='regional',
+        )
+        conta_b = ContaBancaria.objects.create(
+            igreja=igreja_b,
+            nome_identificacao='Conta OFX Igreja B Sem Escopo',
+            tipo='bancaria',
+        )
+        importacao_b = self.service.importar_para_banco(
+            self.ofx_content,
+            conta_bancaria=conta_b,
+            usuario=self.user,
+            arquivo_nome='igreja_b_sem_escopo.ofx',
+        )
+
+        with patch('financeiro.views.get_effective_finance_scope', return_value=Igreja.objects.none()):
+            response = self.client.get(
+                reverse('financeiro:conciliacao_ofx'),
+                {'importacao': importacao_b.pk},
+            )
+
+        self.assertEqual(response.status_code, 404)
 
     def test_view_conciliacao_ofx_confirma_match(self):
         importacao = self.service.importar_para_banco(
@@ -7459,6 +7598,7 @@ VERSION:102
             lancamento_id=lancamento.id,
             tipo='receita',
             referencia_id=receita.id,
+            escopo_igrejas=Igreja.objects.filter(pk=self.igreja.pk),
             usuario=self.user,
         )
 
@@ -7729,6 +7869,7 @@ class ContaBancariaViewTest(BaseFinanceiroTestCase):
             perfil.save(update_fields=['ministerio'])
         perfil.igrejas_permitidas.set([self.igreja])
         self.client.force_login(self.user)
+        _activate_tesoureiro_context(self.client, self.igreja)
         self.conta_bancaria = ContaBancaria.objects.create(
             igreja=self.igreja,
             nome_identificacao='Banco Principal',
@@ -7780,6 +7921,7 @@ class ContaBancariaViewTest(BaseFinanceiroTestCase):
 
 class ContaBancariaEscopoExplicitoTest(TestCase):
     def setUp(self):
+        _enable_finance_module_for_tests()
         User = get_user_model()
         self.grupo_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
         self.admin_ministerio_1 = User.objects.create_user(username='admin-contas-escopo-1')
@@ -7857,6 +7999,7 @@ class ContaBancariaEscopoExplicitoTest(TestCase):
             tipo='caixa_fisico',
         )
         self.client.force_login(self.usuario)
+        _activate_tesoureiro_context(self.client, self.igreja_a)
 
     def _payload_conta(self, igreja, nome):
         return {
@@ -7897,9 +8040,7 @@ class ContaBancariaEscopoExplicitoTest(TestCase):
 
         response = self.client.get(reverse('financeiro:lista_contas_bancarias'))
 
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context['contas_bancarias'].exists())
-        self.assertEqual(response.context['resumo_quantidade'], 0)
+        self.assertEqual(response.status_code, 302)
 
     def test_lista_contas_retorna_somente_igreja_expressamente_permitida(self):
         response = self.client.get(reverse('financeiro:lista_contas_bancarias'))
@@ -7991,6 +8132,7 @@ class ContaBancariaEscopoExplicitoTest(TestCase):
         )
         perfil_regional.igrejas_permitidas.set([self.igreja_b])
         self.client.force_login(usuario_regional)
+        _activate_tesoureiro_context(self.client, self.igreja_b)
 
         response_create = self.client.post(
             reverse('financeiro:criar_conta_bancaria'),
@@ -8013,6 +8155,12 @@ class ContaBancariaEscopoExplicitoTest(TestCase):
         self.assertEqual(response_create.status_code, 302)
         self.assertEqual(response_edit.status_code, 404)
         self.assertEqual(response_delete.status_code, 404)
+        self.assertTrue(
+            ContaBancaria.objects.filter(
+                igreja=self.igreja_b,
+                nome_identificacao='Conta Regional Filha Bloqueada',
+            ).exists()
+        )
         self.assertFalse(
             ContaBancaria.objects.filter(
                 igreja=self.igreja_regional_filha,
@@ -8037,9 +8185,9 @@ class ContaBancariaEscopoExplicitoTest(TestCase):
             reverse('financeiro:excluir_conta_bancaria', args=[self.conta_a.pk]),
         )
 
-        self.assertEqual(response_create.status_code, 302)
-        self.assertEqual(response_edit.status_code, 404)
-        self.assertEqual(response_delete.status_code, 404)
+        self.assertEqual(response_create.status_code, 403)
+        self.assertEqual(response_edit.status_code, 403)
+        self.assertEqual(response_delete.status_code, 403)
         self.assertFalse(ContaBancaria.objects.filter(nome_identificacao='Conta Escopo Vazio').exists())
         self.conta_a.refresh_from_db()
         self.assertEqual(self.conta_a.nome_identificacao, 'Caixa Igreja A')
@@ -8058,7 +8206,7 @@ class ContaBancariaEscopoExplicitoTest(TestCase):
             reverse('financeiro:gerenciar_permissoes_caixa', args=[self.conta_a.pk])
         )
 
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.status_code, 302)
 
     def test_gerenciar_permissoes_caixa_permite_igreja_expressamente_autorizada(self):
         response = self.client.get(
@@ -8191,6 +8339,7 @@ class ReceitasViewTest(BaseFinanceiroTestCase):
         self.perfil.igrejas_permitidas.set([self.igreja])
 
         self.client.force_login(self.user)
+        _activate_tesoureiro_context(self.client, self.igreja)
         self.conta = ContaBancaria.objects.create(
             igreja=self.igreja,
             nome_identificacao='Conta Receitas View',
@@ -8320,7 +8469,10 @@ class ReceitasViewTest(BaseFinanceiroTestCase):
         )
         request = self.factory.get(reverse('financeiro:lista_receitas'), {'fechado': 'todos'})
         request.user = self.user
-        request.session = {}
+        request.session = {
+            'igreja_ativa_id': self.igreja.pk,
+            'contexto_atuacao': f'tesoureiro:igreja:{self.igreja.pk}',
+        }
         request.igreja_ativa = self.igreja
 
         def fake_render(_request, _template, context):
@@ -8354,6 +8506,7 @@ class DespesasViewTest(BaseFinanceiroTestCase):
         self.perfil.igrejas_permitidas.set([self.igreja])
 
         self.client.force_login(self.user)
+        _activate_tesoureiro_context(self.client, self.igreja)
         self.categoria = CategoriaDespesa.objects.create(
             ministerio=self.ministerio,
             nome='Operacional',
@@ -8418,7 +8571,10 @@ class DespesasViewTest(BaseFinanceiroTestCase):
         )
         request = self.factory.get(reverse('financeiro:lista_despesas'), {'fechado': 'todos'})
         request.user = self.user
-        request.session = {}
+        request.session = {
+            'igreja_ativa_id': self.igreja.pk,
+            'contexto_atuacao': f'tesoureiro:igreja:{self.igreja.pk}',
+        }
         request.igreja_ativa = self.igreja
 
         def fake_render(_request, _template, context):
@@ -8518,6 +8674,7 @@ class DespesasViewTest(BaseFinanceiroTestCase):
         )
 
         self.client.force_login(editor)
+        _activate_tesoureiro_context(self.client, self.igreja)
         response = self.client.post(
             reverse('financeiro:editar_despesa', args=[despesa.pk]),
             data={
@@ -8630,6 +8787,10 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
         self.client.force_login(user)
         session = self.client.session
         session['igreja_ativa_id'] = igreja.pk
+        if user.groups.filter(name=TESOUREIRO).exists():
+            session['contexto_atuacao'] = f'tesoureiro:igreja:{igreja.pk}'
+        elif user.groups.filter(name=PASTOR_LOCAL).exists():
+            session['contexto_atuacao'] = f'pastor-local:igreja:{igreja.pk}'
         session.save()
 
     def _criar_despesa_pendente(self, igreja, conta, criador=None, categoria=None):
@@ -8672,7 +8833,7 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
         self.assertIsNone(despesa.aprovado_por)
         self.assertIsNone(despesa.aprovado_em)
 
-    def test_pastor_local_cria_propria_despesa_com_aprovacao_obrigatoria_e_permanece_pendente(self):
+    def test_contexto_pastor_local_nao_concede_acesso_para_criar_despesa(self):
         pastor = self._criar_usuario(
             'pastor_criador_aprovacao',
             [self.grupo_pastor_local],
@@ -8693,12 +8854,8 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
             },
         )
 
-        self.assertEqual(response.status_code, 302)
-        despesa = Despesas.objects.get(descricao='Despesa pastor pendente')
-        self.assertEqual(despesa.criado_por, pastor)
-        self.assertEqual(despesa.aprovacao_status, Despesas.APROVACAO_PENDENTE)
-        self.assertIsNone(despesa.aprovado_por)
-        self.assertIsNone(despesa.aprovado_em)
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(Despesas.objects.filter(descricao='Despesa pastor pendente').exists())
 
     def test_pastor_local_nao_pode_aprovar_ou_reprovar_propria_despesa(self):
         pastor = self._criar_usuario(
@@ -8732,7 +8889,7 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
         )
         aprovador = self._criar_usuario(
             'pastor_aprovador_aprovacao',
-            [self.grupo_pastor_local],
+            [self.grupo_pastor_local, self.grupo_tesoureiro],
             [self.igreja],
         )
         despesa = self._criar_despesa_pendente(self.igreja, self.conta_a, criador=tesoureiro)
@@ -8757,7 +8914,7 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
     def test_aprovador_elegivel_sem_write_scope_nao_acessa_despesa_de_outra_igreja(self):
         aprovador = self._criar_usuario(
             'pastor_sem_scope_aprovacao',
-            [self.grupo_pastor_local],
+            [self.grupo_pastor_local, self.grupo_tesoureiro],
             [self.igreja_b],
         )
         despesa = self._criar_despesa_pendente(self.igreja, self.conta_a)
@@ -8794,7 +8951,7 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
 
         response = self.client.post(reverse('financeiro:aprovar_despesa', args=[despesa.pk]))
 
-        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.status_code, 403)
         despesa.refresh_from_db()
         self.assertEqual(despesa.aprovacao_status, Despesas.APROVACAO_PENDENTE)
         self.assertIsNone(despesa.aprovado_por)
@@ -8802,7 +8959,7 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
     def test_cross_ministry_e_escopo_vazio_falham_fechados_para_aprovacao_e_reprovacao(self):
         aprovador = self._criar_usuario(
             'pastor_cross_ministry_aprovacao',
-            [self.grupo_pastor_local],
+            [self.grupo_pastor_local, self.grupo_tesoureiro],
             [self.igreja],
         )
         sem_escopo = self._criar_usuario(
@@ -8826,7 +8983,7 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
         )
 
         self.assertEqual(response_cross.status_code, 404)
-        self.assertEqual(response_scope_vazio.status_code, 404)
+        self.assertEqual(response_scope_vazio.status_code, 403)
         despesa_m2.refresh_from_db()
         despesa_a.refresh_from_db()
         self.assertEqual(despesa_m2.aprovacao_status, Despesas.APROVACAO_PENDENTE)
@@ -8837,7 +8994,7 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
     def test_politica_sem_aprovacao_obrigatoria_preserva_aprovacao_imediata_do_criador(self):
         pastor = self._criar_usuario(
             'pastor_sem_politica_aprovacao',
-            [self.grupo_pastor_local],
+            [self.grupo_pastor_local, self.grupo_tesoureiro],
             [self.igreja],
         )
         self.politica_local.exige_aprovacao_para_saida = False
@@ -8868,6 +9025,8 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
 class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
     def setUp(self):
         super().setUp()
+        hoje = date.today()
+        competencia_atual = f'{hoje.year:04d}-{hoje.month:02d}'
         self.perfil, _ = PerfilUsuario.objects.get_or_create(
             user=self.user,
             defaults={'ministerio': self.ministerio},
@@ -8877,10 +9036,10 @@ class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
             self.perfil.save(update_fields=['ministerio'])
         self.perfil.igrejas_permitidas.set([self.igreja])
 
+        grupo_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
+        self.user.groups.add(grupo_tesoureiro)
         self.client.force_login(self.user)
-        session = self.client.session
-        session['igreja_ativa_id'] = self.igreja.id
-        session.save()
+        _activate_tesoureiro_context(self.client, self.igreja)
 
         self.fornecedor = Fornecedor.objects.create(
             ministerio=self.ministerio,
@@ -8894,7 +9053,7 @@ class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
             descricao='Internet Mensal',
             valor=Decimal('100.00'),
             dia_vencimento=10,
-            data_inicio=date(2026, 1, 1),
+            data_inicio=date(hoje.year, 1, 1),
             usuario_criacao=self.user,
         )
         ContaPagar.objects.create(
@@ -8903,9 +9062,9 @@ class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
             fornecedor=self.fornecedor,
             descricao='Conta Fixa Pendente',
             valor=Decimal('100.00'),
-            data_vencimento=date(2026, 5, 25),
+            data_vencimento=hoje.replace(day=25),
             recorrencia_origem=self.recorrencia,
-            competencia='2026-05',
+            competencia=competencia_atual,
             criado_automaticamente=True,
             status='PEN',
         )
@@ -8915,8 +9074,8 @@ class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
             fornecedor=self.fornecedor,
             descricao='Conta Fixa Paga',
             valor=Decimal('150.00'),
-            data_vencimento=date(2026, 5, 15),
-            competencia='2026-05',
+            data_vencimento=hoje.replace(day=15),
+            competencia=competencia_atual,
             criado_automaticamente=True,
             status='PAG',
         )
@@ -8926,8 +9085,8 @@ class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
             fornecedor=self.fornecedor,
             descricao='Conta Fixa Vencida',
             valor=Decimal('80.00'),
-            data_vencimento=date(2026, 5, 10),
-            competencia='2026-05',
+            data_vencimento=hoje.replace(day=10),
+            competencia=competencia_atual,
             criado_automaticamente=True,
             status='VEN',
         )
@@ -8937,7 +9096,7 @@ class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
             fornecedor=self.fornecedor,
             descricao='Conta Avulsa',
             valor=Decimal('300.00'),
-            data_vencimento=date(2026, 5, 20),
+            data_vencimento=hoje.replace(day=20),
             status='PEN',
         )
 
@@ -8970,6 +9129,29 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
         self.user.groups.add(group_tesoureiro)
 
         self.client.force_login(self.user)
+        _activate_tesoureiro_context(self.client, self.igreja)
+        from contas.contexto_atuacao import resolver_contextos_atuacao
+
+        context_keys = [contexto.chave for contexto in resolver_contextos_atuacao(self.user)]
+        self.assertIn(f'tesoureiro:igreja:{self.igreja.pk}', context_keys, context_keys)
+        from contas.page_permissions import user_can_access_page
+        from contas.contexto_atuacao_enforcement import AcessoComContexto, avaliar_acesso_com_contexto
+
+        request = self.factory.get(reverse('financeiro:cadastrar_despesa'))
+        request.user = self.user
+        request.session = {
+            'igreja_ativa_id': self.igreja.pk,
+            'contexto_atuacao': f'tesoureiro:igreja:{self.igreja.pk}',
+        }
+        request.igreja_ativa = self.igreja
+        self.assertTrue(
+            user_can_access_page(self.user, 'financeiro', request=request),
+            'Canonical finance policy denied the test fixture.',
+        )
+        self.assertIs(
+            avaliar_acesso_com_contexto(request, 'financeiro'),
+            AcessoComContexto.PERMITIDO,
+        )
 
         self.caixa_evento = ContaBancaria.objects.create(
             igreja=self.igreja,
@@ -9128,10 +9310,10 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'evento': '',
                 'observacao': 'entrada geral de eventos',
             },
-            follow=True,
+            follow=False,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 302)
         receita = Receitas.objects.order_by('-id').first()
         self.assertIsNotNone(receita)
         self.assertEqual(receita.fundo_departamental.codigo, FundoDepartamental.CODIGO_EVENTOS)
@@ -9155,6 +9337,8 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
         self.assertRedirects(response, reverse('financeiro:cadastrar_despesa_caixa_eventos'))
 
     def test_eventos_lista_painel_reflete_receita_caixa_eventos_sem_evento(self):
+        grupo_pastor_local, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
+        self.user.groups.add(grupo_pastor_local)
         self.igreja.conta_padrao_eventos = self.caixa_evento
         self.igreja.save(update_fields=['conta_padrao_eventos'])
 
@@ -9170,10 +9354,11 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'evento': '',
                 'observacao': 'entrada sem evento específico',
             },
-            follow=True,
+            follow=False,
         )
 
-        self.assertEqual(response_post.status_code, 200)
+        self.assertEqual(response_post.status_code, 302)
+        _activate_local_context(self.client, self.igreja, 'pastor-local')
 
         response_lista = self.client.get(
             reverse('eventos:lista_eventos'),
@@ -9188,6 +9373,8 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
         self.assertEqual(painel['total_entradas'], Decimal('125.00'))
 
     def test_eventos_lista_painel_reflete_despesa_caixa_eventos_sem_evento(self):
+        grupo_pastor_local, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
+        self.user.groups.add(grupo_pastor_local)
         self.igreja.conta_padrao_eventos = self.caixa_evento
         self.igreja.save(update_fields=['conta_padrao_eventos'])
         categoria_evento, _ = CategoriaDespesa.objects.get_or_create(
@@ -9207,10 +9394,11 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'evento': '',
                 'observacao': 'teste de saida geral de eventos',
             },
-            follow=True,
+            follow=False,
         )
 
-        self.assertEqual(response_post.status_code, 200)
+        self.assertEqual(response_post.status_code, 302)
+        _activate_local_context(self.client, self.igreja, 'pastor-local')
 
         response_lista = self.client.get(
             reverse('eventos:lista_eventos'),
@@ -9668,6 +9856,7 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
         group_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
         tesoureiro_local.groups.add(group_tesoureiro)
         self.client.force_login(tesoureiro_local)
+        _activate_tesoureiro_context(self.client, self.igreja)
 
         DepartamentoFinanceiroService.garantir_departamentos_padrao_para_igreja(self.igreja)
         departamento_eventos = DepartamentoFinanceiro.objects.get(
@@ -9688,11 +9877,10 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'valor': '40.00',
                 'conta_bancaria': str(self.caixa_evento.pk),
             },
-            follow=True,
+            follow=False,
         )
 
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'salvo como pendente para aprovacao')
+        self.assertEqual(response.status_code, 302)
         despesa = Despesas.objects.get(descricao='Despesa bloqueada por aprovacao')
         self.assertEqual(despesa.aprovacao_status, Despesas.APROVACAO_PENDENTE)
         self.assertIsNone(despesa.aprovado_por)
@@ -9715,6 +9903,7 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
         group_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
         tesoureiro_local.groups.add(group_tesoureiro)
         self.client.force_login(tesoureiro_local)
+        _activate_tesoureiro_context(self.client, self.igreja)
 
         DepartamentoFinanceiroService.garantir_departamentos_padrao_para_igreja(self.igreja)
         departamento_local = DepartamentoFinanceiro.objects.get(
@@ -9904,6 +10093,7 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
         self.user.groups.add(grupo_pastor_local)
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk
+        session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
         session.save()
 
         receita = Receitas.objects.create(
@@ -10580,6 +10770,8 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
         self.perfil.igrejas_permitidas.add(self.igreja_a)
         grupo, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.pastor.groups.add(grupo)
+        grupo_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
+        self.pastor.groups.add(grupo_tesoureiro)
         Plano.objects.get_or_create(
             nome='pioneiro',
             defaults={
@@ -10615,6 +10807,48 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
             status='fechado',
         )
         self.client.force_login(self.pastor)
+        session = self.client.session
+        session['contexto_atuacao'] = f'tesoureiro:igreja:{self.igreja_a.pk}'
+        session['igreja_ativa_id'] = self.igreja_a.pk
+        session.save()
+
+    def test_tesouraria_ministerial_intersecta_tenant_com_escopo_explicito(self):
+        _enable_finance_module_for_tests()
+        usuario = get_user_model().objects.create_user(
+            username='tesouraria-ministerial-escopo-financeiro',
+        )
+        grupo, _ = Group.objects.get_or_create(name=LIDERANCA_FINANCEIRA)
+        usuario.groups.add(grupo)
+        perfil = PerfilUsuario.objects.create(user=usuario, ministerio=self.ministerio)
+        perfil.igrejas_permitidas.set([self.igreja_a, self.igreja_b])
+
+        request = self.factory.get(reverse('financeiro:painel_lideranca_financeiro'))
+        request.user = usuario
+        request.session = {
+            'contexto_atuacao': f'tesouraria-ministerial:ministerio:{self.ministerio.pk}',
+        }
+        request.igreja_ativa = None
+
+        scope = get_effective_finance_scope(request, self.ministerio)
+        scope_ids = set(scope.values_list('pk', flat=True))
+
+        self.assertEqual(scope_ids, {self.igreja_a.pk, self.igreja_b.pk})
+        self.assertNotIn(self.igreja_c.pk, scope_ids)
+        self.assertNotIn(self.igreja_outro_ministerio.pk, scope_ids)
+
+        self.client.force_login(usuario)
+        session = self.client.session
+        session['contexto_atuacao'] = request.session['contexto_atuacao']
+        session.pop('igreja_ativa_id', None)
+        session.save()
+
+        response = self.client.get(reverse('financeiro:painel_lideranca_financeiro'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertSetEqual(
+            set(response.context['igrejas_permitidas_filtro'].values_list('pk', flat=True)),
+            {self.igreja_a.pk, self.igreja_b.pk},
+        )
 
     def test_escopo_canonico_nao_expande_pastor_local_para_subordinadas(self):
         self.assertQuerySetEqual(
@@ -10649,9 +10883,12 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
 
         response = self.client.get(reverse('financeiro:lista_receitas'), {'fechado': 'todos'})
 
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context['receitas'].exists())
-        self.assertFalse(response.context['fundos_departamentais_dropdown'].exists())
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(
+            response,
+            reverse('contas:contexto_atuacao'),
+            fetch_redirect_response=False,
+        )
 
     def test_lista_receitas_com_igreja_explicita_retorna_somente_receitas_permitidas(self):
         conta_a = ContaBancaria.objects.create(
@@ -10690,6 +10927,7 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
 
     def test_formulario_transferencia_ignora_igreja_presente_apenas_na_sessao(self):
         request = self.factory.get('/')
+        request.user = self.pastor
         request.igreja_ativa = None
         request.session = {'igreja_ativa_id': self.igreja_a.pk}
 
@@ -10710,6 +10948,7 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
             tipo='caixa_fisico',
         )
         request = self.factory.get('/')
+        request.user = self.pastor
         request.igreja_ativa = self.igreja_a
         request.session = {}
 
@@ -10831,10 +11070,12 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
 
         response = self.client.get(reverse('financeiro:nova_transferencia_caixa'))
 
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context['transferencias'].exists())
-        self.assertFalse(response.context['form'].fields['caixa_origem'].queryset.exists())
-        self.assertFalse(response.context['form'].fields['caixa_destino'].queryset.exists())
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(
+            response,
+            reverse('contas:contexto_atuacao'),
+            fetch_redirect_response=False,
+        )
 
     def test_dropdown_e_filtro_de_fechamentos_rejeitam_igreja_b(self):
         response = self.client.get(
@@ -10974,3 +11215,124 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
             item.igreja_id == self.igreja_a.pk
             for item in fechamentos.context['departamentos_financeiros_dropdown']
         ))
+
+    def test_papeis_acumulados_nao_ampliam_objetos_sob_contexto_tesoureiro_local(self):
+        grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
+        self.pastor.groups.add(grupo_admin)
+        self.assertIn(self.igreja_b, get_allowed_churches_for_user(self.pastor))
+
+        receita_b = Receitas.objects.create(
+            igreja=self.igreja_b,
+            categoria='oferta',
+            data=date(2026, 8, 10),
+            valor=Decimal('20.00'),
+            fechado=False,
+        )
+
+        response = self.client.get(
+            reverse('financeiro:editar_receita', args=[receita_b.pk]),
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_contexto_local_rejeita_receita_despesa_api_e_fechamento_de_outra_igreja(self):
+        grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
+        self.pastor.groups.add(grupo_admin)
+        conta_b = ContaBancaria.objects.create(
+            igreja=self.igreja_b,
+            nome_identificacao='Caixa Contexto B',
+            tipo='caixa_fisico',
+        )
+        receita_b = Receitas.objects.create(
+            igreja=self.igreja_b,
+            conta_bancaria=conta_b,
+            categoria='oferta',
+            data=date(2026, 8, 10),
+            valor=Decimal('20.00'),
+            fechado=False,
+        )
+        categoria = CategoriaDespesa.objects.create(
+            ministerio=self.ministerio,
+            nome='Despesa Contexto B',
+        )
+        despesa_b = Despesas.objects.create(
+            igreja=self.igreja_b,
+            conta_bancaria=conta_b,
+            categoria=categoria,
+            descricao='Despesa fora do contexto',
+            data=date(2026, 8, 10),
+            valor=Decimal('20.00'),
+            fechado=False,
+        )
+        fechamento_count = FechamentoCaixa.objects.count()
+
+        endpoints = (
+            reverse('financeiro:editar_receita', args=[receita_b.pk]),
+            reverse('financeiro:excluir_receita', args=[receita_b.pk]),
+            reverse('financeiro:editar_despesa', args=[despesa_b.pk]),
+            reverse('financeiro:excluir_despesa', args=[despesa_b.pk]),
+            reverse('financeiro:api_caixas_por_igreja', args=[self.igreja_b.pk]),
+        )
+        responses = [self.client.get(endpoint) for endpoint in endpoints]
+        fechamento = self.client.post(
+            reverse('financeiro:finalizar_fechamento_caixa'),
+            {
+                'igreja_id': self.igreja_b.pk,
+                'data_inicio': '2026-08-01',
+                'data_fim': '2026-08-31',
+            },
+        )
+
+        self.assertTrue(all(response.status_code == 404 for response in responses))
+        self.assertEqual(fechamento.status_code, 302)
+        self.assertEqual(FechamentoCaixa.objects.count(), fechamento_count)
+        receita_b.refresh_from_db()
+        despesa_b.refresh_from_db()
+        self.assertFalse(receita_b.fechado)
+        self.assertFalse(despesa_b.fechado)
+
+    def test_finalizacao_de_fechamento_reverte_todas_as_gravacoes_em_falha(self):
+        categoria = CategoriaDespesa.objects.create(
+            ministerio=self.ministerio,
+            nome='Categoria Atomicidade',
+        )
+        receita = Receitas.objects.create(
+            igreja=self.igreja_a,
+            categoria='oferta',
+            data=date(2026, 8, 10),
+            valor=Decimal('30.00'),
+            fechado=False,
+        )
+        despesa = Despesas.objects.create(
+            igreja=self.igreja_a,
+            categoria=categoria,
+            descricao='Despesa atomicidade',
+            data=date(2026, 8, 10),
+            valor=Decimal('10.00'),
+            aprovacao_status=Despesas.APROVACAO_APROVADA,
+            fechado=False,
+        )
+        fechamentos_antes = FechamentoCaixa.objects.count()
+        update_original = QuerySet.update
+
+        def falhar_ao_atualizar_despesas(queryset, **kwargs):
+            if queryset.model is Despesas and kwargs.get('fechado') is True:
+                raise RuntimeError('falha simulada durante a finalização')
+            return update_original(queryset, **kwargs)
+
+        with patch.object(QuerySet, 'update', new=falhar_ao_atualizar_despesas):
+            response = self.client.post(
+                reverse('financeiro:finalizar_fechamento_caixa'),
+                {
+                    'igreja_id': self.igreja_a.pk,
+                    'data_inicio': '2026-08-01',
+                    'data_fim': '2026-08-31',
+                },
+            )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(FechamentoCaixa.objects.count(), fechamentos_antes)
+        receita.refresh_from_db()
+        despesa.refresh_from_db()
+        self.assertFalse(receita.fechado)
+        self.assertFalse(despesa.fechado)
