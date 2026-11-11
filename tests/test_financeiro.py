@@ -2166,6 +2166,131 @@ class TransferenciaCaixaModelTest(BaseFinanceiroTestCase):
             )
 
 
+class TransferenciaCaixaIntegrityTest(TransferenciaCaixaModelTest):
+    def _transferir(self, valor='200.00', **kwargs):
+        return TransferenciaCaixa.objects.create(
+            caixa_origem=kwargs.get('origem', self.conta_origem),
+            caixa_destino=kwargs.get('destino', self.conta_destino),
+            valor=Decimal(valor), usuario=self.user,
+        )
+
+    def _snapshot(self):
+        return (
+            list(ContaBancaria.objects.order_by('pk').values_list('pk', 'saldo_atual')),
+            list(TransferenciaCaixa.objects.order_by('pk').values()),
+            list(LogTransacaoFinanceira.objects.order_by('pk').values()),
+        )
+
+    def test_save_repetido_nao_reaplica_mesmo_sem_saldo_para_nova_transferencia(self):
+        transferencia = self._transferir('800.00')
+        before = self._snapshot()[0]
+        transferencia.refresh_from_db()
+        transferencia.save()
+        transferencia.observacao = 'Nota técnica'
+        transferencia.save(update_fields=['observacao'])
+        self.assertEqual(self._snapshot()[0], before)
+        transferencia.refresh_from_db()
+        self.assertEqual(transferencia.observacao, 'Nota técnica')
+        self.assertEqual(LogTransacaoFinanceira.objects.filter(
+            referencia_modelo='TransferenciaCaixa', referencia_id=transferencia.pk,
+            acao='atualizado',
+        ).count(), 2)
+
+    def test_edicoes_economicas_rejeitadas_sem_saldo_ou_log_adicional(self):
+        transferencia = self._transferir('100.00')
+        terceira = ContaBancaria.objects.create(
+            igreja=self.igreja, nome_identificacao='Terceira', saldo_inicial=Decimal('500.00'),
+        )
+        for campo, valor in (
+            ('valor', Decimal('150.00')),
+            ('caixa_origem', terceira),
+            ('caixa_destino', terceira),
+        ):
+            with self.subTest(campo=campo):
+                transferencia.refresh_from_db()
+                before = self._snapshot()
+                setattr(transferencia, campo, valor)
+                with self.assertRaises(ValidationError):
+                    transferencia.save()
+                self.assertEqual(self._snapshot(), before)
+
+    def test_compara_estado_persistido_mesmo_com_adding_adulterado(self):
+        transferencia = self._transferir('100.00')
+        before = self._snapshot()
+        transferencia._state.adding = True
+        transferencia.valor = Decimal('150.00')
+        with self.assertRaises(ValidationError):
+            transferencia.save()
+        self.assertEqual(self._snapshot(), before)
+
+    def test_delete_instancia_e_queryset_bloqueados_sem_log(self):
+        transferencia = self._transferir()
+        before = self._snapshot()
+        with self.assertRaises(ValidationError):
+            transferencia.delete()
+        with self.assertRaises(ValidationError):
+            TransferenciaCaixa.objects.filter(pk=transferencia.pk).delete()
+        self.assertEqual(self._snapshot(), before)
+
+    def test_saldo_atual_revalidado_apos_lock_com_instancia_desatualizada(self):
+        ContaBancaria.objects.filter(pk=self.conta_origem.pk).update(saldo_atual=Decimal('100.00'))
+        self.conta_origem.refresh_from_db()
+        segunda_origem = ContaBancaria.objects.get(pk=self.conta_origem.pk)
+        self._transferir('80.00')
+        before = self._snapshot()
+        with self.assertRaisesMessage(ValidationError, 'Saldo insuficiente'):
+            self._transferir('80.00', origem=segunda_origem)
+        self.assertEqual(self._snapshot(), before)
+        self.assertEqual(ContaBancaria.objects.get(pk=self.conta_origem.pk).saldo_atual, Decimal('20.00'))
+
+    def test_igreja_revalidada_com_contas_recarregadas(self):
+        ContaBancaria.objects.filter(pk=self.conta_destino.pk).update(igreja=self.igreja_b)
+        before = self._snapshot()
+        with self.assertRaises(ValidationError):
+            self._transferir()
+        self.assertEqual(self._snapshot(), before)
+
+    def test_locks_das_contas_sao_avaliados_em_ordem_pk_dentro_da_transacao(self):
+        # SQLite permite verificar a estrutura, mas não comprova locks PostgreSQL.
+        fetch_original = QuerySet._fetch_all
+        locks = []
+
+        def observar(queryset):
+            if queryset.model is ContaBancaria and queryset.query.select_for_update:
+                self.assertTrue(connection.in_atomic_block)
+                self.assertEqual(queryset.query.order_by, ('pk',))
+                fetch_original(queryset)
+                locks.append([obj.pk for obj in queryset._result_cache])
+                return
+            return fetch_original(queryset)
+
+        with patch.object(QuerySet, '_fetch_all', new=observar):
+            self._transferir('10.00')
+            self._transferir('10.00', origem=self.conta_destino, destino=self.conta_origem)
+        expected = sorted([self.conta_origem.pk, self.conta_destino.pk])
+        self.assertGreaterEqual(len(locks), 2)
+        self.assertTrue(all(ids == expected for ids in locks))
+
+    def test_falhas_no_credito_e_persistencia_revertem_saldos_e_logs(self):
+        original = ContaBancaria.save
+
+        def falhar_destino(conta, *args, **kwargs):
+            if conta.pk == self.conta_destino.pk:
+                raise RuntimeError('falha no crédito')
+            return original(conta, *args, **kwargs)
+
+        for alvo, parametros in (
+            ('financeiro.models.ContaBancaria.save', {'new': falhar_destino}),
+            ('financeiro.signals._registrar_log', {'side_effect': RuntimeError('falha na persistência')}),
+        ):
+            with self.subTest(alvo=alvo):
+                before = self._snapshot()
+                with patch(alvo, **parametros):
+                    with self.assertRaises(RuntimeError):
+                        self._transferir()
+                self.assertEqual(self._snapshot(), before)
+
+
 class AuditoriaFinanceiraTest(BaseFinanceiroTestCase):
     def setUp(self):
         super().setUp()

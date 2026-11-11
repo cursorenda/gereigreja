@@ -21,7 +21,27 @@ from django.db import models
 from django.core.exceptions import ValidationError
 from django.conf import settings
 from django.core.validators import MinValueValidator, MaxValueValidator
+class TransferenciaCaixaQuerySet(models.QuerySet):
+    def delete(self):
+        raise ValidationError(
+            'Transferências financeiras não podem ser excluídas. Utilize um fluxo de estorno.'
+        )
+
+    def hard_delete_for_demo_reset(self):
+        """Limpeza operacional; o reset deve normalizar os saldos na mesma transação."""
+        from django.db import transaction
+
+        with transaction.atomic(using=self.db):
+            if self.exclude(
+                caixa_origem__igreja__ministerio__is_demo=True,
+                caixa_destino__igreja__ministerio__is_demo=True,
+            ).exists():
+                raise ValidationError('A limpeza de transferências é exclusiva do reset Demo.')
+            return super().delete()
+
+
 class TransferenciaCaixa(models.Model):
+    objects = TransferenciaCaixaQuerySet.as_manager()
     caixa_origem = models.ForeignKey('ContaBancaria', related_name='transferencias_saida', on_delete=models.PROTECT)
     caixa_destino = models.ForeignKey('ContaBancaria', related_name='transferencias_entrada', on_delete=models.PROTECT)
     valor = models.DecimalField(max_digits=12, decimal_places=2)
@@ -41,17 +61,46 @@ class TransferenciaCaixa(models.Model):
             raise ValidationError('Saldo insuficiente no caixa de origem.')
 
     def save(self, *args, **kwargs):
-        from django.db import transaction
-        self.clean()
-        with transaction.atomic():
-            # Atualiza os saldos
-            origem = ContaBancaria.objects.select_for_update().get(pk=self.caixa_origem.pk)
-            destino = ContaBancaria.objects.select_for_update().get(pk=self.caixa_destino.pk)
+        from django.db import router, transaction
+
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            persisted = None
+            if self.pk is not None:
+                persisted = type(self).objects.using(using).select_for_update().filter(pk=self.pk).first()
+            if persisted is not None:
+                if any(
+                    getattr(self, field) != getattr(persisted, field)
+                    for field in ('caixa_origem_id', 'caixa_destino_id', 'valor')
+                ):
+                    raise ValidationError('Os campos econômicos da transferência são imutáveis.')
+                return super().save(*args, **kwargs)
+            if not self._state.adding:
+                raise ValidationError('A transferência persistida não foi encontrada.')
+
+            contas = {
+                conta.pk: conta
+                for conta in ContaBancaria.objects.using(using).select_for_update().filter(
+                    pk__in=[self.caixa_origem_id, self.caixa_destino_id],
+                ).order_by('pk')
+            }
+            if self.caixa_origem_id not in contas or self.caixa_destino_id not in contas:
+                raise ValidationError('Caixas de origem e destino devem existir.')
+            origem = contas[self.caixa_origem_id]
+            destino = contas[self.caixa_destino_id]
+            self.caixa_origem = origem
+            self.caixa_destino = destino
+            self.clean()
             origem.saldo_atual -= self.valor
             destino.saldo_atual += self.valor
-            origem.save(update_fields=['saldo_atual'])
-            destino.save(update_fields=['saldo_atual'])
+            origem.save(using=using, update_fields=['saldo_atual'])
+            destino.save(using=using, update_fields=['saldo_atual'])
             super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError(
+            'Transferências financeiras não podem ser excluídas. Utilize um fluxo de estorno.'
+        )
 
     class Meta:
         verbose_name = 'Transferência entre Caixas'

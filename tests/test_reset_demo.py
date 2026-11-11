@@ -89,6 +89,43 @@ class ResetDemoCommandTests(TestCase):
         self.assertTrue(Receitas.objects.filter(pk=records[0].pk).exists())
         self.assertTrue(ContaPagar.objects.filter(pk=records[2].pk).exists())
 
+    def test_reset_purga_transferencia_explicitamente_e_normaliza_ambos_saldos(self):
+        transferencia = TransferenciaCaixa.objects.create(
+            caixa_origem=self.demo_account, caixa_destino=self.demo_destination,
+            valor=Decimal('30.00'), usuario=self.user,
+        )
+        self.demo_account.refresh_from_db()
+        self.demo_destination.refresh_from_db()
+        self.assertEqual(self.demo_account.saldo_atual, Decimal('70.00'))
+        self.assertEqual(self.demo_destination.saldo_atual, Decimal('50.00'))
+        with patch(
+            'financeiro.models.TransferenciaCaixaQuerySet.hard_delete_for_demo_reset',
+            autospec=True, side_effect=RuntimeError('purge explícito'),
+        ) as purge:
+            with self.assertRaisesMessage(RuntimeError, 'purge explícito'):
+                call_command('reset_demo')
+            purge.assert_called_once()
+        self.assertTrue(TransferenciaCaixa.objects.filter(pk=transferencia.pk).exists())
+        call_command('reset_demo')
+        self.assertFalse(TransferenciaCaixa.objects.filter(pk=transferencia.pk).exists())
+        for conta in (self.demo_account, self.demo_destination):
+            conta.refresh_from_db()
+            self.assertEqual(conta.saldo_atual, conta.saldo_inicial)
+
+    def test_purge_demo_rejeita_transferencia_de_ministerio_real(self):
+        destino = ContaBancaria.objects.create(
+            igreja=self.live_church, nome_identificacao='Destino Real', saldo_inicial=Decimal('0.00'),
+        )
+        transferencia = TransferenciaCaixa.objects.create(
+            caixa_origem=self.live_account, caixa_destino=destino,
+            valor=Decimal('10.00'), usuario=self.user,
+        )
+        before = self._live_snapshot()
+        with self.assertRaises(ValidationError):
+            TransferenciaCaixa.objects.filter(pk=transferencia.pk).hard_delete_for_demo_reset()
+        self.assertTrue(TransferenciaCaixa.objects.filter(pk=transferencia.pk).exists())
+        self.assertEqual(self._live_snapshot(), before)
+
     def test_cross_scope_event_reference_aborts_without_changes(self):
         demo_records = self._fixture()
         demo_event = Evento.objects.get(igreja=self.demo_church)

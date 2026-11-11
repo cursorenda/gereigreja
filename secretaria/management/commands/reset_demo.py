@@ -60,7 +60,7 @@ class Command(BaseCommand):
             FechamentoCaixa.objects.filter(igreja__in=demo_churches).delete()
             TransferenciaCaixa.objects.filter(
                 caixa_origem__igreja__in=demo_churches
-            ).delete()
+            ).hard_delete_for_demo_reset()
             ContaPagarAutorizacaoEvento.objects.filter(
                 conta_pagar__igreja__in=demo_churches
             ).delete()

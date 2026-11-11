@@ -223,6 +223,12 @@ O domínio deve garantir:
 
 Transferências não devem ser tratadas como receita externa nem como despesa definitiva do tenant.
 
+Após a criação, `TransferenciaCaixa` é economicamente imutável: origem, destino e valor não podem ser alterados. A criação movimenta os saldos exatamente uma vez; saves posteriores de campos não econômicos não reaplicam a movimentação e podem gerar log de atualização.
+
+As duas contas são bloqueadas em ordem de PK durante a transação, e as validações críticas, inclusive saldo suficiente, são reavaliadas com os dados carregados sob lock. Débito, crédito, transferência e auditoria são atômicos. SQLite não comprova o comportamento concorrente dos locks de PostgreSQL.
+
+A exclusão de negócio é proibida tanto pela instância quanto pelo QuerySet. O reset Demo usa exclusivamente `hard_delete_for_demo_reset()` e normaliza os saldos para os valores iniciais na mesma transação operacional. Esse caminho técnico não representa estorno e não deve ser usado por views ou operações financeiras comuns. Um cancelamento futuro deverá ser uma operação explícita e auditável de estorno; esse fluxo ainda não está implementado.
+
 ---
 
 # 9. Fechamento de Caixa
