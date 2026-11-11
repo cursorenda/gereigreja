@@ -255,9 +255,15 @@ As rotas comuns de Transferências usam a policy canônica `secretaria_transfere
 
 O Django Admin de Transferências e a reconciliação de vínculos locais não fazem parte deste enforcement. A Importação, o Financeiro por objeto/API e as demais rotas ainda não integradas permanecem pendentes.
 
+### Entregue na Fase 2C2B2-3 — Importação de Pessoas
+
+A Importação mantém `secretaria.add_pessoa` e aplica a policy canônica `secretaria_pessoas` antes de restringir o destino pelo contexto. Pastor Local e Secretário Local ficam limitados à igreja da atuação; Admin Ministério pode importar para igrejas do Ministério permitido pela policy. O papel Admin acumulado não amplia uma atuação local. O nome da igreja da planilha é resolvido somente no escopo autorizado pelo servidor.
+
+Um CPF existente em outra igreja não pode ser usado para atualizar ou mover a Pessoa; a operação aponta para o fluxo de Transferências. A atualização dentro da mesma igreja preserva o vínculo `Pessoa.usuario`. Cada linha é processada em transação própria, com continuidade para as demais linhas em caso de erro. Django Admin, reconciliação de vínculos locais, importação por outros canais e enforcement integral das demais rotas permanecem fora deste recorte.
+
 ### Pendente nas próximas etapas
 
-A integração ainda não cobre o Django Admin de Transferências, a reconciliação de vínculos locais após transferência, Importação, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais ou as demais rotas operacionais. A Importação mantém uma lacuna preexistente na vinculação da igreja da planilha ao tenant e à atuação. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. Secretaria e contexto de atuação não estão completamente protegidos por esta entrega. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
+A integração ainda não cobre o Django Admin de Transferências, a reconciliação de vínculos locais após transferência, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais ou as demais rotas operacionais. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. Secretaria e contexto de atuação não estão completamente protegidos por esta entrega. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
 
 ---
 

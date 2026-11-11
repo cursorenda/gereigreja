@@ -208,7 +208,13 @@ As rotas comuns de solicitação, listagem, aprovação, recusa e cancelamento a
 
 O servidor revalida origem, destino, Ministério e transferência pendente; a aprovação bloqueia a transferência e a Pessoa, confere se a origem continua atual e grava a mudança de igreja e o status na mesma transação. Isso cobre o fluxo comum, não todo o ciclo de vida: alterações diretas pelo Django Admin e reconciliação de vínculos locais após a transferência permanecem fora deste recorte. Não há constraint de banco para impedir solicitações pendentes duplicadas.
 
-Importação permanece pendente de enforcement por Contexto de Atuação. Outras rotas, APIs e operações da Secretaria também devem ser avaliadas conforme seus guards e escopos próprios. Esta entrega não declara a Secretaria completamente protegida ou concluída.
+### Importação de Pessoas — enforcement por contexto e tenant
+
+A rota de importação mantém a permissão Django `secretaria.add_pessoa` e exige também a policy canônica `secretaria_pessoas` antes de validar o contexto. Pastor Local e Secretário Local só podem importar para a igreja da atuação. Admin Ministério pode selecionar igrejas do próprio Ministério, desde que a policy canônica autorize a operação; papéis acumulados não ampliam o escopo local. Sem contexto válido, o POST é negado.
+
+A coluna `Igreja` do arquivo é apenas um nome de referência: o servidor resolve nomes exclusivamente dentro das igrejas autorizadas e rejeita igreja fora do escopo, de outro Ministério ou nome ambíguo. Uma Pessoa encontrada pelo CPF só pode ser atualizada quando já pertence à igreja de destino. A importação não muda `Pessoa.igreja`; mudança de igreja deve usar Transferências. A execução é parcial por linha: cada salvamento tem transação própria e erros de linha não impedem as demais.
+
+Esta proteção cobre a rota comum de importação e não declara a Secretaria completamente protegida. Django Admin, reconciliação de vínculos locais, Importação por outros canais, APIs e demais operações continuam fora deste recorte.
 
 ## Admin Ministério
 

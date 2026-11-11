@@ -918,9 +918,9 @@ O arquivo final deverá conter somente informações autorizadas.
 
 # 47. Importações
 
-Importações deverão associar registros ao tenant correto.
+A rota comum de Importação de Pessoas exige `secretaria.add_pessoa` e a policy canônica `secretaria_pessoas`; o contexto limita, mas não concede autorização. Pastor Local e Secretário Local resolvem a coluna `Igreja` somente para a igreja da atuação. Admin Ministério pode resolver destinos somente entre as igrejas selecionáveis do Ministério, condicionado à policy canônica. Nomes inexistentes, ambíguos ou fora desse escopo são rejeitados.
 
-O tenant não deverá ser definido arbitrariamente por uma coluna não confiável do arquivo quando o contexto puder ser derivado do servidor.
+CPF existente em outra igreja não pode atualizar nem mover a Pessoa: alterações de igreja devem passar pelo fluxo de Transferências. Atualização na mesma igreja é executada em transação por linha; erros são reportados sem interromper as demais linhas. A rota não cria User nem altera `Pessoa.usuario`. Django Admin, outros canais de importação e reconciliação de vínculos relacionados permanecem fora deste enforcement.
 
 ---
 

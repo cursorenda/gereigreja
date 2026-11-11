@@ -569,7 +569,9 @@ Na Fase 2C2B2-1B, o Portal do Membro exige a policy canônica do papel Membro Co
 
 Na Fase 2C2B2-2A, as rotas comuns de Transferências usam a policy canônica `secretaria_transferencias` e restringem os objetos à atuação: origem para solicitar/cancelar, destino para aprovar/recusar e origem ou destino para listar. Solicitação e aprovação revalidam os vínculos e a aprovação grava a igreja da Pessoa e o status na mesma transação, com bloqueio e validação da origem atual. O Contexto Admin Ministério só opera quando a policy canônica e o escopo organizacional autorizam. O Django Admin continua fora deste fluxo.
 
-Este recorte não representa enforcement completo: permanecem pendentes Importação, reconciliação de vínculos locais após transferência, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais e outras rotas ainda não integradas. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
+Na Fase 2C2B2-3, a rota comum de Importação mantém `secretaria.add_pessoa` e exige a policy canônica `secretaria_pessoas` antes da validação de contexto. O contexto local restringe o destino à própria igreja; Admin Ministério permanece limitado à policy e às igrejas selecionáveis do Ministério. A igreja da planilha é resolvida no servidor dentro desse escopo, e CPF existente em outra igreja não altera `Pessoa.igreja`. A importação não substitui Transferências.
+
+Este recorte não representa enforcement completo: Django Admin, reconciliação de vínculos locais após transferência, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais, outros canais de importação e demais rotas permanecem fora do escopo. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
 
 ---
 
