@@ -1,5 +1,9 @@
 """Views dos paineis hierarquicos de permissoes."""
 
+from contas.contexto_atuacao_enforcement import (
+    ADMIN_SECRETARIA_MINISTERIAL,
+    resposta_contexto_ministerial,
+)
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group, User
@@ -18,6 +22,10 @@ def painel_permissoes_global(request):
     if not user_has_permission_level_or_higher(request.user, ADMIN_MINISTERIO):
         messages.error(request, 'Voce nao tem permissao para acessar este painel.')
         return redirect('secretaria:dashboard')
+
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
 
     ministerio = _get_ministerio(request.user)
     usuarios = _usuarios_base_ministerio(ministerio)
@@ -57,6 +65,10 @@ def painel_permissoes_regional(request):
         messages.error(request, 'Voce nao tem permissao para acessar este painel.')
         return redirect('secretaria:dashboard')
 
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
+
     ministerio = _get_ministerio(request.user)
     usuarios = _usuarios_visiveis_regional(request.user)
 
@@ -95,6 +107,10 @@ def painel_permissoes_local(request):
     if not user_has_permission_level_or_higher(request.user, PASTOR_LOCAL):
         messages.error(request, 'Voce nao tem permissao para acessar este painel.')
         return redirect('secretaria:dashboard')
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     perfil = getattr(request.user, 'perfil', None)
     if not perfil or not perfil.igrejas_permitidas.exists():
@@ -142,6 +158,10 @@ def editar_permissoes_usuario(request, user_id):
     if not _pode_gerenciar_usuario(usuario_superior, usuario_alvo):
         messages.error(request, 'Voce nao tem permissao para alterar este usuario.')
         return redirect('secretaria:dashboard')
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     grupos_alteraveis = _grupos_alteraveis_por_usuario(usuario_superior)
 
@@ -223,6 +243,10 @@ def gestao_vinculos_hierarquicos(request):
         messages.error(request, 'Voce nao tem permissao para acessar a gestao de vinculos.')
         return redirect('secretaria:dashboard')
 
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
+
     ministerio = _get_ministerio(request.user)
 
     if user_has_permission_level_or_higher(request.user, ADMIN_MINISTERIO):
@@ -265,6 +289,10 @@ def editar_vinculo_hierarquico(request, vinculo_id):
         messages.error(request, 'Voce nao tem permissao para editar este vinculo.')
         return redirect('secretaria:dashboard')
 
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
+
     ministerio = _get_ministerio(request.user)
     if request.method == 'POST':
         form = VinculoHierarquicoForm(request.POST, instance=vinculo, usuario_superior=request.user, ministerio=ministerio)
@@ -291,6 +319,10 @@ def inativar_vinculo_hierarquico(request, vinculo_id):
     if not _pode_gerenciar_vinculo(request.user, vinculo):
         messages.error(request, 'Voce nao tem permissao para inativar este vinculo.')
         return redirect('secretaria:dashboard')
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     if request.method == 'POST':
         vinculo.ativo = False

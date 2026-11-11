@@ -1,3 +1,7 @@
+from contas.contexto_atuacao_enforcement import (
+    ADMIN_SECRETARIA_MINISTERIAL,
+    resposta_contexto_ministerial,
+)
 from configuracao.signals import garantir_perfilusuario
 # c:\Gereigreja\contas\views.py
 from django.shortcuts import render, redirect, get_object_or_404
@@ -162,6 +166,10 @@ def reenviar_convite(request, pk):
     """Reenvia o e-mail de convite para um usuário pendente."""
     if not _usuario_pode_gerenciar_fluxo_usuarios(request.user):
         raise PermissionDenied("Você não tem permissão para reenviar convites.")
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     ministerio = get_ministerio_or_error(request)
     convite_qs = Convite.objects.filter(
@@ -487,6 +495,10 @@ def lista_usuarios_org(request):
     if not _usuario_pode_gerenciar_fluxo_usuarios(request.user):
         raise PermissionDenied("Você não tem permissão para listar usuários da organização.")
 
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
+
     usuarios_org = _usuarios_no_escopo_gerenciamento(request.user, ministerio)
 
     # Filtros de busca
@@ -527,6 +539,10 @@ def enviar_convite(request):
 
     if not _usuario_pode_gerenciar_fluxo_usuarios(request.user):
         raise PermissionDenied("Você não tem permissão para enviar convites.")
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     if request.method == 'POST':
         form = ConviteForm(request.POST, ministerio=ministerio)
@@ -692,6 +708,10 @@ def cancelar_convite(request, pk):
     if not _usuario_pode_gerenciar_fluxo_usuarios(request.user):
         raise PermissionDenied("Você não tem permissão para cancelar convites.")
 
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
+
     ministerio = get_ministerio_or_error(request)
     convite_qs = Convite.objects.filter(
         pk=pk,
@@ -721,6 +741,10 @@ def editar_papeis_usuario(request, user_pk):
     """ Permite ao Admin do Minist. editar os grupos (papéis) e igrejas permitidas de um usuário. """
     if not _usuario_pode_gerenciar_fluxo_usuarios(request.user):
         raise PermissionDenied("Você não tem permissão para editar acessos de usuários.")
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     ministerio = get_ministerio_or_error(request)
     grupos_editaveis = _grupos_alteraveis_por_operador(request.user)
@@ -826,6 +850,10 @@ def enviar_link_reset_senha(request, user_pk):
     if not _usuario_pode_gerenciar_fluxo_usuarios(request.user):
         raise PermissionDenied("Você não tem permissão para enviar links de redefinição de senha.")
 
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
+
     ministerio = get_ministerio_or_error(request)
 
     # 2. Encontrar o usuário alvo, garantindo que ele pertence à ministério
@@ -888,6 +916,10 @@ def alternar_status_usuario_org(request, user_pk):
     """ Ativa ou desativa um usuário dentro do ministério (requer POST). """
     if not _usuario_pode_gerenciar_fluxo_usuarios(request.user):
         raise PermissionDenied("Você não tem permissão para alterar status de usuários.")
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     ministerio = get_ministerio_or_error(request)
     usuario_alvo = get_object_or_404(_usuarios_no_escopo_gerenciamento(request.user, ministerio), pk=user_pk)
@@ -1005,18 +1037,21 @@ def meus_dados_lgpd(request):
     # Grupos/Papéis
     grupos = list(usuario.groups.values_list('name', flat=True))
     
-    # Membro associado (se houver)
+    # Identidade pessoal: vínculo direto no tenant, sem associação por e-mail global.
     membro = None
-    try:
+    if ministerio is not None:
         from secretaria.models import Membro
-        # Verifica se há um membro com o mesmo email ou usuário associado
-        if hasattr(usuario, 'membro'):
-            membro = usuario.membro
-        else:
-            # Busca por email
-            membro = Membro.objects.filter(email__iexact=usuario.email).first()
-    except:
-        pass
+
+        pessoas = Membro.objects.filter(igreja__ministerio=ministerio)
+        vinculos_diretos = Membro.objects.filter(usuario=usuario)
+        if vinculos_diretos.exists():
+            membro = pessoas.filter(usuario=usuario).first()
+        elif usuario.email and usuario.email.strip():
+            candidatos = list(pessoas.filter(
+                email__iexact=usuario.email.strip(), usuario__isnull=True,
+            )[:2])
+            if len(candidatos) == 1:
+                membro = candidatos[0]
     
     # Consentimentos LGPD
     from .models import ConsentimentoLGPD, NotaUsuario
@@ -1786,6 +1821,9 @@ def hub_permissoes(request):
     solicitacoes_pendentes = None
     stats_admin = None
     if is_admin:
+        resposta = resposta_contexto_ministerial(request)
+        if resposta is not None:
+            return resposta
         solicitacoes_pendentes = PermissionRequest.objects.select_related(
             'usuario_solicitante',
             'grupo_solicitado',
@@ -1910,6 +1948,10 @@ def listar_solicitacoes_pendentes(request):
         messages.error(request, 'Voce nao tem permissao para acessar esta pagina.')
         return redirect('contas:hub_permissoes')
 
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
+
     ministerio = _resolve_ministerio_for_permissions(request)
     solicitacoes_qs = PermissionRequest.objects.select_related(
         'usuario_solicitante',
@@ -1959,6 +2001,10 @@ def avaliar_solicitacao(request, pk):
     if not user_has_permission_level_or_higher(request.user, ADMIN_MINISTERIO):
         messages.error(request, 'Voce nao tem permissao para avaliar solicitacoes.')
         return redirect('contas:hub_permissoes')
+
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
 
     ministerio = _resolve_ministerio_for_permissions(request)
     solicitacao_qs = PermissionRequest.objects.select_related(

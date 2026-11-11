@@ -1,6 +1,11 @@
 """Restrição de entrada por atuação, aplicada após a autorização canônica."""
 
 from enum import Enum, auto
+from functools import wraps
+
+from django.core.exceptions import PermissionDenied
+from django.http import JsonResponse
+from django.shortcuts import redirect
 
 from .contexto_atuacao_sessao import limpar_contexto_atuacao, obter_contexto_atuacao_ativo
 from .page_permissions import user_can_access_page
@@ -62,3 +67,41 @@ def avaliar_acesso_com_contexto(request, page_key):
     if not user_can_access_page(user, page_key, request=request):
         return AcessoComContexto.NEGADO_PELA_POLICY
     return restringir_acesso_com_contexto(request, page_key)
+
+
+ADMIN_MINISTERIAL = frozenset({'admin-ministerio'})
+ADMIN_SECRETARIA_MINISTERIAL = ADMIN_MINISTERIAL | {'secretaria-ministerial'}
+
+
+def resposta_contexto_ministerial(request, tipos=ADMIN_MINISTERIAL, *, navegacional=True):
+    """Restringe uma rota cuja autorização canônica já foi avaliada.
+
+    Não consulta papéis para conceder acesso. O resolver memoizado revalida a
+    atuação da sessão; o escopo do objeto continua sendo responsabilidade da view.
+    """
+    user = request.user
+    if user.is_superuser or user.username.startswith('demo_'):
+        return None
+    contexto = obter_contexto_atuacao_ativo(request)
+    if contexto is not None and contexto.tipo in tipos:
+        perfil = getattr(user, 'perfil', None)
+        if contexto.ministerio_id == getattr(perfil, 'ministerio_id', None):
+            return None
+    if not navegacional:
+        return JsonResponse({'error': 'Atuação ministerial compatível obrigatória.'}, status=403)
+    if contexto is None and request.method in ('GET', 'HEAD'):
+        return redirect('contas:contexto_atuacao')
+    raise PermissionDenied('A atuação ativa não permite esta administração ministerial.')
+
+
+def contexto_ministerial_required(tipos=ADMIN_MINISTERIAL, *, navegacional=True):
+    """Deve ficar dentro dos decorators de autorização canônica existentes."""
+    def decorator(view):
+        @wraps(view)
+        def wrapped(request, *args, **kwargs):
+            resposta = resposta_contexto_ministerial(request, tipos, navegacional=navegacional)
+            if resposta is not None:
+                return resposta
+            return view(request, *args, **kwargs)
+        return wrapped
+    return decorator

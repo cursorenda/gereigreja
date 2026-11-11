@@ -22,6 +22,14 @@ from financeiro.models import DepartamentoFinanceiro
 from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
 
 
+def _login_com_contexto(client, usuario):
+    client.force_login(usuario)
+    if usuario.groups.filter(name=ADMIN_MINISTERIO).exists() or Ministerio.objects.filter(administrador_principal=usuario).exists():
+        session = client.session
+        session["contexto_atuacao"] = f"admin-ministerio:ministerio:{usuario.perfil.ministerio_id}"
+        session.save()
+
+
 class DepartamentoVinculoBase:
     def criar_cenario(self):
         User = get_user_model()
@@ -262,7 +270,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
         self.url = reverse('configuracao:gestao_departamentos')
 
     def _post_adicionar(self, usuario, **dados):
-        self.client.force_login(usuario)
+        _login_com_contexto(self.client, usuario)
         payload = {
             'action': 'adicionar_vinculo_departamento',
             'igreja_id': self.igreja_a.pk,
@@ -277,7 +285,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
     def test_pastor_e_secretario_operam_somente_igreja_explicita(self):
         resposta_pastor = self._post_adicionar(self.pastor)
         vinculo = DepartamentoVinculo.objects.get(departamento=self.departamento_a, membro=self.membro_a)
-        self.client.force_login(self.secretario)
+        _login_com_contexto(self.client, self.secretario)
         resposta_secretario = self.client.post(
             self.url,
             {
@@ -323,7 +331,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
             membro=self.membro_a,
             usuario=self.pastor,
         )
-        self.client.force_login(self.admin)
+        _login_com_contexto(self.client, self.admin)
         get_response = self.client.get(self.url, {'igreja_id': self.igreja_a.pk})
         post_response = self.client.post(
             self.url,
@@ -352,7 +360,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
             usuario=self.secretario,
         )
 
-        self.client.force_login(self.pastor)
+        _login_com_contexto(self.client, self.pastor)
 
         response_permitida = self.client.get(self.url, {'igreja_id': self.igreja_a.pk})
         response_fora_escopo = self.client.get(self.url, {'igreja_id': self.igreja_b.pk})
@@ -373,7 +381,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
         self.membro_b.usuario = self.secretario
         self.membro_b.save(update_fields=['usuario'])
 
-        self.client.force_login(self.secretario)
+        _login_com_contexto(self.client, self.secretario)
 
         response = self.client.get(self.url, {'igreja_id': self.igreja_b.pk})
 
@@ -390,7 +398,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
             usuario=self.secretario,
         )
 
-        self.client.force_login(self.pastor)
+        _login_com_contexto(self.client, self.pastor)
 
         response = self.client.get(self.url, {'igreja_id': self.igreja_b.pk})
 
@@ -401,7 +409,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
         self.membro_b.usuario = self.pastor
         self.membro_b.save(update_fields=['usuario'])
 
-        self.client.force_login(self.pastor)
+        _login_com_contexto(self.client, self.pastor)
         response = self.client.get(self.url, {'igreja_id': self.igreja_b.pk})
 
         self.assertEqual(response.status_code, 200)
@@ -417,7 +425,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
             nome_igreja='Igreja Outro Tenant Departamentos',
         )
 
-        self.client.force_login(self.admin)
+        _login_com_contexto(self.client, self.admin)
         response_proprio_tenant = self.client.get(self.url, {'igreja_id': self.igreja_b.pk})
         response_outro_tenant = self.client.get(self.url, {'igreja_id': igreja_outro_tenant.pk})
 

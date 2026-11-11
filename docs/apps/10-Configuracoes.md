@@ -335,6 +335,12 @@ Configuração ministerial pode possuir escopo mais amplo, mas isso deve estar e
 
 # 16. Permissões
 
+Na administração ministerial integrada pela Fase 2C2B2-5A, o guard canônico precede a restrição por atuação e o escopo tenant/objeto. Configurações, edição de Ministério, gestão de igrejas e suas programações, gestão administrativa departamental e billing exigem atuação Admin Ministério. A leitura institucional geral e as carteirinhas admitem também Secretaria Ministerial quando o guard vigente autoriza. Tesouraria Ministerial e atuações locais/Membro não habilitam essas administrações por papéis acumulados.
+
+Billing conserva as regras comerciais. `DepartamentoVinculo` não concede administração; Meus Departamentos e Hub pessoal permanecem inalterados. Catálogo de cidades, novidades, perfil próprio, troca de senha e seleção de igreja mantêm controles próprios. Métricas exclusivas de superuser, validação técnica de imagens e webhook Stripe preservam seus controles técnicos, sem novo bypass de staff para gestão ministerial.
+
+A URL compartilhada de departamentos conserva a leitura e os POSTs de adicionar/encerrar vínculo de equipe de operadores locais sem papel Admin, sob os guards e o escopo local já existentes. Essas operações não são integração contextual B5B. Escritas estruturais exigem atuação Admin; a leitura administrativa por um usuário que acumula Admin também exige essa atuação. Um vínculo departamental não habilita nenhuma dessas administrações.
+
 Nem todo usuário pode alterar configuração.
 
 A autorização deve considerar:

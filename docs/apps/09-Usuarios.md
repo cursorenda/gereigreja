@@ -261,9 +261,23 @@ A Importação mantém `secretaria.add_pessoa` e aplica a policy canônica `secr
 
 Um CPF existente em outra igreja não pode ser usado para atualizar ou mover a Pessoa; a operação aponta para o fluxo de Transferências. A atualização dentro da mesma igreja preserva o vínculo `Pessoa.usuario`. Cada linha é processada em transação própria, com continuidade para as demais linhas em caso de erro. Django Admin, reconciliação de vínculos locais, importação por outros canais e enforcement integral das demais rotas permanecem fora deste recorte.
 
+### Administração ministerial — Fase 2C2B2-5A
+
+Os papéis acumulados permanecem associados ao User. Nas superfícies administrativas de Configuração, Contas e Auditoria, a autorização canônica é avaliada antes da atuação compatível; o tenant e o objeto continuam limitados pelos guards e consultas do domínio. Contextos Pastor Local, Secretário Local, Tesoureiro e Membro não permitem escapar para gestão ministerial por um papel Admin acumulado.
+
+Rotas exclusivas de Admin exigem `admin-ministerio`. A gestão de usuários compartilhada pela hierarquia vigente, os detalhes institucionais e a personalização de carteirinhas admitem `secretaria-ministerial` somente quando o guard original autoriza. Tesouraria Ministerial não libera essas administrações não financeiras. O Centro Ministerial mantém sua integração existente.
+
+GET/HEAD navegacional autorizado sem atuação válida abre o seletor; POST é negado sem mutação. APIs administrativas de comparação de permissões e estatísticas de auditoria retornam JSON 403 sem atuação compatível. O helper reutiliza a atuação memoizada do request e não altera `user_can_access_page()`.
+
+Rotas pessoais (perfil próprio, LGPD, solicitações próprias e Meus Departamentos/Hub), catálogo geográfico, troca de igreja e autenticação mantêm seus controles próprios. No Hub de permissões, somente a ramificação administrativa exige atuação Admin. Superuser técnico e bypass central `demo_` são preservados, sem extensão a staff comum.
+
+Na página pessoal `meus_dados_lgpd`, a Pessoa deve pertencer ao Ministério do perfil do User. O vínculo direto `Pessoa.usuario` prevalece; vínculo direto inconsistente com o tenant não autoriza fallback. Sem vínculo direto, a compatibilidade por e-mail aceita somente uma candidata do mesmo Ministério, sem User vinculado. Ausência de tenant, e-mail vazio ou ambiguidade deixam a página sem Pessoa associada, sem criar vínculo. Esta correção não altera exportações nem outros fluxos de identidade pessoal.
+
+Na gestão departamental compartilhada, a negação canônica de operações de equipe precede qualquer sincronização. Escritas estruturais exigem atuação compatível e o alvo do POST deve estar no escopo autorizado antes do sincronizador financeiro; operações locais de equipe mantêm seus guards anteriores.
+
 ### Pendente nas próximas etapas
 
-A integração ainda não cobre o Django Admin de Transferências, a reconciliação de vínculos locais após transferência, Financeiro por objeto/API, Administração Ministerial fora das chaves centrais ou as demais rotas operacionais. Pastor Regional, EBD, Eventos, Mídia, Recepção e Departamentos permanecem fora desta integração. Secretaria e contexto de atuação não estão completamente protegidos por esta entrega. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
+A integração ainda não cobre o Django Admin de Transferências, a reconciliação de vínculos locais após transferência ou o enforcement integral das demais rotas operacionais. O Financeiro por objeto/API possui sua integração própria; a gestão administrativa departamental entra no recorte ministerial, sem integrar atuações de equipes locais ou alterar Meus Departamentos/Hub. Pastor Regional, EBD e novos contextos de Eventos, Mídia, Recepção e Departamentos permanecem pendentes. O enforcement completo de Contexto de Atuação não está entregue. [ADR-02 — Contexto de Atuação](../adr/02-Contexto-de-Atuacao.md)
 
 ---
 

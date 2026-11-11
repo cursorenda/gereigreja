@@ -41,6 +41,14 @@ Agosto de 2026
 
 # GSF-04 — Autorização e Controle de Acesso
 
+### Administração ministerial e atuação ativa — 2C2B2-5A
+
+Nas superfícies administrativas ministeriais integradas de Configuração, Contas e Auditoria, aplicar guard canônico → atuação compatível → tenant/objeto. O helper `resposta_contexto_ministerial` apenas restringe uma autorização já avaliada e reutiliza a memoização do request. A policy `user_can_access_page()` permanece independente da atuação.
+
+Admin acumulado sob atuação local ou Membro não permite gestão ministerial. Rotas exclusivas de Admin exigem atuação Admin; rotas compartilhadas explicitamente com Secretaria admitem essa atuação sem substituir o guard original. Tesouraria Ministerial não concede administração não financeira. Negação canônica prevalece sempre.
+
+Sem atuação válida, GET/HEAD navegacional autorizado segue ao seletor; POST nega antes de mutações e APIs administrativas retornam JSON 403. Superuser técnico e o bypass existente `demo_` são preservados; staff comum não recebe bypass. EBD e equipes locais continuam fora desta integração.
+
 > "Estar autenticado no GereIgreja significa saber quem é o usuário. Estar autorizado significa determinar, com segurança, o que ele pode fazer, sobre quais recursos e em qual contexto organizacional."
 
 ---

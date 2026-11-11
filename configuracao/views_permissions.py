@@ -4,6 +4,7 @@ Views para auditoria de grupos e permissões.
 Apenas Admin Ministerio e Pastor Local podem acessar.
 """
 
+from contas.contexto_atuacao_enforcement import contexto_ministerial_required
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group, Permission, User
@@ -23,6 +24,7 @@ from datetime import datetime
 
 @login_required
 @admin_ministerio_required
+@contexto_ministerial_required()
 def auditoria_permissoes(request):
     """
     Dashboard de auditoria de grupos e permissões.
@@ -199,6 +201,7 @@ def auditoria_permissoes(request):
 
 @login_required
 @admin_ministerio_required
+@contexto_ministerial_required(navegacional=False)
 def comparar_usuario_grupo(request, user_id, group_id):
     """
     Compara um usuário específico com as permissions esperadas do grupo.
@@ -241,6 +244,7 @@ def comparar_usuario_grupo(request, user_id, group_id):
 
 @login_required
 @admin_ministerio_required
+@contexto_ministerial_required()
 def exportar_relatorio_permissions(request):
     """Exporta relatório CSV de todos os grupos e permissions (filtrado por ministério)."""
     import csv

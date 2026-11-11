@@ -1,3 +1,4 @@
+from contas.contexto_atuacao_enforcement import resposta_contexto_ministerial
 from datetime import timedelta
 import csv
 
@@ -56,6 +57,10 @@ def painel_auditoria(request):
         messages.error(request, 'Voce nao tem permissao para acessar o painel de auditoria.')
         return redirect('/')
 
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
+
     dias = int(request.GET.get('dias', 30) or 30)
     data_inicio = timezone.now() - timedelta(days=dias)
 
@@ -70,7 +75,7 @@ def painel_auditoria(request):
 
     ministerio = _get_user_ministerio(request.user)
     if ministerio and not request.user.is_superuser:
-        usuarios_base = User.objects.filter(perfil_usuario__ministerio=ministerio, is_active=True).distinct()
+        usuarios_base = User.objects.filter(perfil__ministerio=ministerio, is_active=True).distinct()
     else:
         usuarios_base = User.objects.filter(is_active=True)
 
@@ -110,6 +115,10 @@ def auditar_permissoes_view(request):
         messages.error(request, 'Voce nao tem permissao para executar auditoria de permissoes.')
         return redirect('/')
 
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
+
     resultado = None
     if request.method == 'POST':
         resultado = rodar_auditoria_permissoes()
@@ -128,6 +137,10 @@ def logs_alteracoes_permissoes(request):
     if not _can_access_auditoria(request.user):
         messages.error(request, 'Voce nao tem permissao para acessar os logs de alteracoes.')
         return redirect('/')
+
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
 
     logs = _scope_queryset_by_ministerio(
         PermissionChangeLog.objects.select_related('usuario_afetado', 'grupo', 'usuario_executor'),
@@ -162,6 +175,10 @@ def logs_acessos_negados(request):
         messages.error(request, 'Voce nao tem permissao para acessar os logs de acesso negado.')
         return redirect('/')
 
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
+
     logs = _scope_queryset_by_ministerio(
         AccessDeniedLog.objects.select_related('usuario', 'igreja_tentada'),
         request.user,
@@ -194,6 +211,10 @@ def sessoes_ativas(request):
     if not _can_access_auditoria(request.user):
         messages.error(request, 'Voce nao tem permissao para acessar sessoes ativas.')
         return redirect('/')
+
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
 
     sessoes = _scope_queryset_by_ministerio(
         AuditSession.objects.select_related('usuario', 'ministerio', 'igreja_ativa').filter(logout_data_hora__isnull=True),
@@ -231,6 +252,10 @@ def exportar_logs_csv(request):
     if not _can_access_auditoria(request.user):
         messages.error(request, 'Voce nao tem permissao para exportar logs de auditoria.')
         return redirect('/')
+
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
 
     tipo = request.GET.get('tipo', 'alteracoes').strip().lower()
     dias = _parse_int_param(request.GET.get('dias', 30), default_value=30, min_value=1, max_value=365)
@@ -308,6 +333,10 @@ def analise_atividades_suspeitas(request):
         messages.error(request, 'Voce nao tem permissao para acessar a analise de atividades suspeitas.')
         return redirect('/')
 
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
+
     dias = _parse_int_param(request.GET.get('dias', 7), default_value=7, min_value=1, max_value=90)
     limite = _parse_int_param(request.GET.get('limite', 5), default_value=5, min_value=1, max_value=500)
     data_inicio = timezone.now() - timedelta(days=dias)
@@ -345,7 +374,14 @@ def detalhes_usuario_auditoria(request, user_id):
         messages.error(request, 'Voce nao tem permissao para acessar os detalhes de auditoria.')
         return redirect('/')
 
-    usuario = get_object_or_404(User, pk=user_id)
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
+
+    usuarios = User.objects.all()
+    if not request.user.is_superuser:
+        usuarios = usuarios.filter(perfil__ministerio=_get_user_ministerio(request.user))
+    usuario = get_object_or_404(usuarios, pk=user_id)
 
     alteracoes = _scope_queryset_by_ministerio(
         PermissionChangeLog.objects.filter(usuario_afetado=usuario).select_related('grupo', 'usuario_executor'),
@@ -401,9 +437,13 @@ def acumulacao_permissoes(request):
         messages.error(request, 'Voce nao tem permissao para acessar acumulacao de permissoes.')
         return redirect('/')
 
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
+
     ministerio = _get_user_ministerio(request.user)
     if ministerio and not request.user.is_superuser:
-        usuarios = User.objects.filter(perfil_usuario__ministerio=ministerio, is_active=True).distinct()
+        usuarios = User.objects.filter(perfil__ministerio=ministerio, is_active=True).distinct()
     else:
         usuarios = User.objects.filter(is_active=True)
 
@@ -449,6 +489,10 @@ def acumulacao_permissoes(request):
 def api_estatisticas_auditoria(request):
     if not _can_access_auditoria(request.user):
         return JsonResponse({'error': 'Permissao negada'}, status=403)
+
+    resposta = resposta_contexto_ministerial(request, navegacional=False)
+    if resposta is not None:
+        return resposta
 
     dias = _parse_int_param(request.GET.get('dias', 30), default_value=30, min_value=1, max_value=365)
     data_inicio = timezone.now() - timedelta(days=dias)

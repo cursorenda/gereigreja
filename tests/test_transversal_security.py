@@ -228,6 +228,7 @@ class TransversalSecurityTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_permission_compare_and_profile_reject_foreign_identity(self):
+        self.activate(f'admin-ministerio:ministerio:{self.ministerio.pk}')
         group = Group.objects.get(name=ADMIN_MINISTERIO)
         urls = (
             reverse('configuracao:comparar_usuario_grupo', args=[self.foreign_user.pk, group.pk]),
@@ -239,6 +240,7 @@ class TransversalSecurityTests(TestCase):
             self.assertNotContains(response, self.foreign_user.username, status_code=404)
 
     def test_permission_compare_and_profile_allow_local_identity(self):
+        self.activate(f'admin-ministerio:ministerio:{self.ministerio.pk}')
         group = Group.objects.get(name=ADMIN_MINISTERIO)
         self.assertEqual(self.client.get(reverse(
             'configuracao:comparar_usuario_grupo', args=[self.user.pk, group.pk],
@@ -246,6 +248,7 @@ class TransversalSecurityTests(TestCase):
         self.assertEqual(self.client.get(reverse('configuracao:perfil_usuario', args=[self.user.pk])).status_code, 200)
 
     def test_conflicting_person_and_profile_tenants_fail_closed(self):
+        self.activate(f'admin-ministerio:ministerio:{self.ministerio.pk}')
         target = get_user_model().objects.create_user(username='security-conflicting')
         PerfilUsuario.objects.create(user=target, ministerio=self.ministerio)
         pessoa = Membro.objects.get(pk=self.foreign_person.pk)

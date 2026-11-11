@@ -1,3 +1,7 @@
+from contas.contexto_atuacao_enforcement import (
+    ADMIN_SECRETARIA_MINISTERIAL, contexto_ministerial_required,
+    resposta_contexto_ministerial,
+)
 from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth import get_user_model
 from django.db.models import Q
@@ -298,6 +302,15 @@ def perfil_usuario(request, user_id):
         messages.error(request, 'Você não tem permissão para visualizar o perfil deste usuário.')
         return redirect('configuracao:configuracao')
 
+    # O fallback de acompanhamento EBD conserva seu guard próprio; esta fase
+    # restringe a via administrativa de perfis, sem integrar contexto EBD.
+    if request.user.pk != user.pk and request.user.groups.filter(
+        name__in=[ADMIN_MINISTERIO, 'Gestor'],
+    ).exists():
+        resposta = resposta_contexto_ministerial(request)
+        if resposta is not None:
+            return resposta
+
     context = _montar_contexto_hub_perfil(
         request=request,
         usuario_alvo=user,
@@ -319,6 +332,7 @@ def is_admin_ministerio(user):
 @login_required
 @verificar_assinatura_valida
 @admin_ministerio_required
+@contexto_ministerial_required()
 def configuracoes_ministerio(request):
     # Buscar o ministério do usuário logado
     perfil = getattr(request.user, 'perfil', None)
@@ -411,6 +425,7 @@ def configuracoes_ministerio(request):
 @login_required
 @verificar_assinatura_valida
 @admin_ministerio_required
+@contexto_ministerial_required()
 def configuracoes_sistema_legacy_redirect(request):
     messages.info(request, 'As configurações foram movidas para Meu Ministério > Configurações do Ministério.')
     return redirect('configuracao:configuracoes_ministerio')
@@ -489,6 +504,7 @@ def pode_editar_configuracao_org(user):
 
 # --- View Principal de Configuração (Lista Igrejas) ---
 @login_required
+@contexto_ministerial_required(ADMIN_SECRETARIA_MINISTERIAL)
 def configuracao_view(request):
     """
     View principal de configuração. Lista as igrejas do ministério do usuário logado.
@@ -515,7 +531,7 @@ def configuracao_view(request):
             'igrejas': igrejas,
             'ministerio_ativo': ministerio.ativo # Passa o status para o template
         }
-        return render(request, 'configuracao/lista_igrejas.html', context)
+        return render(request, 'configuracao/igrejas/lista_igrejas.html', context)
 
     except PerfilUsuario.DoesNotExist:
         if request.user.is_superuser:
@@ -545,6 +561,10 @@ def lista_igrejas(request):
     if not user_is_admin(request.user):
         messages.error(request, "Você não tem permissão para gerenciar igrejas.")
         return redirect('secretaria:index') # Ou 'dashboard'
+
+    resposta = resposta_contexto_ministerial(request)
+    if resposta is not None:
+        return resposta
         # --- FIM DA VERIFICAÇÃO ---
     
     
@@ -579,6 +599,7 @@ def lista_igrejas(request):
 
 @login_required
 @admin_ministerio_required
+@contexto_ministerial_required()
 def gestao_departamentos_ministeriais(request):
     """Gestão mínima das definições departamentais do ministério em contexto."""
     from django.db.models import Count
@@ -669,6 +690,18 @@ def _usuario_pode_operar_equipe_departamento(user):
 @user_passes_test_or_403(_usuario_pode_gerir_departamentos_locais)
 def gestao_departamentos(request):
     """Tela operacional para gerir departamentos da igreja e habilitacao financeira por departamento."""
+    # A operação de equipes compartilha esta URL, mas sua integração contextual
+    # fica para B5B. Preservar seus guards e o escopo local atuais.
+    operacao_equipe = request.method == 'POST' and request.POST.get('action') in {
+        'adicionar_vinculo_departamento', 'encerrar_vinculo_departamento',
+    }
+    if operacao_equipe and not _usuario_pode_operar_equipe_departamento(request.user):
+        raise PermissionDenied('A operacao da equipe exige autorizacao local explicita.')
+    gestao_estrutural = request.method == 'POST' or user_is_admin(request.user)
+    if gestao_estrutural and not operacao_equipe:
+        resposta = resposta_contexto_ministerial(request)
+        if resposta is not None:
+            return resposta
     ministerio = get_ministerio_or_error(request)
 
     allowed_churches = _igrejas_para_gestao_departamentos(request, ministerio)
@@ -714,13 +747,20 @@ def gestao_departamentos(request):
     from django.db.models import Sum
     pode_gerir_financeiro_departamentos = user_is_admin(request.user)
     pode_operar_equipe_departamento = _usuario_pode_operar_equipe_departamento(request.user)
-    if (
-        pode_gerir_financeiro_departamentos
-        and action_requisitada not in {
-            'ativar_departamento_ministerial',
-            'desativar_departamento_ministerial',
-        }
-    ):
+    sincronizar_padrao = pode_gerir_financeiro_departamentos and request.method in {'GET', 'HEAD'}
+    if pode_gerir_financeiro_departamentos and request.method == 'POST' and action_requisitada in {
+        'editar_departamento', 'confirmar_legado_departamento', 'salvar_financeiro_departamento',
+    }:
+        alvo_sincronizacao = Departamento.objects.filter(
+            pk=request.POST.get('departamento_id'), igreja=igreja_contexto,
+        )
+        if action_requisitada == 'confirmar_legado_departamento':
+            alvo_sincronizacao = alvo_sincronizacao.filter(
+                classificacao=Departamento.CLASSIFICACAO_LEGADO_SUGERIDO,
+                departamento_ministerial__isnull=True,
+            )
+        sincronizar_padrao = alvo_sincronizacao.exists()
+    if sincronizar_padrao:
         from financeiro.services import DepartamentoFinanceiroService
 
         DepartamentoFinanceiroService.garantir_departamentos_padrao_para_igreja(igreja_contexto)
@@ -1151,6 +1191,7 @@ def gestao_departamentos(request):
 
 @login_required
 @admin_ministerio_required
+@contexto_ministerial_required()
 def adicionar_igreja(request):
     """ Cria uma nova igreja para a ministério do usuário. """
     ministerio = get_ministerio_or_error(request)
@@ -1194,8 +1235,10 @@ def adicionar_igreja(request):
 
 @login_required
 @admin_ministerio_required
-def excluir_igreja(request, pk):
+@contexto_ministerial_required()
+def excluir_igreja(request, igreja_id):
     """ Exclui uma igreja (requer POST e confirmação). """
+    pk = igreja_id
     ministerio = get_ministerio_or_error(request)
     igreja = get_object_or_404(Igreja, pk=pk, ministerio=ministerio)
 
@@ -1236,6 +1279,7 @@ def excluir_igreja(request, pk):
 # ====================================================
 
 @login_required
+@contexto_ministerial_required(ADMIN_SECRETARIA_MINISTERIAL)
 def detalhes_ministerio(request):
     """ Exibe os detalhes do ministério do usuário logado. """
     # A função get_ministerio_or_error já busca a ministério correta
@@ -1295,6 +1339,7 @@ def detalhes_ministerio(request):
 # --- NOVA VIEW ---
 @login_required
 @admin_ministerio_required
+@contexto_ministerial_required()
 def editar_ministerio(request):
     """ Permite ao Admin do Minist. editar os dados da sua própria ministério. """
     ministerio = get_ministerio_or_error(request) # Pega a ministério do usuário
@@ -1336,6 +1381,10 @@ def carteirinha_ministerio(request):
     if not is_secretaria_leader(request.user):
         messages.error(request, 'Apenas Presidencia ou Secretaria Ministerial podem personalizar carteirinhas.')
         return redirect('secretaria:dashboard')
+
+    resposta = resposta_contexto_ministerial(request, ADMIN_SECRETARIA_MINISTERIAL)
+    if resposta is not None:
+        return resposta
 
     return _render_carteirinha_premium(request)
 
@@ -1680,6 +1729,7 @@ def _render_editar_igreja_config_page(
 
 @login_required
 @user_passes_test_or_403(pode_editar_configuracao_org) # Proteja a view
+@contexto_ministerial_required()
 def editar_igreja_config(request, igreja_id): # Renomeei para evitar conflito com outras views editar_igreja
     ministerio = get_ministerio_or_error(request) # Usar a função auxiliar
     # Garante que a igreja a ser editada pertence à ministério do usuário
@@ -1700,6 +1750,7 @@ def editar_igreja_config(request, igreja_id): # Renomeei para evitar conflito co
 
 @login_required
 @user_passes_test_or_403(pode_editar_configuracao_org)
+@contexto_ministerial_required()
 def adicionar_programacao_padrao_igreja(request, igreja_id):
     ministerio = get_ministerio_or_error(request)
     igreja = get_object_or_404(Igreja, pk=igreja_id, ministerio=ministerio)
@@ -1733,6 +1784,7 @@ def adicionar_programacao_padrao_igreja(request, igreja_id):
 
 @login_required
 @user_passes_test_or_403(pode_editar_configuracao_org)
+@contexto_ministerial_required()
 def excluir_programacao_padrao_igreja(request, igreja_id, programacao_id):
     ministerio = get_ministerio_or_error(request)
     igreja = get_object_or_404(Igreja, pk=igreja_id, ministerio=ministerio)
@@ -1760,6 +1812,7 @@ def excluir_programacao_padrao_igreja(request, igreja_id, programacao_id):
 
 @login_required
 @user_passes_test_or_403(pode_editar_configuracao_org)
+@contexto_ministerial_required()
 def sincronizar_programacoes_padrao_igreja(request, igreja_id):
     ministerio = get_ministerio_or_error(request)
     igreja = get_object_or_404(Igreja, pk=igreja_id, ministerio=ministerio)
@@ -1781,6 +1834,7 @@ def sincronizar_programacoes_padrao_igreja(request, igreja_id):
 
 @login_required
 @user_passes_test_or_403(pode_editar_configuracao_org) # Use a permissão apropriada
+@contexto_ministerial_required()
 def adicionar_igreja(request):
     ministerio = get_ministerio_or_error(request) # Usar a função auxiliar
 
@@ -2145,6 +2199,7 @@ def _registrar_historico_mensalidade(
 
 
 @login_required
+@contexto_ministerial_required()
 def gerenciar_assinatura(request):
     """
     Permite ao administrador do ministério visualizar os planos disponíveis,
@@ -2609,6 +2664,7 @@ def gerenciar_assinatura(request):
 
 
 @login_required
+@contexto_ministerial_required()
 def minha_assinatura(request):
     """Redireciona para a página unificada de assinatura."""
     return redirect('configuracao:gerenciar_assinatura')
@@ -2899,6 +2955,7 @@ def editar_meu_perfil(request):
 
 @login_required
 @admin_ministerio_required
+@contexto_ministerial_required()
 def abrir_billing_portal(request):
     """
     Cria uma sessão no Stripe Customer Portal e redireciona o cliente.

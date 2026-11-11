@@ -41,6 +41,12 @@ Agosto de 2026
 
 # GSF-05 — Segurança Multi-Tenant
 
+### Administração ministerial e atuação — 2C2B2-5A
+
+A atuação ministerial precisa ser revalidada pelo resolver e corresponder ao Ministério do perfil do operador. Ela não substitui o filtro do tenant nos usuários/perfis, igrejas, convites, solicitações, hierarquia e logs. Admin do Ministério A com atuação Admin A continua sem acesso a objetos do Ministério B. A consulta do usuário auditado também é limitada ao Ministério antes da busca por PK, salvo superuser técnico.
+
+Papéis acumulados não ampliam uma atuação local/Membro para administração ministerial. O contexto somente restringe a autorização canônica; as proteções D1–D5 permanecem aplicáveis. Não há integração integral de EBD ou equipes locais nesta fase.
+
 > "No GereIgreja, o isolamento entre organizações não é apenas uma regra de negócio. É uma fronteira de segurança que deve ser preservada em toda consulta, operação, integração, tarefa e resposta da plataforma."
 
 ---

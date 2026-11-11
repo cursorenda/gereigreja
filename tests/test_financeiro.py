@@ -10620,6 +10620,10 @@ class GestaoDepartamentosViewTest(BaseFinanceiroTestCase):
 
         grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
         self.user.groups.add(grupo_admin)
+        # O teste administra a estrutura; o papel acumulado não seleciona atuação.
+        session = self.client.session
+        session['contexto_atuacao'] = f'admin-ministerio:ministerio:{self.ministerio.pk}'
+        session.save()
 
     def test_get_renderiza_pagina_departamentos(self):
         response = self.client.get(reverse('configuracao:gestao_departamentos'))

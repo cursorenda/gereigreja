@@ -14,6 +14,14 @@ from financeiro.models import DepartamentoCaixa, DepartamentoFinanceiro, FundoDe
 from financeiro.services import DepartamentoFinanceiroService
 
 
+def _login_com_contexto(client, usuario):
+    client.force_login(usuario)
+    if usuario.groups.filter(name=ADMIN_MINISTERIO).exists() or Ministerio.objects.filter(administrador_principal=usuario).exists():
+        session = client.session
+        session["contexto_atuacao"] = f"admin-ministerio:ministerio:{usuario.perfil.ministerio_id}"
+        session.save()
+
+
 class DepartamentoMinisterialTests(TestCase):
     def setUp(self):
         self.admin = get_user_model().objects.create_user(username='admin-departamentos-ministeriais')
@@ -30,7 +38,7 @@ class DepartamentoMinisterialTests(TestCase):
         grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
         self.admin.groups.add(grupo_admin)
         self.admin.refresh_from_db()
-        self.client.force_login(self.admin)
+        _login_com_contexto(self.client, self.admin)
 
     def test_codigo_e_unico_por_ministerio_mas_repetivel_em_outro(self):
         DepartamentoMinisterial.objects.create(
@@ -145,7 +153,7 @@ class DepartamentoMinisterialTests(TestCase):
         usuario_local = get_user_model().objects.create_user(username='usuario-local-departamentos')
         perfil = PerfilUsuario.objects.create(user=usuario_local, ministerio=self.ministerio)
         perfil.igrejas_permitidas.add(self.igreja)
-        self.client.force_login(usuario_local)
+        _login_com_contexto(self.client, usuario_local)
 
         response = self.client.post(
             reverse('configuracao:gestao_departamentos_ministeriais'),
@@ -172,7 +180,9 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         )
         PerfilUsuario.objects.create(user=administrador, ministerio=self.ministerio)
         self.igreja = Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Igreja Local')
-        self.outra_igreja = Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Outra Igreja')
+        outro_admin = get_user_model().objects.create_user(username='admin-tenant-estrutural')
+        outro_ministerio = Ministerio.objects.create(nome_fantasia='Tenant estrutural externo', administrador_principal=outro_admin, ativo=True)
+        self.outra_igreja = Igreja.objects.create(ministerio=outro_ministerio, nome_igreja='Outra Igreja')
         self.definicao = DepartamentoMinisterial.objects.create(
             ministerio=self.ministerio,
             codigo='JOVENS',
@@ -184,10 +194,12 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         perfil.igrejas_permitidas.add(self.igreja)
         grupo, _ = Group.objects.get_or_create(name=SECRETARIO_LOCAL)
         self.usuario_local.groups.add(grupo)
+        # Gestão estrutural exige atuação Admin; o papel local permanece acumulado.
+        self.usuario_local.groups.add(Group.objects.get_or_create(name=ADMIN_MINISTERIO)[0])
         self.usuario_local.refresh_from_db()
         self.assertTrue(self.usuario_local.groups.filter(name=SECRETARIO_LOCAL).exists())
         self.url = reverse('configuracao:gestao_departamentos')
-        self.client.force_login(self.usuario_local)
+        _login_com_contexto(self.client, self.usuario_local)
 
     def _ativar(self, definicao=None, igreja=None):
         return self.client.post(
@@ -220,7 +232,7 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Departamento.objects.filter(igreja=self.igreja, codigo_interno='MULHERES').exists())
 
-    def test_secretario_local_ativa_uma_unica_instancia_sem_recursos_financeiros(self):
+    def test_admin_context_ativa_uma_unica_instancia_sem_recursos_financeiros(self):
         antes = {
             'financeiros': DepartamentoFinanceiro.objects.count(),
             'fundos': FundoDepartamental.objects.count(),
@@ -266,7 +278,7 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         self.assertFalse(Departamento.objects.filter(igreja=self.igreja, codigo_interno='NOVO_LOCAL').exists())
 
     def test_admin_tambem_nao_cria_departamento_pela_gestao_local(self):
-        self.client.force_login(self.ministerio.administrador_principal)
+        _login_com_contexto(self.client, self.ministerio.administrador_principal)
 
         response = self.client.post(
             self.url,
@@ -353,7 +365,7 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
             response = self.client.get(self.url)
         self.assertNotContains(response, 'dp-financeiro-capacidade')
 
-        self.client.force_login(self.ministerio.administrador_principal)
+        _login_com_contexto(self.client, self.ministerio.administrador_principal)
         with patch('configuracao.views.user_can_access_page', return_value=False):
             response = self.client.get(self.url)
         self.assertNotContains(response, 'dp-financeiro-capacidade')
@@ -363,7 +375,7 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         perfil.igrejas_permitidas.add(self.igreja)
         grupo, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         pastor.groups.add(grupo)
-        self.client.force_login(pastor)
+        _login_com_contexto(self.client, pastor)
         with patch('configuracao.views.user_can_access_page', side_effect=lambda user, chave, **kwargs: chave == 'financeiro'):
             response = self.client.get(self.url)
         self.assertContains(response, 'dp-financeiro-capacidade')
@@ -376,7 +388,7 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
             DepartamentoCapacidade.objects.count(),
         )
         administrador = self.ministerio.administrador_principal
-        self.client.force_login(administrador)
+        _login_com_contexto(self.client, administrador)
 
         response = self._ativar()
 
@@ -400,7 +412,7 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         perfil = PerfilUsuario.objects.create(user=usuario, ministerio=self.ministerio)
         perfil.igrejas_permitidas.add(self.igreja)
         self.client.logout()
-        self.client.force_login(usuario)
+        _login_com_contexto(self.client, usuario)
 
         response = self._ativar()
 
