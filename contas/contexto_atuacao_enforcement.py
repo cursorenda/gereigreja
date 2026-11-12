@@ -42,6 +42,7 @@ _PAGINAS_POR_TIPO = {
     'superintendente-ebd': frozenset({'escola_biblica', 'escola_biblica_professor'}),
     'secretaria-ebd': frozenset({'escola_biblica', 'escola_biblica_professor'}),
     'professor-ebd': frozenset({'escola_biblica_professor'}),
+    'equipe-eventos': frozenset({'eventos'}),
 }
 _PAGINAS_INTEGRADAS = frozenset().union(*_PAGINAS_POR_TIPO.values())
 

@@ -41,6 +41,21 @@ Agosto de 2026
 
 # GSF-04 — Autorização e Controle de Acesso
 
+### Atuação Equipe de Eventos — 2C2B2-5B2
+
+`equipe-eventos` é local por igreja e compatível somente com a page key `eventos`.
+User/Ministério ativos e coerentes, Group exato, perfil e igreja explicitamente
+permitida devem satisfazer a policy canônica antes da restrição de atuação.
+A sessão guarda chave rederivada, não permissões. Revogação ou mudança incompatível
+de igreja invalida a atuação; chave manipulada não concede acesso.
+
+O enforcement central e os filtros 5S1 existentes protegem CRUD, presença,
+exportação e os AJAX de Eventos. GET navegacional sem atuação abre o seletor;
+POST e endpoints não navegacionais negam antes das escritas e não recebem HTML
+do seletor. Admin acumulado não amplia o recorte local nem abre administração
+ministerial. Menu é apresentação, nunca fronteira de autorização. Não há mudança
+das policies, de EBD ou de Pessoa, nem integração de outras equipes nesta fase.
+
 ### Atuações locais EBD — 2C2B2-5B1
 
 As page keys `escola_biblica` e `escola_biblica_professor` aplicam policy canônica

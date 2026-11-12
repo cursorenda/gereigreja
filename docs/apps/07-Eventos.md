@@ -386,6 +386,39 @@ A documentação do sistema híbrido de participantes registra explicitamente fi
 
 # 18. Permissões e Segurança
 
+## Equipe de Eventos sob atuação local — 2C2B2-5B2
+
+O catálogo integra `equipe-eventos:igreja:<id>`, um card por igreja, sem vínculo
+com um Evento específico. Exige User ativo, Ministério ativo/coerente, Group
+exato `Equipe de Eventos`, perfil do próprio usuário, igreja explicitamente
+permitida do mesmo Ministério e policy canônica `eventos` favorável. Group ou
+stable key isolados não concedem atuação nem autorização.
+
+O destino existente é `eventos:lista_eventos`. Ativar sincroniza a igreja ativa;
+trocar para outra igreja ou limpar a seleção invalida a atuação local. A chave
+de sessão é revalidada no resolver por request. Remover Group/igreja, desativar
+User/Ministério ou negar a policy remove a elegibilidade. Uma atuação total
+autoativa no login; múltiplas igrejas/atuações produzem cards distintos e seleção.
+
+A atuação admite somente a page key `eventos`. A policy permanece independente
+do contexto e é avaliada antes dele. A restrição central exige compatibilidade
+com a igreja ativa, reutilizando o escopo de objeto e formulário fechado na
+5S1. Lista, detalhe, criação, edição, exclusão, presença e exportação mantêm seus
+controles existentes. Admin acumulado sob Equipe de Eventos não amplia o recorte
+para outra igreja nem abre administração ministerial. A compatibilidade anterior
+de outras atuações com Eventos permanece existente.
+
+GET navegacional sem atuação válida segue ao seletor; POST nega antes de escrita.
+Os quatro endpoints AJAX (convidados, responsáveis, contagem e listagem por
+critérios) usam a mesma page key com negação não navegacional, sem seletor HTML.
+Parâmetros de igreja não ampliam o recorte; responsáveis fora dele conservam a
+resposta vazia com erro existente. Menu reflete a atuação, mas URL direta também
+é protegida pelo backend. Superuser e o tratamento existente do Demo permanecem.
+
+Não há alteração de EBD, Pessoa, middleware ou migrations. Recepção, Mídia,
+Regional e Departamento continuam fora desta fase, com inconsistência
+departamental pendente e sem declaração de enforcement completo.
+
 Nas rotas corrigidas pela Fase 2C2B2-5S1, edição, exclusão, presença, detalhe e exportação resolvem o Evento a partir de queryset previamente limitado às igrejas canônicas do operador/request. Autocompletes e critérios aplicam o mesmo escopo no servidor, sem fallback global por ausência de igreja. O formulário restringe igrejas e convidados; parâmetros enviados pelo navegador não ampliam esse escopo. A policy `eventos` e sua restrição central existente continuam obrigatórias. Esta fase não cria uma atuação específica de Eventos.
 
 A autorização deve ser validada no backend.

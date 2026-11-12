@@ -302,6 +302,20 @@ exige arquitetura futura de vínculo explícito. EBD deixa de ser pendência ger
 do catálogo; Eventos, Regional, Mídia, Recepção e Departamento continuam fora
 desta fase e o enforcement completo não está entregue.
 
+### Equipe de Eventos — 2C2B2-5B2
+
+O catálogo passa a integrar `equipe-eventos:igreja:<id>`, derivado de Group exato,
+perfil do User, vínculo explícito de igreja no mesmo Ministério e policy de
+Eventos. Há um card por igreja autorizada, com destino à lista de Eventos.
+Ativação sincroniza a igreja; troca/limpeza invalida a atuação local. Revogações
+são rederivadas no servidor. A seleção segue as regras existentes de uma ou
+múltiplas atuações totais.
+
+Sob essa atuação, Admin acumulado não amplia Eventos para outras igrejas nem
+permite administração ministerial. A atuação apenas restringe autorização
+canônica. EBD permanece intacto e Recepção, Mídia, Regional e Departamento
+continuam pendentes. Ver [Eventos](07-Eventos.md#18-permissões-e-segurança).
+
 # 7. Grupos de Permissão
 
 Grupos representam papéis de autorização do sistema.

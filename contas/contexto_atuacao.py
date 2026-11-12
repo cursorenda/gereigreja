@@ -14,6 +14,7 @@ from core.utils import get_igrejas_selecionaveis
 
 from .constants import (
     ADMIN_MINISTERIO,
+    EQUIPE_EVENTOS,
     GRUPOS_TODOS,
     LIDERANCA_FINANCEIRA,
     LIDERANCA_SECRETARIA,
@@ -54,6 +55,7 @@ _PAPEIS_LOCAIS = (
     (PASTOR_LOCAL, 'pastor-local', 'Pastor Local', 'dashboard_secretaria', 'secretaria:index'),
     (SECRETARIO_LOCAL, 'secretario-local', 'Secretário Local', 'dashboard_secretaria', 'secretaria:index'),
     (TESOUREIRO, 'tesoureiro', 'Tesoureiro', 'financeiro', 'financeiro:painel_financeiro'),
+    (EQUIPE_EVENTOS, 'equipe-eventos', 'Equipe de Eventos', 'eventos', 'eventos:lista_eventos'),
 )
 
 
@@ -235,7 +237,7 @@ def resolver_contextos_atuacao(user):
             'Tesouraria Ministerial', 'financeiro:painel_lideranca_financeiro',
         ))
 
-    # Regional e equipes permanecem fora da integração.
+    # Regional e demais equipes permanecem fora da integração.
     contextos.extend(_contextos_locais(user, perfil, ministerio, papeis))
     contextos.extend(_contextos_ebd(user, perfil, ministerio, papeis))
     contextos.extend(_contextos_departamentais(user, pessoa, ministerio))
