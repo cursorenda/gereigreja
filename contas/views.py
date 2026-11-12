@@ -97,7 +97,7 @@ class RoleAwareLoginView(LoginView):
         if len(contextos) == 1:
             contexto = ativar_contexto_atuacao(self.request, contextos[0].chave)
             if contexto is not None:
-                return reverse(contexto.destino)
+                return contexto.url_destino
         if contextos:
             return reverse('contas:contexto_atuacao')
 

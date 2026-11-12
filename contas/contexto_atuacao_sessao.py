@@ -1,6 +1,6 @@
 """Ativação e leitura do contexto de atuação na sessão."""
 
-from django.urls import NoReverseMatch, reverse
+from django.urls import NoReverseMatch
 
 from .contexto_atuacao import obter_contexto_atuacao, resolver_contextos_atuacao
 
@@ -10,7 +10,7 @@ CONTEXTO_MEMBRO_PESSOA_SESSION_KEY = 'contexto_membro_pessoa'
 TIPOS_EBD_LOCAIS = frozenset({'superintendente-ebd', 'secretaria-ebd', 'professor-ebd'})
 _TIPOS_LOCAIS = frozenset({'pastor-local', 'secretario-local', 'tesoureiro', 'equipe-eventos'}) | TIPOS_EBD_LOCAIS
 _TIPOS_INTEGRADOS = _TIPOS_LOCAIS | {
-    'admin-ministerio', 'secretaria-ministerial', 'tesouraria-ministerial', 'membro',
+    'admin-ministerio', 'secretaria-ministerial', 'tesouraria-ministerial', 'membro', 'departamento',
 }
 
 
@@ -22,11 +22,15 @@ def _contexto_integrado(contexto):
         or contexto.escopo_id != contexto.igreja_id
     ):
         return False
+    if contexto.tipo == 'departamento' and (
+        contexto.escopo_tipo != 'departamento' or not contexto.departamento_id
+        or contexto.escopo_id != contexto.departamento_id
+    ):
+        return False
     try:
-        reverse(contexto.destino)
+        return bool(contexto.url_destino)
     except NoReverseMatch:
         return False
-    return True
 
 
 def contextos_integrados(user):

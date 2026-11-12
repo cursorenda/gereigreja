@@ -41,6 +41,7 @@ _PAGINAS_POR_TIPO = {
     'secretario-local': _SECRETARIA_LOCAL | _PAGINAS_OPERACIONAIS,
     'tesoureiro': frozenset({'financeiro'}),
     'membro': frozenset({'portal_membro'}),
+    'departamento': frozenset(),  # Hub pessoal possui guard próprio; nenhum módulo operacional.
     'superintendente-ebd': frozenset({'escola_biblica', 'escola_biblica_professor'}),
     'secretaria-ebd': frozenset({'escola_biblica', 'escola_biblica_professor'}),
     'professor-ebd': frozenset({'escola_biblica_professor'}),
@@ -58,7 +59,7 @@ def restringir_acesso_com_contexto(request, page_key):
     contexto = obter_contexto_atuacao_ativo(request)
     if contexto is None:
         return AcessoComContexto.SEM_CONTEXTO
-    if contexto.igreja_id is not None and getattr(
+    if contexto.escopo_tipo == 'igreja' and contexto.igreja_id is not None and getattr(
         getattr(request, 'igreja_ativa', None), 'pk', None,
     ) != contexto.igreja_id:
         limpar_contexto_atuacao(request)

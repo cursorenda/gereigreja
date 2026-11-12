@@ -690,6 +690,11 @@ def _usuario_pode_operar_equipe_departamento(user):
 @user_passes_test_or_403(_usuario_pode_gerir_departamentos_locais)
 def gestao_departamentos(request):
     """Tela operacional para gerir departamentos da igreja e habilitacao financeira por departamento."""
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+
+    contexto = obter_contexto_atuacao_ativo(request)
+    if contexto is not None and contexto.tipo == 'departamento':
+        raise PermissionDenied('A atuação Departamento permite somente o Hub pessoal de leitura.')
     # A operação de equipes compartilha esta URL, mas sua integração contextual
     # fica para B5B. Preservar seus guards e o escopo local atuais.
     operacao_equipe = request.method == 'POST' and request.POST.get('action') in {
@@ -2015,6 +2020,10 @@ def meus_departamentos(request):
 @require_GET
 def hub_departamento(request, departamento_id):
     """Hub readonly resolvido exclusivamente pelo vinculo ativo do usuario."""
+    from contas.contexto_atuacao_enforcement import AcessoComContexto, restringir_acesso_com_contexto
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+
+    contexto = obter_contexto_atuacao_ativo(request)
     pessoa = getattr(request.user, 'membro_secretaria', None)
     if pessoa is None:
         raise Http404()
@@ -2025,6 +2034,8 @@ def hub_departamento(request, departamento_id):
             membro=pessoa,
             data_fim__isnull=True,
             departamento_id=departamento_id,
+            departamento__ativo=True,
+            departamento__igreja_id=pessoa.igreja_id,
         )
         .select_related('departamento__igreja__ministerio', 'cargo')
         .prefetch_related(
@@ -2037,6 +2048,13 @@ def hub_departamento(request, departamento_id):
     )
     departamento = vinculo.departamento
     igreja = departamento.igreja
+    if contexto is None:
+        return redirect('contas:contexto_atuacao')
+    if (
+        contexto.tipo != 'departamento' or contexto.departamento_id != departamento.pk
+        or contexto.ministerio_id != igreja.ministerio_id
+    ):
+        raise PermissionDenied('A atuação ativa não permite acessar este Hub departamental.')
     capacidades = departamento.capacidades_ativas_hub
     capacidades_codigos = {capacidade.capacidade for capacidade in capacidades}
 
@@ -2067,7 +2085,7 @@ def hub_departamento(request, departamento_id):
                 pagina,
                 request=request,
                 igreja=igreja,
-            ):
+            ) and restringir_acesso_com_contexto(request, pagina) is AcessoComContexto.PERMITIDO:
                 atalhos_igreja.append({'rotulo': rotulo, 'url': reverse(rota)})
 
     atalhos_financeiros = []
@@ -2082,6 +2100,7 @@ def hub_departamento(request, departamento_id):
             request=request,
             igreja=igreja,
         )
+        and restringir_acesso_com_contexto(request, 'financeiro') is AcessoComContexto.PERMITIDO
     ):
         from financeiro.models import DepartamentoFinanceiro
 

@@ -604,6 +604,20 @@ A escolha deverá seguir a arquitetura real do GereIgreja.
 
 ## 21.1 Restrição de entrada por Contexto de Atuação
 
+**Departamento pessoal 5C2:** `departamento:departamento:<id>` é uma atuação de
+leitura, rederivada de Pessoa/User e vínculo ativo em Departamento válido do
+mesmo tenant e igreja canônica. A sessão contém somente a chave; os argumentos
+da destination são definidos no servidor. O Hub exige atuação do Departamento
+solicitado e vínculo próprio, nega outro alvo e não concede páginas operacionais,
+gestão de equipes ou administração ministerial. Cargo, capabilities e Admin
+acumulados não ampliam essa atuação. A policy canônica continua independente de
+contexto. Destinations anteriores e permissões do User são preservadas.
+
+A atuação organizacional preserva a igreja administrativa existente; a igreja
+do Departamento identifica o vínculo pessoal, sem sincronização implícita. O Hub
+é GET-only, sem API pessoal própria. Menu e atalhos não substituem os guards do
+backend. O fechamento departamental não declara enforcement transversal completo.
+
 **Fechamento transversal 5C1:** Recepção, impressão de pessoas e Central de
 Visitação intersectam a autorização canônica com a atuação revalidada. Papéis
 Pastor/Admin acumulados não permitem sair da atuação Equipe Eventos. A Visitação

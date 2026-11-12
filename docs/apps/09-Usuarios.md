@@ -348,6 +348,29 @@ Não há novos tipos Recepção, Mídia ou Regional. Departamento continua deriv
 não ativável e pendente de fechamento próprio. O catálogo e as integrações EBD e
 Eventos são preservados. `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False`.
 
+### Departamento pessoal/read-only — 2C2B2-5C2
+
+O contexto existente `departamento:departamento:<id>` passa a ser aceito na
+sessão. Ele é derivado de vínculo pessoal ativo em Departamento válido, com
+Pessoa, igreja e Ministério coerentes. Cargo e capacidades não concedem acesso
+administrativo. Cada vínculo elegível produz card próprio, identificado como
+**Pessoal · somente leitura**, com destination parametrizada para seu Hub.
+
+O próprio objeto de contexto fornece os argumentos da URL; destinos anteriores
+sem parâmetros são preservados. A ativação guarda somente a chave e mantém a
+igreja administrativa atual. A regra de uma atuação total autoativada e múltiplas
+atuações selecionáveis também se aplica a Departamento.
+
+O Hub exige a atuação Departamento do alvo e vínculo revalidado. URL direta de
+outro Departamento não é autorizada pelo conhecimento do ID nem por outro vínculo
+ativo. Revogações invalidam a chave. Admin/Pastor/Secretário acumulados não
+permitem administração ou gestão de equipe sob essa atuação; selecionar uma
+atuação administrativa legítima preserva a autorização canônica correspondente.
+O menu e os atalhos refletem a restrição, com verificação independente no backend.
+
+`DEPARTMENT_CONTEXT_CLOSURE_PENDING=False`. Esta entrega preserva a 5C1 e mantém
+`FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False`, aguardando auditoria final própria.
+
 # 7. Grupos de Permissão
 
 Grupos representam papéis de autorização do sistema.

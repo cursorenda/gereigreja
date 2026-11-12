@@ -25,7 +25,7 @@ def selecionar_contexto_atuacao(request):
     if request.method == 'POST':
         contexto = ativar_contexto_atuacao(request, request.POST.get('chave'))
         if contexto is not None:
-            return redirect(contexto.destino)
+            return redirect(contexto.url_destino)
         messages.error(request, 'Essa atuação não está disponível. Escolha uma atuação válida.')
         return redirect('contas:contexto_atuacao')
 

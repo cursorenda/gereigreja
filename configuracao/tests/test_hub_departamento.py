@@ -80,6 +80,10 @@ class HubDepartamentoTests(TestCase):
             criado_por=self.user,
         )
         self.url = reverse('configuracao:hub_departamento', args=[self.departamento.pk])
+        self.client.force_login(self.user)
+        session = self.client.session
+        session['contexto_atuacao'] = f'departamento:departamento:{self.departamento.pk}'
+        session.save()
 
     def _ativar_capacidade(self, capacidade, departamento=None):
         DepartamentoCapacidade.objects.update_or_create(
@@ -115,6 +119,8 @@ class HubDepartamentoTests(TestCase):
         )
         self.client.force_login(self.user)
         for departamento in (self.departamento_b, self.departamento_c):
+            departamento.nome_exibicao = f'Nome exclusivo do alvo alheio {departamento.pk}'
+            departamento.save(update_fields=['nome_exibicao'])
             response = self.client.get(reverse('configuracao:hub_departamento', args=[departamento.pk]))
             self.assertEqual(response.status_code, 404)
             self.assertNotContains(response, departamento.nome_exibicao, status_code=404)
@@ -150,7 +156,7 @@ class HubDepartamentoTests(TestCase):
             negado_politica = self.client.get(self.url)
         self.assertEqual(negado_politica.context['atalhos_financeiros'], [])
 
-    def test_financeiro_autorizado_usa_somente_contexto_resolvido_do_departamento(self):
+    def test_contexto_pessoal_nao_expoe_atalhos_financeiros_mesmo_com_policy(self):
         self._ativar_capacidade(DepartamentoCapacidade.FINANCEIRO)
         financeiro = DepartamentoFinanceiro.objects.get(departamento=self.departamento)
         financeiro_alheio = DepartamentoFinanceiro.objects.get(departamento=self.departamento_b)
@@ -161,9 +167,10 @@ class HubDepartamentoTests(TestCase):
         with patch('configuracao.views.user_can_access_page', return_value=True):
             response = self.client.get(self.url)
         fundo_id = financeiro.fundo_departamental_id
-        self.assertContains(response, f'{reverse("financeiro:lista_receitas")}?fundo_filtro={fundo_id}')
-        self.assertContains(response, f'{reverse("financeiro:lista_despesas")}?fundo_filtro={fundo_id}')
-        self.assertContains(response, f'dept_filtro={financeiro.pk}')
+        self.assertEqual(response.context['atalhos_financeiros'], [])
+        self.assertNotContains(response, f'{reverse("financeiro:lista_receitas")}?fundo_filtro={fundo_id}')
+        self.assertNotContains(response, f'{reverse("financeiro:lista_despesas")}?fundo_filtro={fundo_id}')
+        self.assertNotContains(response, f'dept_filtro={financeiro.pk}')
         self.assertNotContains(response, f'dept_filtro={financeiro_alheio.pk}')
 
     def test_financeiro_nao_aparece_fora_do_contexto_ativo(self):
@@ -190,6 +197,7 @@ class HubDepartamentoTests(TestCase):
         request = RequestFactory().get(self.url)
         request.user = get_user_model().objects.get(pk=self.user.pk)
         SessionMiddleware(lambda req: None).process_request(request)
+        request.session['contexto_atuacao'] = f'departamento:departamento:{self.departamento.pk}'
         request.igrejas_permitidas = Igreja.objects.filter(pk=self.igreja_a.pk)
         request.igreja_ativa = self.igreja_a
         with patch('configuracao.views.user_can_access_page', return_value=True), patch(
@@ -197,7 +205,7 @@ class HubDepartamentoTests(TestCase):
         ) as renderizar:
             hub_departamento(request, self.departamento.pk)
         atalhos = renderizar.call_args.args[2]['atalhos_igreja']
-        self.assertEqual({item['rotulo'] for item in atalhos}, {'Pessoas', 'Agenda', 'Eventos', 'Comunicacao'})
+        self.assertEqual(atalhos, [])
 
         request.igreja_ativa = self.igreja_b
         with patch('configuracao.views.user_can_access_page', return_value=True), patch(
@@ -220,7 +228,7 @@ class HubDepartamentoTests(TestCase):
         self.assertContains(response, f'name="igreja_id_selector" value="{self.igreja_a.pk}"')
         self.assertContains(response, f'name="next" value="{self.url}"')
 
-    def test_mesma_igreja_mantem_atalhos_e_nao_exibe_acao_de_troca(self):
+    def test_mesma_igreja_nao_expoe_atalhos_operacionais_na_atuacao_pessoal(self):
         self._ativar_capacidade(DepartamentoCapacidade.AGENDA)
         self.client.force_login(self.user)
         session = self.client.session
@@ -228,7 +236,9 @@ class HubDepartamentoTests(TestCase):
         session.save()
         with patch('configuracao.views.user_can_access_page', return_value=True):
             response = self.client.get(self.url)
-        self.assertContains(response, 'Recursos autorizados da igreja')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context['atalhos_igreja'], [])
+        self.assertNotContains(response, 'Recursos autorizados da igreja')
         self.assertNotContains(response, 'Acessar recursos na Igreja')
 
     def test_outra_igreja_nao_selecionavel_e_vinculo_sozinho_nao_oferecem_troca(self):
@@ -290,7 +300,7 @@ class HubDepartamentoTests(TestCase):
         self.assertEqual(MembroCargo.objects.count(), membro_cargo_antes)
         self.assertEqual(list(DepartamentoVinculo.objects.values_list('pk', 'data_fim')), vinculos_antes)
 
-    def test_admin_usa_escopo_aditivo_por_tipo_de_igreja_e_papel_local(self):
+    def test_admin_departamental_nao_recebe_atalhos_nem_vinculos_incoerentes(self):
         admin = get_user_model().objects.create_user(username='admin-tipos-hub')
         perfil_admin = PerfilUsuario.objects.create(user=admin, ministerio=self.ministerio_a)
         grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
@@ -337,10 +347,14 @@ class HubDepartamentoTests(TestCase):
                 departamento = departamentos[tipo_igreja]
                 session = self.client.session
                 session['igreja_ativa_id'] = departamento.igreja_id
+                session['contexto_atuacao'] = f'departamento:departamento:{departamento.pk}'
                 session.save()
                 response = self.client.get(reverse('configuracao:hub_departamento', args=[departamento.pk]))
-                self.assertEqual(response.status_code, 200)
-                self.assertEqual(bool(response.context['atalhos_igreja']), esperado)
+                if departamento.igreja_id == pessoa_admin.igreja_id:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.context['atalhos_igreja'], [])
+                else:
+                    self.assertEqual(response.status_code, 404)
 
         admin.groups.add(grupo_pastor)
         perfil_admin.igrejas_permitidas.add(congregacao)
@@ -349,8 +363,7 @@ class HubDepartamentoTests(TestCase):
         session.save()
         with patch('configuracao.views.user_can_access_page', return_value=True):
             response = self.client.get(reverse('configuracao:hub_departamento', args=[departamentos['congregacao'].pk]))
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context['atalhos_igreja'])
+        self.assertEqual(response.status_code, 404)
 
     def test_botao_troca_contexto_admin_exige_escopo_operacional_local(self):
         admin = get_user_model().objects.create_user(username='admin-troca-contexto-hub')
@@ -404,20 +417,19 @@ class HubDepartamentoTests(TestCase):
             response = self.client.get(
                 reverse('configuracao:hub_departamento', args=[departamentos[tipo_igreja].pk])
             )
-            self.assertEqual(response.status_code, 200)
-            self.assertFalse(response.context['pode_trocar_contexto_igreja'])
+            self.assertEqual(response.status_code, 404)
 
         admin.groups.add(grupo_pastor)
         perfil_admin.igrejas_permitidas.add(congregacao)
         response = self.client.get(
             reverse('configuracao:hub_departamento', args=[departamentos['congregacao'].pk])
         )
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(response.context['pode_trocar_contexto_igreja'])
+        self.assertEqual(response.status_code, 404)
 
     def test_queries_da_view_isolada_nao_crescem_com_capacidades(self):
         request = RequestFactory().get(self.url)
         request.user = get_user_model().objects.get(pk=self.user.pk)
+        request.session = {'contexto_atuacao': f'departamento:departamento:{self.departamento.pk}'}
         SessionMiddleware(lambda req: None).process_request(request)
         request.igreja_ativa = self.igreja_a
         request.igrejas_permitidas = Igreja.objects.filter(pk=self.igreja_a.pk)

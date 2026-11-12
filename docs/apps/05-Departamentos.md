@@ -120,7 +120,7 @@ A auditoria de agosto de 2026 identificou custo transversal no middleware, menu,
 
 ## 11. Hub Operacional do Departamento V1
 
-O Hub é uma tela pessoal, somente leitura, acessível exclusivamente por um `DepartamentoVinculo` ativo da Pessoa autenticada. O identificador do departamento na URL é apenas candidato: Departamento, Igreja e Ministério são derivados do vínculo encontrado no backend. Um vínculo encerrado ou pertencente a outra Pessoa resulta em resposta não reveladora de recurso.
+O Hub é uma tela pessoal, somente leitura, acessível por um `DepartamentoVinculo` ativo da Pessoa autenticada e pela atuação Departamento correspondente, revalidada no servidor. O identificador na URL é apenas candidato: Departamento, Igreja e Ministério são derivados do vínculo. Vínculo encerrado, outra Pessoa, Departamento inativo ou identidade de igreja incompatível não autorizam o acesso. Uma atuação de outro Departamento é negada mesmo quando a Pessoa tem ambos os vínculos.
 
 - capacidades são informações organizacionais e não concedem acesso;
 - Cargo e `DepartamentoVinculo` não concedem grupos, módulos ou permissões;
@@ -137,5 +137,33 @@ O Hub é uma tela pessoal, somente leitura, acessível exclusivamente por um `De
 - não há equipe, métricas, próximos eventos ou operações de escrita nesta versão.
 
 ## 12. Princípios finais
+
+### Contexto pessoal Departamento — 2C2B2-5C2
+
+A chave `departamento:departamento:<id>` representa somente o Hub pessoal. Sua
+fonte é User ativo, acesso global vigente, Pessoa vinculada ao próprio User e
+vínculo ativo em Departamento válido da mesma igreja e Ministério. Definição
+ministerial associada deve estar ativa e no mesmo tenant. A regra de datas
+permanece a do domínio: `data_fim IS NULL` significa ativo; uma data final
+preenchida encerra o vínculo inclusive quando futura. Não há mudança no modelo.
+
+A sessão guarda a chave mínima. O contexto fornece os argumentos da destination
+`configuracao:hub_departamento`, incluindo `departamento_id`. Um único contexto
+total autoativa no login; múltiplos apresentam seleção normal. Encerramento do
+vínculo, remoção de Pessoa/User, inativação ou incoerência de tenant invalidam a
+atuação em nova requisição. Sem atuação válida, navegação ao próprio Hub segue
+para o seletor; o Hub aceita somente GET e não tem API pessoal JSON/AJAX.
+
+Departamento tem igreja canônica, mas sua atuação é organizacional e não é uma
+atuação operacional local de igreja. Ativação e Hub preservam `igreja_ativa_id`;
+eventual troca continua explícita no seletor canônico. O Hub pessoal não exibe
+atalhos incompatíveis com a atuação, mesmo com Cargo, capabilities ou Admin
+acumulados. Operações financeiras e gestão de equipes exigem suas próprias
+policies e atuação compatível, fora desse Hub. A atuação Admin Ministério
+continua funcional quando explicitamente selecionada e autorizada.
+
+O tipo já derivado passa a ser ativável; nenhum tipo novo é criado. Fechamento
+departamental entregue, com `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False` até a
+auditoria final transversal.
 
 O vínculo departamental representa organização e histórico local. Ele não representa autorização. Toda operação deverá combinar papel autorizado, escopo explícito de igreja e validação do objeto no backend.

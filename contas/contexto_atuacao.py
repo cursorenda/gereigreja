@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 
 from django.contrib.auth import get_user_model
+from django.db.models import Q
+from django.urls import reverse
 
 from configuracao.models import DepartamentoVinculo, Ministerio
 from configuracao.services_assinatura import (
@@ -43,10 +45,19 @@ class ContextoAtuacao:
     igreja_id: int | None = None
     departamento_id: int | None = None
     subtitulo: str | None = None
+    argumentos_destino: tuple[tuple[str, int], ...] = ()
 
     @property
     def chave(self):
         return f'{self.tipo}:{self.escopo_tipo}:{self.escopo_id}'
+
+    @property
+    def destino_kwargs(self):
+        return dict(self.argumentos_destino)
+
+    @property
+    def url_destino(self):
+        return reverse(self.destino, kwargs=self.destino_kwargs)
 
 
 # A ordem do catálogo define a prioridade. Igrejas e departamentos são
@@ -125,10 +136,15 @@ def _contextos_locais(user, perfil, ministerio, papeis):
 
 
 def _contextos_departamentais(user, pessoa, ministerio):
-    if not pessoa:
+    if not pessoa or pessoa.usuario_id != user.pk:
         return
     vinculos = DepartamentoVinculo.objects.filter(
         membro=pessoa, data_fim__isnull=True, departamento__igreja__ministerio=ministerio,
+        departamento__igreja_id=pessoa.igreja_id, departamento__ativo=True,
+    ).filter(
+        Q(departamento__departamento_ministerial__isnull=True)
+        | Q(departamento__departamento_ministerial__ministerio=ministerio,
+            departamento__departamento_ministerial__ativo=True),
     ).select_related('departamento__igreja').order_by('departamento_id')
     for vinculo in vinculos:
         departamento = vinculo.departamento
@@ -136,8 +152,9 @@ def _contextos_departamentais(user, pessoa, ministerio):
             tipo='departamento', papel='Departamento',
             escopo_tipo='departamento', escopo_id=departamento.pk,
             ministerio_id=ministerio.pk, igreja_id=departamento.igreja_id,
-            departamento_id=departamento.pk, titulo=departamento.nome_exibicao,
+            departamento_id=departamento.pk, titulo=f'Departamento — {departamento.nome_exibicao}',
             subtitulo=departamento.igreja.nome_igreja, destino='configuracao:hub_departamento',
+            argumentos_destino=(('departamento_id', departamento.pk),),
         )
 
 
