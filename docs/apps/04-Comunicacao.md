@@ -192,6 +192,31 @@ A interface segue o GereIgreja Design System, com sidebar lateral, breadcrumbs e
 
 # 7. Segurança e Permissões
 
+### Gestão de Avisos sob atuação efetiva — 2C2B2-5D1
+
+Criação, edição e exclusão exigem a policy `comunicacao` e a atuação revalidada.
+Admin/Secretaria ministeriais podem gerir avisos do próprio Ministério, incluindo
+avisos globais, conforme autorização canônica. A igreja administrativa selecionada
+não transforma essa atuação ministerial em local.
+
+Pastor Local e Secretário Local podem gerir somente avisos exclusivos da igreja
+de sua atuação. Não podem criar destinatários de outra igreja, aviso global nem
+editar/excluir aviso global ou compartilhado com outra igreja, mesmo com Admin
+acumulado. O objeto é buscado em queryset de tenant/escopo antes de abrir o
+formulário. O backend revalida os destinatários do POST antes da gravação; o form
+também recebe apenas as igrejas autorizadas e exige destinatário no escopo local.
+Autores selecionáveis são staff do mesmo tenant; a autoria não concede permissão.
+
+Criação do Aviso e gravação de seus destinos são atômicas. A notificação de novo
+aviso ocorre após o commit, usando os destinatários finais: aviso direcionado só
+notifica perfis do tenant com igreja permitida ou Pessoa vinculada à igreja alvo;
+aviso global preserva o público do Ministério. Falha na gravação dos destinos não
+deixa aviso ou notificação parcial.
+
+O Mural não possui API JSON/AJAX/download própria. Os controles existentes de
+leitura permanecem separados da gestão de avisos. Nenhum Contexto Mídia foi criado.
+Esta correção não declara enforcement transversal completo antes do gate final.
+
 Padrões obrigatórios:
 
 - uso de autenticação nas rotas protegidas;

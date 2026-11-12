@@ -604,6 +604,24 @@ A escolha deverá seguir a arquitetura real do GereIgreja.
 
 ## 21.1 Restrição de entrada por Contexto de Atuação
 
+**Consumidores finais 5D1:** gestão local de equipes exige policy canônica e
+atuação Pastor/Secretário Local da igreja efetiva; igrejas e objetos recebidos
+do cliente são candidatos, revalidados no escopo antes de criar ou encerrar
+vínculos. A administração ministerial preserva sua autorização própria.
+
+Edição e sincronização pessoais usam a mesma resolução tenant-safe da página
+LGPD e dos exports: vínculo direto do User no Ministério, ou fallback único de
+Pessoa sem User nesse mesmo tenant. Outro User, outro Ministério e ambiguidade
+não resolvem identidade nem permitem sincronizar. O modelo de Pessoa não muda.
+
+Criação/edição/exclusão de Avisos intersectam tenant, atuação e destinatários.
+Atuação local só gere aviso exclusivo da própria igreja; não usa Admin acumulado
+para publicar em outra igreja ou gerir aviso global/compartilhado. O queryset do
+objeto é restrito antes da leitura e o alvo do POST é validado antes da mutação.
+Formulário e menu refletem o escopo, sem substituir controles do backend. Estas
+correções preservam policy independente, os 12 tipos e o modelo de sessão/destino;
+não antecipam a declaração de enforcement completo antes do gate.
+
 **Departamento pessoal 5C2:** `departamento:departamento:<id>` é uma atuação de
 leitura, rederivada de Pessoa/User e vínculo ativo em Departamento válido do
 mesmo tenant e igreja canônica. A sessão contém somente a chave; os argumentos

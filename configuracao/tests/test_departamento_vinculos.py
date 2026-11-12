@@ -22,12 +22,21 @@ from financeiro.models import DepartamentoFinanceiro
 from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
 
 
-def _login_com_contexto(client, usuario):
+def _login_com_contexto(client, usuario, igreja=None):
     client.force_login(usuario)
     if usuario.groups.filter(name=ADMIN_MINISTERIO).exists() or Ministerio.objects.filter(administrador_principal=usuario).exists():
         session = client.session
         session["contexto_atuacao"] = f"admin-ministerio:ministerio:{usuario.perfil.ministerio_id}"
         session.save()
+    else:
+        igreja = igreja or usuario.perfil.igrejas_permitidas.order_by('pk').first()
+        papel = next((nome for nome in (PASTOR_LOCAL, SECRETARIO_LOCAL) if usuario.groups.filter(name=nome).exists()), None)
+        if igreja is not None and papel is not None:
+            tipo = 'pastor-local' if papel == PASTOR_LOCAL else 'secretario-local'
+            session = client.session
+            session['contexto_atuacao'] = f'{tipo}:igreja:{igreja.pk}'
+            session['igreja_ativa_id'] = igreja.pk
+            session.save()
 
 
 class DepartamentoVinculoBase:
@@ -409,7 +418,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
         self.membro_b.usuario = self.pastor
         self.membro_b.save(update_fields=['usuario'])
 
-        _login_com_contexto(self.client, self.pastor)
+        _login_com_contexto(self.client, self.pastor, igreja=self.igreja_b)
         response = self.client.get(self.url, {'igreja_id': self.igreja_b.pk})
 
         self.assertEqual(response.status_code, 200)

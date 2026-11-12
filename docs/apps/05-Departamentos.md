@@ -66,6 +66,17 @@ Mesmo que o `Cargo` escolhido possua `grupo_permissao`, essa associação não s
 
 ## 5. Escopo e autorização
 
+Na gestão de equipes (5D1), a policy canônica precede a restrição de atuação.
+Operadores locais exigem `pastor-local` ou `secretario-local` revalidado, no
+Ministério correto e na igreja ativa correspondente. O escopo canônico é
+intersectado com essa igreja antes de resolver `igreja_id`, Departamento, Pessoa
+ou vínculo. GET e POST não podem selecionar outra igreja por parâmetro, mesmo
+quando ela também é permitida ao User. Eventos, EBD, Membro e Departamento não
+herdam a operação por papel local acumulado. A ausência de atuação navega para o
+seletor no GET e nega escrita. A administração ministerial estrutural e sua
+visualização preservam os guards existentes; contexto não concede operação de
+equipes que a policy canônica negue.
+
 Pastor Local e Secretário Local poderão administrar equipes somente em igrejas explicitamente permitidas e na igreja em contexto. O escopo local não poderá ser ampliado por hierarquia ou por igrejas subordinadas.
 
 Admin Ministério/Pastor Presidente não recebe operação local automática em todas as igrejas do Ministério. Na Sede e na Igreja Independente, pode acessar módulos operacionais locais quando a política real e contextual de cada módulo permitir; esse acesso não decorre de um poder irrestrito sobre equipes ou dados. Em Regionais e Congregações, o papel ministerial concede supervisão pela área ou visão ministerial, e não operação local. A operação local nesses contextos exige papel local explícito na igreja. Quando o mesmo usuário acumula papel ministerial e papel local explícito, as permissões são aditivas, mas cada papel preserva seu próprio escopo.

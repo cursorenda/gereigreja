@@ -1602,18 +1602,10 @@ def editar_meu_perfil(request):
         )
     
     # Detectar Membro vinculado
-    membro = None
+    membro = _resolver_pessoa_lgpd(usuario)
     membro_vinculo_tipo = None
-    
-    if hasattr(usuario, 'membro_secretaria') and usuario.membro_secretaria:
-        # Vínculo direto OneToOne
-        membro = usuario.membro_secretaria
-        membro_vinculo_tipo = 'direto'
-    else:
-        # Busca por email
-        membro = Membro.objects.filter(email__iexact=usuario.email).first()
-        if membro:
-            membro_vinculo_tipo = 'email'
+    if membro is not None:
+        membro_vinculo_tipo = 'direto' if membro.usuario_id == usuario.pk else 'email'
     
     # Comparar dados se houver membro
     dados_diferentes = False
@@ -1739,17 +1731,11 @@ def sincronizar_dados_membro(request):
         return redirect('contas:editar_meu_perfil')
     
     # Buscar Membro vinculado
-    membro = None
-    if hasattr(usuario, 'membro_secretaria') and usuario.membro_secretaria:
-        membro = usuario.membro_secretaria
-    else:
-        membro = Membro.objects.filter(email__iexact=usuario.email).first()
+    membro = _resolver_pessoa_lgpd(usuario)
 
-    # Permitir acesso sem membro apenas para Admin Ministerio
     if not membro:
-        if not usuario.groups.filter(name="Admin Ministerio").exists():
-            messages.error(request, '❌ Você não possui cadastro de membro vinculado.')
-            return redirect('contas:editar_meu_perfil')
+        messages.error(request, '❌ Não foi possível resolver seu cadastro pessoal com segurança.')
+        return redirect('contas:editar_meu_perfil')
     
     try:
         with transaction.atomic():

@@ -87,6 +87,8 @@ class AvisoForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         ministerio = kwargs.pop('ministerio', None)
+        igrejas_permitidas = kwargs.pop('igrejas_permitidas', None)
+        permite_escopo_ministerial = kwargs.pop('permite_escopo_ministerial', True)
         super().__init__(*args, **kwargs)
 
         if ministerio is not None:
@@ -96,7 +98,15 @@ class AvisoForm(forms.ModelForm):
         else:
             self.fields['igrejas_destino'].queryset = Igreja.objects.all().order_by('nome_igreja')
 
-        self.fields['autor'].queryset = User.objects.filter(is_staff=True).order_by('first_name', 'last_name') # Exemplo: apenas staff pode ser autor
+        if igrejas_permitidas is not None:
+            self.fields['igrejas_destino'].queryset = self.fields['igrejas_destino'].queryset.filter(pk__in=igrejas_permitidas)
+        if not permite_escopo_ministerial:
+            self.fields['igrejas_destino'].required = True
+            self.fields['igrejas_destino'].help_text = 'Selecione a igreja desta atuação.'
+        autores = User.objects.filter(is_staff=True)
+        if ministerio is not None:
+            autores = autores.filter(perfil__ministerio=ministerio)
+        self.fields['autor'].queryset = autores.order_by('first_name', 'last_name')
         self.fields['data_expiracao'].required = False # Tornar opcional explicitamente
         self.fields['autor'].required = False # Tornar opcional explicitamente (SET_NULL no modelo)
         self.fields['ministerio'].required = True # Tornar obrigatório explicitamente (CASCADE no modelo)

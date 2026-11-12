@@ -693,10 +693,7 @@ def gestao_departamentos(request):
     from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
 
     contexto = obter_contexto_atuacao_ativo(request)
-    if contexto is not None and contexto.tipo == 'departamento':
-        raise PermissionDenied('A atuação Departamento permite somente o Hub pessoal de leitura.')
-    # A operação de equipes compartilha esta URL, mas sua integração contextual
-    # fica para B5B. Preservar seus guards e o escopo local atuais.
+    # A policy canônica de equipe permanece independente da atuação.
     operacao_equipe = request.method == 'POST' and request.POST.get('action') in {
         'adicionar_vinculo_departamento', 'encerrar_vinculo_departamento',
     }
@@ -710,11 +707,29 @@ def gestao_departamentos(request):
     ministerio = get_ministerio_or_error(request)
 
     allowed_churches = _igrejas_para_gestao_departamentos(request, ministerio)
+    if not user_is_admin(request.user):
+        if contexto is None and request.method in ('GET', 'HEAD'):
+            return redirect('contas:contexto_atuacao')
+        if (
+            contexto is None or contexto.tipo not in {'pastor-local', 'secretario-local'}
+            or contexto.ministerio_id != ministerio.pk
+            or contexto.igreja_id != getattr(getattr(request, 'igreja_ativa', None), 'pk', None)
+        ):
+            raise PermissionDenied('A gestão de equipes exige atuação local compatível.')
+        allowed_churches = allowed_churches.filter(pk=contexto.igreja_id)
 
     if not allowed_churches.exists():
         messages.error(request, 'Nenhuma igreja encontrada para gerenciar departamentos.')
         return redirect('configuracao:lista_igrejas')
 
+    for candidato in (request.GET.get('igreja_id'), request.POST.get('igreja_id')):
+        if candidato:
+            try:
+                permitido = allowed_churches.filter(pk=int(candidato)).exists()
+            except (TypeError, ValueError):
+                permitido = False
+            if not permitido:
+                raise Http404('Igreja fora do escopo da atuação.')
     igreja_id = request.GET.get('igreja_id') or request.POST.get('igreja_id')
     igreja_contexto = None
 

@@ -371,6 +371,29 @@ O menu e os atalhos refletem a restrição, com verificação independente no ba
 `DEPARTMENT_CONTEXT_CLOSURE_PENDING=False`. Esta entrega preserva a 5C1 e mantém
 `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False`, aguardando auditoria final própria.
 
+### Consumidores finais de contexto e identidade — 2C2B2-5D1
+
+Gestão de equipes restringe operadores locais à atuação Pastor/Secretário Local
+e à respectiva igreja, além da policy e do escopo canônico. Um papel acumulado não
+autoriza essa gestão sob Eventos, EBD, Membro ou Departamento; parâmetros de igreja
+e objetos são revalidados no escopo antes da escrita.
+
+`editar_meu_perfil` e `sincronizar_dados_membro` passam a compartilhar
+`_resolver_pessoa_lgpd` com a página LGPD e os exports JSON/PDF. O vínculo direto
+com User no tenant prevalece. Vínculo direto em outro tenant bloqueia fallback;
+e-mail só resolve candidata única, sem User, no mesmo Ministério. Uma identidade
+não resolvida deixa a edição sem Pessoa associada e impede sincronização. A
+resolução não cria vínculo nem usa a igreja administrativa como identidade pessoal.
+
+Na gestão de Avisos, atuação local limita objeto e destinatários à própria igreja;
+avisos globais e compartilhados exigem atuação ministerial compatível, conforme
+policy. As opções do formulário refletem o escopo e o POST é validado no backend.
+Os contratos completos permanecem em [Departamentos](05-Departamentos.md) e
+[Comunicação](04-Comunicacao.md#7-segurança-e-permissões).
+
+Os 12 tipos, sessão e destinations são preservados, sem mudanças estruturais de
+Pessoa. `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False` até o gate final da fase.
+
 # 7. Grupos de Permissão
 
 Grupos representam papéis de autorização do sistema.

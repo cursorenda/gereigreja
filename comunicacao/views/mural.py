@@ -1,16 +1,59 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
 from core.decorators import page_access_required, verificar_assinatura_valida
 from core.utils import get_ministerio_or_error
+from contas.contexto_atuacao_enforcement import ADMIN_SECRETARIA_MINISTERIAL
+from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+from configuracao.models import Igreja
 
 from ..forms import AvisoForm
 from ..models import Aviso
 from ..utils import can_manage_avisos
+
+
+def _escopo_gestao_avisos(request, ministerio):
+    """Restringe o recurso após a policy canônica e o guard de Comunicação."""
+    igrejas = Igreja.objects.filter(ministerio=ministerio)
+    if request.user.is_superuser or request.user.username.startswith('demo_'):
+        return igrejas, None
+    contexto = obter_contexto_atuacao_ativo(request)
+    if contexto is not None and contexto.ministerio_id == ministerio.pk:
+        if contexto.tipo in ADMIN_SECRETARIA_MINISTERIAL:
+            return igrejas, None
+        if (
+            contexto.tipo in {'pastor-local', 'secretario-local'}
+            and contexto.igreja_id == getattr(getattr(request, 'igreja_ativa', None), 'pk', None)
+        ):
+            igrejas = igrejas.filter(pk=contexto.igreja_id)
+            if igrejas.exists():
+                return igrejas, contexto.igreja_id
+    raise PermissionDenied('A atuação ativa não permite gerir estes avisos.')
+
+
+def _avisos_gerenciaveis(ministerio, igreja_local_id):
+    avisos = Aviso.objects.filter(ministerio=ministerio)
+    if igreja_local_id is not None:
+        # Um aviso global ou compartilhado com outra igreja não é objeto local.
+        avisos = avisos.annotate(_total_destinos=Count('igrejas_destino', distinct=True)).filter(
+            _total_destinos=1, igrejas_destino__pk=igreja_local_id,
+        )
+    return avisos
+
+
+def _validar_destinatarios_aviso(request, igrejas, igreja_local_id):
+    try:
+        destinos = {int(value) for value in request.POST.getlist('igrejas_destino')}
+    except (TypeError, ValueError):
+        raise PermissionDenied('Destinatário de aviso inválido.')
+    permitidos = set(igrejas.filter(pk__in=destinos).values_list('pk', flat=True))
+    if destinos != permitidos or (igreja_local_id is not None and destinos != {igreja_local_id}):
+        raise PermissionDenied('Destinatários fora do escopo da atuação.')
 
 
 @login_required
@@ -85,17 +128,21 @@ def detalhe_aviso(request, pk):
 @page_access_required('comunicacao')
 def criar_aviso(request):
 	ministerio = get_ministerio_or_error(request)
+	igrejas, igreja_local_id = _escopo_gestao_avisos(request, ministerio)
+	form_scope = {'ministerio': ministerio, 'igrejas_permitidas': igrejas, 'permite_escopo_ministerial': igreja_local_id is None}
 	if request.method == 'POST':
-		form = AvisoForm(request.POST, ministerio=ministerio)
+		_validar_destinatarios_aviso(request, igrejas, igreja_local_id)
+		form = AvisoForm(request.POST, **form_scope)
 		form.fields['ministerio'].disabled = True
 		if form.is_valid():
 			try:
-				aviso = form.save(commit=False)
-				aviso.ministerio = ministerio
-				if not aviso.autor:
-					aviso.autor = request.user
-				aviso.save()
-				form.save_m2m()
+				with transaction.atomic():
+					aviso = form.save(commit=False)
+					aviso.ministerio = ministerio
+					if not aviso.autor:
+						aviso.autor = request.user
+					aviso.save()
+					form.save_m2m()
 				messages.success(request, 'Aviso criado com sucesso!')
 				return redirect('comunicacao:lista_avisos')
 			except Exception as exc:
@@ -103,7 +150,7 @@ def criar_aviso(request):
 		else:
 			messages.error(request, 'Por favor, corrija os erros no formulario.')
 	else:
-		form = AvisoForm(initial={'ministerio': ministerio, 'autor': request.user}, ministerio=ministerio)
+		form = AvisoForm(initial={'ministerio': ministerio, 'autor': request.user}, **form_scope)
 		form.fields['ministerio'].disabled = True
 
 	context = {
@@ -119,10 +166,13 @@ def criar_aviso(request):
 @page_access_required('comunicacao')
 def editar_aviso(request, pk):
 	ministerio = get_ministerio_or_error(request)
-	aviso = get_object_or_404(Aviso, pk=pk, ministerio=ministerio)
+	igrejas, igreja_local_id = _escopo_gestao_avisos(request, ministerio)
+	aviso = get_object_or_404(_avisos_gerenciaveis(ministerio, igreja_local_id), pk=pk)
+	form_scope = {'ministerio': ministerio, 'igrejas_permitidas': igrejas, 'permite_escopo_ministerial': igreja_local_id is None}
 
 	if request.method == 'POST':
-		form = AvisoForm(request.POST, instance=aviso, ministerio=ministerio)
+		_validar_destinatarios_aviso(request, igrejas, igreja_local_id)
+		form = AvisoForm(request.POST, instance=aviso, **form_scope)
 		form.fields['ministerio'].disabled = True
 		if form.is_valid():
 			try:
@@ -141,7 +191,7 @@ def editar_aviso(request, pk):
 		else:
 			messages.error(request, 'Por favor, corrija os erros no formulario.')
 	else:
-		form = AvisoForm(instance=aviso, ministerio=ministerio)
+		form = AvisoForm(instance=aviso, **form_scope)
 		form.fields['ministerio'].disabled = True
 
 	context = {
@@ -158,7 +208,8 @@ def editar_aviso(request, pk):
 @page_access_required('comunicacao')
 def excluir_aviso(request, pk):
 	ministerio = get_ministerio_or_error(request)
-	aviso = get_object_or_404(Aviso, pk=pk, ministerio=ministerio)
+	_, igreja_local_id = _escopo_gestao_avisos(request, ministerio)
+	aviso = get_object_or_404(_avisos_gerenciaveis(ministerio, igreja_local_id), pk=pk)
 
 	if request.method == 'POST':
 		try:
