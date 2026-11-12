@@ -126,6 +126,7 @@ class EBDIgrejaScopeTestCase(TestCase):
         self.client.login(username='secretaria_ebd', password='senha123')
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja_central.pk
+        session['contexto_atuacao'] = f'secretaria-ebd:igreja:{self.igreja_central.pk}'
         session.save()
 
     def _preparar_calendario_ebd(self):

@@ -20,6 +20,8 @@ from .constants import (
     MEMBRO_COMUM,
     PASTOR_LOCAL,
     PROFESSOR_EBD,
+    SECRETARIA_EBD,
+    SUPERINTENDENTE_EBD,
     SECRETARIO_LOCAL,
     TESOUREIRO,
     _get_cached_group_names,
@@ -53,6 +55,18 @@ _PAPEIS_LOCAIS = (
     (SECRETARIO_LOCAL, 'secretario-local', 'Secretário Local', 'dashboard_secretaria', 'secretaria:index'),
     (TESOUREIRO, 'tesoureiro', 'Tesoureiro', 'financeiro', 'financeiro:painel_financeiro'),
 )
+
+
+_NOMES_DOCENTES_EBD = frozenset({'professor ebd', 'professor de escola dominical'})
+
+
+def cargo_e_funcao_docente_ebd(cargo):
+    """Reconhecimento fechado para atuação, sem inferir docência por substring.
+
+    Nomes existentes nos cadastros/testes EBD e no script versionado de cargos;
+    is_ebd e grupo_permissao, isoladamente, não classificam função docente.
+    """
+    return cargo.is_ebd and ' '.join(cargo.nome.split()).casefold() in _NOMES_DOCENTES_EBD
 
 
 def _resolver_ministerio(user, perfil, pessoa):
@@ -125,6 +139,52 @@ def _contextos_departamentais(user, pessoa, ministerio):
         )
 
 
+def _contextos_ebd(user, perfil, ministerio, papeis):
+    """Papéis locais reais; Group docente isolado nunca produz uma atuação."""
+    if not perfil or perfil.user_id != user.pk:
+        return
+    igrejas = get_igrejas_selecionaveis(user, ministerio).filter(
+        pk__in=perfil.igrejas_permitidas.values('pk'),
+    ).order_by('pk')
+    for papel, tipo, titulo in (
+        (SUPERINTENDENTE_EBD, 'superintendente-ebd', 'Superintendente EBD'),
+        (SECRETARIA_EBD, 'secretaria-ebd', 'Secretaria EBD'),
+    ):
+        if papel in papeis:
+            for igreja in igrejas:
+                if user_can_access_page(user, 'escola_biblica', igreja=igreja):
+                    yield ContextoAtuacao(
+                        tipo=tipo, papel=papel, escopo_tipo='igreja', escopo_id=igreja.pk,
+                        ministerio_id=ministerio.pk, igreja_id=igreja.pk,
+                        titulo=titulo, subtitulo=igreja.nome_igreja,
+                        destino='escola_biblica:dashboard',
+                    )
+    if PROFESSOR_EBD not in papeis:
+        return
+    pessoa = getattr(user, 'membro_secretaria', None)
+    if pessoa is None or not any(
+        cargo_e_funcao_docente_ebd(vinculo.cargo)
+        for vinculo in pessoa.membrocargo_set.filter(data_fim__isnull=True).select_related('cargo')
+    ):
+        return
+    from escola_biblica.models import Turma
+    from escola_biblica.services_escopo import filtrar_turmas_por_igrejas
+
+    turmas = filtrar_turmas_por_igrejas(Turma.objects.filter(membros=pessoa), igrejas)
+    # A identidade é a mesma da S1. Não há fallback por Group ou primeiro membro.
+    for igreja in igrejas:
+        if (
+            filtrar_turmas_por_igrejas(turmas, [igreja.pk]).exists()
+            and user_can_access_page(user, 'escola_biblica_professor', igreja=igreja)
+        ):
+            yield ContextoAtuacao(
+                tipo='professor-ebd', papel=PROFESSOR_EBD,
+                escopo_tipo='igreja', escopo_id=igreja.pk, ministerio_id=ministerio.pk,
+                igreja_id=igreja.pk, titulo='Professor EBD', subtitulo=igreja.nome_igreja,
+                destino='escola_biblica:turma_list',
+            )
+
+
 def resolver_contextos_atuacao(user):
     """Retorna atuações elegíveis em ordem de catálogo, deduplicadas por chave."""
     if not getattr(user, 'is_authenticated', False) or user.is_superuser or user.pk is None:
@@ -175,8 +235,9 @@ def resolver_contextos_atuacao(user):
             'Tesouraria Ministerial', 'financeiro:painel_lideranca_financeiro',
         ))
 
-    # Regional, EBD e equipes ainda não têm um destino com escopo comprovado.
+    # Regional e equipes permanecem fora da integração.
     contextos.extend(_contextos_locais(user, perfil, ministerio, papeis))
+    contextos.extend(_contextos_ebd(user, perfil, ministerio, papeis))
     contextos.extend(_contextos_departamentais(user, pessoa, ministerio))
     if MEMBRO_COMUM in papeis:
         contextos.append(_contexto_ministerial(

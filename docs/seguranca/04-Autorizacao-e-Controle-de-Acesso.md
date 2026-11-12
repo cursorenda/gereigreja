@@ -41,6 +41,26 @@ Agosto de 2026
 
 # GSF-04 — Autorização e Controle de Acesso
 
+### Atuações locais EBD — 2C2B2-5B1
+
+As page keys `escola_biblica` e `escola_biblica_professor` aplicam policy canônica
+→ atuação compatível → tenant/igreja → objeto. Superintendente e Secretaria EBD
+admitem ambas as keys; Professor admite somente a key docente, sem ampliar a
+policy atual de `get_professor_nome`. As rotas com guard exclusivo de
+Superintendente exigem também essa atuação, impedindo herança por Secretaria
+com papel acumulado. Guards canônicos continuam anteriores à restrição.
+
+O resolver revalida fontes reais e a chave de sessão; igreja explícita do perfil,
+identidade canônica S1 e vínculo docente não são substituídos por Group ou chave
+manipulada. Troca/limpeza de igreja invalida atuação local. Professor acumulado
+com Admin/Superintendente continua restrito ao universo docente nessa atuação.
+Atuações EBD não permitem administração ministerial. Cache distingue stable keys
+revalidadas; POST sem atuação e objetos fora do recorte negam antes do auto-sync.
+
+Não há docência multi-igreja implícita: a igreja da Pessoa docente deve ser
+coerente com a turma. Outro modelo de designação depende de arquitetura futura.
+Policies permanecem independentes de contexto, que nunca concede acesso.
+
 ### Administração ministerial e atuação ativa — 2C2B2-5A
 
 Nas superfícies administrativas ministeriais integradas de Configuração, Contas e Auditoria, aplicar guard canônico → atuação compatível → tenant/objeto. O helper `resposta_contexto_ministerial` apenas restringe uma autorização já avaliada e reutiliza a memoização do request. A policy `user_can_access_page()` permanece independente da atuação.

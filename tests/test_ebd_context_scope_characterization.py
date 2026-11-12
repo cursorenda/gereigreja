@@ -79,7 +79,7 @@ class EBDContextScopeCharacterizationTests(TestCase):
             user.groups.add(Group.objects.get_or_create(name=role)[0])
         kind = TipoPessoa.objects.create(nome='CHAR MEMBER')
         status = StatusPessoa.objects.create(nome='CHAR ACTIVE')
-        cls.cargo = Cargo.objects.create(nome='Professor EBD Characterization', is_ebd=True)
+        cls.cargo = Cargo.objects.create(nome='Professor EBD', is_ebd=True)
         cls.teacher_person = Membro.objects.create(nome='CHAR TEACHER A', usuario=cls.teacher, igreja=cls.church_a, tipo_pessoa=kind, status_pessoa=status)
         cls.teacher_b_person = Membro.objects.create(nome='CHAR TEACHER B', igreja=cls.church_b, tipo_pessoa=kind, status_pessoa=status)
         cls.foreign_teacher_person = Membro.objects.create(nome='FOREIGN TEACHER', igreja=cls.foreign_church, tipo_pessoa=kind, status_pessoa=status)
@@ -106,6 +106,12 @@ class EBDContextScopeCharacterizationTests(TestCase):
             session.pop('igreja_ativa_id', None)
         else:
             session['igreja_ativa_id'] = church.pk
+        from contas.contexto_atuacao import resolver_contextos_atuacao
+        available = resolver_contextos_atuacao(user)
+        context = next((ctx for ctx in available if ctx.igreja_id == getattr(church, 'pk', None) and ctx.tipo.endswith('-ebd')), None)
+        session.pop('contexto_atuacao', None)
+        if context is not None:
+            session['contexto_atuacao'] = context.chave
         session.save()
 
     def request_without_materialized_scope(self, user):
@@ -137,15 +143,14 @@ class EBDContextScopeCharacterizationTests(TestCase):
         self.assertFalse(_get_request_scoped_churches(request).exists())
         self.login(self.empty_manager)
         response = self.client.get(reverse('escola_biblica:get_professor_nome'), {'turma_id': self.turma_b.pk})
-        self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {'professor': ''})
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(response.has_header('Location'))
         before = Turma.objects.count()
         response = self.client.post(reverse('escola_biblica:turma_create'), {
             'nome': 'FORBIDDEN EMPTY SCOPE', 'igreja': self.church_b.pk,
             'classe': self.classe_b.pk, 'ano_letivo': self.year.pk,
         })
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(response.context['form'].is_valid())
+        self.assertEqual(response.status_code, 403)
         self.assertEqual(Turma.objects.count(), before)
 
     def test_a_legitimate_ministerial_scope_is_distinct_from_empty_local_scope(self):
@@ -168,6 +173,7 @@ class EBDContextScopeCharacterizationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.ids(response.context['turmas']), {self.turma_a.pk})
         self.teacher.groups.add(Group.objects.get_or_create(name=SUPERINTENDENTE_EBD)[0])
+        self.login(self.teacher, self.church_a)
         user = get_user_model().objects.get(pk=self.teacher.pk)
         self.assertTrue(usuario_pode_gerenciar_ebd(user))
         self.assertEqual(self.ids(get_turmas_professor(user)), {self.turma_a.pk})
@@ -177,12 +183,13 @@ class EBDContextScopeCharacterizationTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.ids(response.context['turmas']), {self.turma_a.pk, self.other_turma_a.pk})
 
-    def test_b_admin_role_without_active_church_expands_real_view_to_other_church(self):
+    def test_b_admin_role_preserves_canonical_management_but_not_professor_scope_expansion(self):
         self.teacher.groups.add(Group.objects.get_or_create(name=ADMIN_MINISTERIO)[0])
-        self.login(self.teacher)
+        self.login(self.teacher, self.church_a)
+        self.assertTrue(usuario_pode_gerenciar_ebd(get_user_model().objects.get(pk=self.teacher.pk)))
         response = self.client.get(reverse('escola_biblica:turma_list'))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.ids(response.context['turmas']), {self.turma_a.pk, self.other_turma_a.pk, self.turma_b.pk})
+        self.assertEqual(self.ids(response.context['turmas']), {self.turma_a.pk})
 
     def test_c_teacher_dashboard_matches_own_turma_scope(self):
         listing = self.client.get(reverse('escola_biblica:turma_list'))
@@ -194,7 +201,7 @@ class EBDContextScopeCharacterizationTests(TestCase):
         self.assertEqual(self.ids(dashboard.context['alunos']), {self.aluno_a.pk})
         self.assertFalse(pode_ver_aluno(self.teacher, self.other_aluno_a))
         other_student = self.client.get(reverse('escola_biblica:aluno_detail', args=[self.other_aluno_a.pk]))
-        self.assertEqual(other_student.status_code, 403)
+        self.assertEqual(other_student.status_code, 404)
         self.assertEqual(self.ids(dashboard.context['classes']), {self.classe_a.pk})
         self.assertEqual(dashboard.context['resumo_semanal']['turmas_previstas'], 1)
         self.assertNotContains(dashboard, self.other_aluno_a.nome)
@@ -226,7 +233,7 @@ class EBDContextScopeCharacterizationTests(TestCase):
         self.assertEqual(response.context['total_avaliacoes'], 1)
         self.assertNotContains(response, destination_lesson.tema)
         denied = self.client.get(reverse('escola_biblica:aluno_historico_consolidado', args=[destination.pk]))
-        self.assertEqual(denied.status_code, 403)
+        self.assertRedirects(denied, reverse('escola_biblica:aluno_list'), fetch_redirect_response=False)
 
     def test_c_history_keeps_transfers_when_both_turmas_are_authorized(self):
         self.other_turma_a.membros.add(self.teacher_person)
@@ -242,7 +249,7 @@ class EBDContextScopeCharacterizationTests(TestCase):
         before = set(Licao.objects.values_list('pk', flat=True))
         self.assertFalse(before)
         response = self.client.get(reverse('escola_biblica:chamada_presenca', args=[self.other_turma_a.pk]))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
         after = set(Licao.objects.values_list('pk', flat=True))
         self.assertEqual(after, before)
         self.assertFalse(Licao.objects.filter(turma=self.other_turma_a).exists())
@@ -331,17 +338,19 @@ class EBDContextScopeCharacterizationTests(TestCase):
     def test_f_cached_manager_dashboard_is_not_reused_after_role_removal(self):
         group = Group.objects.get_or_create(name=SUPERINTENDENTE_EBD)[0]
         self.teacher.groups.add(group)
+        self.login(self.teacher, self.church_a)
         managerial = self.client.get(reverse('escola_biblica:dashboard'))
         self.assertContains(managerial, self.other_turma_a.nome)
         self.teacher.groups.remove(group)
+        self.login(self.teacher, self.church_a)
         teacher = self.client.get(reverse('escola_biblica:dashboard'))
         self.assertEqual(teacher.status_code, 200)
         self.assertNotContains(teacher, self.other_turma_a.nome)
         self.assertNotContains(teacher, self.other_aluno_a.nome)
 
-    def test_g_authorized_json_without_actuation_returns_professor_for_own_church(self):
+    def test_g_authorized_json_with_secretary_actuation_returns_professor_for_own_church(self):
         self.login(self.manager, self.church_a)
-        self.assertNotIn('contexto_atuacao', self.client.session)
+        self.assertEqual(self.client.session['contexto_atuacao'], f'secretaria-ebd:igreja:{self.church_a.pk}')
         response = self.client.get(reverse('escola_biblica:get_professor_nome'), {'turma_id': self.turma_a.pk})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response['Content-Type'], 'application/json')

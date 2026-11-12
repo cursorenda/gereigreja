@@ -25,6 +25,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 from contas.constants import SECRETARIA_EBD, user_has_permission_level_or_higher
+from contas.contexto_atuacao_enforcement import contexto_ebd_required
 from secretaria.models import MembroCargo
 from .services_chamada import (
     construir_chave_bloqueio_chamada,
@@ -47,6 +48,8 @@ from .services_escopo import (
     filtrar_ofertas_por_igrejas,
     filtrar_turmas_por_igrejas,
     igrejas_ebd_do_request,
+    contexto_ebd_ativo,
+    gestao_ebd_permitida,
 )
 from .services_consultas import (
     colapsar_alunos_por_cadastro,
@@ -359,15 +362,15 @@ def filtrar_queryset_ebd(queryset, request, igreja_lookup):
 
 
 def filtrar_turmas_ebd(queryset, request):
-    return filtrar_turmas_por_igrejas(queryset, get_ebd_scope_churches(request))
+    return filtrar_turmas_por_igrejas(queryset, get_ebd_scope_churches(request), request=request)
 
 
 def filtrar_classes_ebd(queryset, request):
-    return filtrar_classes_por_igrejas(queryset, get_ebd_scope_churches(request))
+    return filtrar_classes_por_igrejas(queryset, get_ebd_scope_churches(request), request=request)
 
 
 def filtrar_alunos_ebd(queryset, request):
-    return filtrar_alunos_por_igrejas(queryset, get_ebd_scope_churches(request))
+    return filtrar_alunos_por_igrejas(queryset, get_ebd_scope_churches(request), request=request)
 
 
 def filtrar_frequencias_ebd(queryset, request):
@@ -380,7 +383,7 @@ def filtrar_avaliacoes_ebd(queryset, request):
 
 def filtrar_ofertas_ebd(queryset, request):
     """Restringe ofertas ao escopo EBD, incluindo registros legados sem turma."""
-    return filtrar_ofertas_por_igrejas(queryset, get_ebd_scope_churches(request))
+    return filtrar_ofertas_por_igrejas(queryset, get_ebd_scope_churches(request), request=request)
 
 
 def get_object_or_404_ebd(queryset, request, igreja_lookup, **lookup):
@@ -1017,6 +1020,7 @@ def abrir_novo_periodo(request):
 # --- FECHAMENTO FORMAL DE PERÍODO ---
 @login_required
 @superintendente_required
+@contexto_ebd_required(superintendencia=True)
 @verificar_assinatura_valida
 @require_http_methods(['GET', 'POST'])
 def fechamento_periodo(request, periodo_id):
@@ -1062,7 +1066,7 @@ def _increment_dashboard_cache_counter(counter_name):
         cache.set(key, 1, None)
 
 
-@page_access_required('escola_biblica')
+@page_access_required('escola_biblica', navegacional=False)
 @verificar_assinatura_valida
 @require_GET
 def get_professor_nome(request):
@@ -1313,7 +1317,7 @@ def aluno_vinculo_secretaria(request, pk):
 @page_access_required('escola_biblica')
 @verificar_assinatura_valida
 def aluno_vinculo_secretaria_lote(request):
-    if not usuario_pode_gerenciar_ebd(request.user):
+    if not gestao_ebd_permitida(request):
         raise PermissionDenied('Voc├¬ n├úo tem permiss├úo para gerenciar v├¡nculos em lote.')
 
     nome_filtro = request.GET.get('nome', '').strip()
@@ -1619,6 +1623,7 @@ def oferta_classe_edit(request, pk):
 
 @login_required
 @superintendente_required
+@contexto_ebd_required(superintendencia=True)
 @verificar_assinatura_valida
 def oferta_classe_delete(request, pk):
     oferta = get_object_or_404(
@@ -1711,6 +1716,7 @@ def avaliacao_edit(request, pk):
 
 @login_required
 @superintendente_required
+@contexto_ebd_required(superintendencia=True)
 @verificar_assinatura_valida
 def avaliacao_delete(request, pk):
     avaliacao = get_object_or_404(
@@ -1849,6 +1855,7 @@ def licao_edit(request, pk):
 
 @login_required
 @superintendente_required
+@contexto_ebd_required(superintendencia=True)
 @verificar_assinatura_valida
 def licao_delete(request, pk):
     licao = get_object_or_404(
@@ -1922,6 +1929,7 @@ def classe_edit(request, pk):
 
 @login_required
 @superintendente_required
+@contexto_ebd_required(superintendencia=True)
 @verificar_assinatura_valida
 def classe_delete(request, pk):
     classe = get_object_or_404(filtrar_classes_ebd(Classe.objects.all(), request), pk=pk)
@@ -1951,7 +1959,7 @@ def dashboard(request):
     ministerio = getattr(perfil, 'ministerio', None)
 
     if request.method == 'POST' and request.POST.get('acao') == 'publicar_resumo_semanal':
-        if not ministerio or not usuario_pode_gerenciar_ebd(request.user):
+        if not ministerio or not gestao_ebd_permitida(request):
             messages.error(request, 'Você não tem permissão para publicar o resumo semanal da EBD.')
             return redirect('escola_biblica:dashboard')
 
@@ -1975,13 +1983,13 @@ def dashboard(request):
     auto_sync_ebd_periodos_e_licoes(request, turmas=turmas)
     alunos = filtrar_alunos_ebd(Aluno.objects.filter(turma__in=turmas), request)
     classes = filtrar_classes_ebd(Classe.objects.all(), request)
-    if not usuario_pode_gerenciar_ebd(request.user):
+    if not gestao_ebd_permitida(request):
         classes = classes.filter(pk__in=turmas.values('classe_id'))
     licoes = Licao.objects.filter(turma__in=turmas).distinct()
     avaliacoes = filtrar_avaliacoes_ebd(Avaliacao.objects.filter(aluno__in=alunos), request)
     igrejas_escopo = get_ebd_scope_churches(request)
     ofertas_escopo = filtrar_ofertas_ebd(OfertaClasse.objects.all(), request)
-    if not usuario_pode_gerenciar_ebd(request.user):
+    if not gestao_ebd_permitida(request):
         ofertas_escopo = ofertas_escopo.filter(turma__in=turmas)
 
     igreja = getattr(request, 'igreja_ativa', None)
@@ -2004,6 +2012,7 @@ def dashboard(request):
         ministerio_id=getattr(ministerio, 'pk', None),
         assinatura_escopo=construir_assinatura_escopo_dashboard(
             usuario=request.user, igrejas=igrejas_escopo, turmas=turmas,
+            discriminador=getattr(contexto_ebd_ativo(request), 'chave', ''),
         ),
         igreja_id=getattr(igreja, 'pk', None),
         tipo_periodo=tipo_periodo,
@@ -2048,6 +2057,22 @@ def dashboard(request):
         ebd_pontos_config=ebd_pontos_config,
         dia_ebd=dia_ebd,
     )
+    contexto_template_dashboard['pode_superintender_ebd'] = (
+        user_has_permission_level_or_higher(request.user, 'Superintendente EBD')
+        and (
+            contexto_ebd_ativo(request) is None
+            or contexto_ebd_ativo(request).tipo == 'superintendente-ebd'
+        )
+    )
+    if not gestao_ebd_permitida(request):
+        links_gerenciais = {reverse('escola_biblica:relatorio_ebd_dia'), reverse('escola_biblica:dashboard_graficos')}
+        acoes = (
+            contexto_template_dashboard['painel_executivo']['recomendacoes']
+            + contexto_template_dashboard['centro_acoes_operacionais']['fila']
+        )
+        for acao in acoes:
+            if acao.get('cta_url') in links_gerenciais:
+                acao['cta_url'] = ''
     response = render(request, 'escola_biblica/dashboard.html', contexto_template_dashboard)
     cache.set(cache_key, response.content, 120)
     return response
@@ -2243,6 +2268,7 @@ def turma_edit(request, pk):
 # --- EXCLUIR TURMA ---
 @login_required
 @superintendente_required
+@contexto_ebd_required(superintendencia=True)
 @verificar_assinatura_valida
 def turma_delete(request, pk):
     turma = get_object_or_404(

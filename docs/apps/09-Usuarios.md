@@ -281,6 +281,27 @@ A integração ainda não cobre o Django Admin de Transferências, a reconcilia�
 
 ---
 
+### Integração EBD — 2C2B2-5B1
+
+O catálogo integra `superintendente-ebd`, `secretaria-ebd` e `professor-ebd`,
+locais por igreja e revalidados no servidor. Superintendente e Secretaria exigem
+Group exato, perfil e igreja explicitamente permitida; Professor exige também
+Pessoa do usuário, cargo docente ativo e turma canonicamente válida. Os cards
+distintos usam dashboard EBD (gerenciais) ou lista de turmas (Professor).
+
+A ativação sincroniza a igreja; sua troca/limpeza invalida a atuação local.
+Uma atuação total autoativa no login e múltiplas exigem seleção. Professor com
+Admin/Superintendente mantém ambos os papéis canônicos, mas opera somente seu
+recorte docente nessa atuação. Secretaria não herda ações exclusivas de
+Superintendente. As regras específicas constam em [EBD](06-EBD.md#19-permissões-e-escopo).
+
+A igreja obrigatória da Pessoa e seu vínculo único ao User não foram alterados.
+Várias turmas coerentes na mesma igreja produzem uma atuação Professor. Turmas
+incompatíveis em outra igreja não geram outro card. Docência oficial entre igrejas
+exige arquitetura futura de vínculo explícito. EBD deixa de ser pendência geral
+do catálogo; Eventos, Regional, Mídia, Recepção e Departamento continuam fora
+desta fase e o enforcement completo não está entregue.
+
 # 7. Grupos de Permissão
 
 Grupos representam papéis de autorização do sistema.

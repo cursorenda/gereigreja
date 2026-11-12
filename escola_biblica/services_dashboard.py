@@ -26,6 +26,7 @@ from .services_analiticos import (
 )
 from .services_consultas import construir_expr_pontos_frequencia
 from .services_permissoes import usuario_pode_gerenciar_ebd
+from .services_escopo import contexto_ebd_ativo, gestao_ebd_permitida
 from .services_relatorios import coletar_dados_relatorio_instantaneo
 from .utils import build_resumo_semanal_ebd, formatar_resumo_semanal_ebd, get_faixa_semana_anterior
 
@@ -477,6 +478,8 @@ def construir_contexto_completo_dashboard(
         usuario=request.user,
         igreja=igreja,
     )
+    if contexto_ebd_ativo(request) is not None:
+        ebd_config_igreja_link = None  # Administração ministerial exige atuação própria.
 
     evolucao_alunos = coletar_evolucao_mensal_alunos_dashboard(
         alunos_escopo=alunos,
@@ -570,7 +573,7 @@ def construir_contexto_completo_dashboard(
         fim_periodo=data_fim_periodo,
         dia_ebd=dia_ebd,
     )
-    pode_gerenciar_ebd = usuario_pode_gerenciar_ebd(request.user)
+    pode_gerenciar_ebd = gestao_ebd_permitida(request)
     contexto_operacional_dashboard = preparar_contexto_operacional_dashboard(
         turmas=turmas,
         ofertas=ofertas_escopo,

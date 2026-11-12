@@ -460,6 +460,59 @@ Os fluxos de cópia que utilizam `log_ebd_audit_event` emitem evento estruturado
 
 # 19. Permissões e Escopo
 
+## Contextos de atuação EBD — 2C2B2-5B1
+
+As atuações locais integradas são `superintendente-ebd`, `secretaria-ebd` e
+`professor-ebd`, com chave `<tipo>:igreja:<id>`. A autorização efetiva intersecta
+policy canônica, atuação ativa revalidada, Ministério, igreja e escopo do objeto.
+Contexto apenas restringe; a policy permanece independente da sessão.
+
+Superintendente e Secretaria exigem seus Groups exatos, perfil do usuário,
+igreja explicitamente permitida do mesmo Ministério e policy EBD. Professor
+exige Pessoa ligada ao usuário, cargo docente EBD ativo, vínculo real em
+`Turma.membros`, identidade canônica coerente da S1 e policy docente. Group
+Professor isolado não produz atuação. Várias turmas válidas na mesma igreja
+produzem um card Professor, nunca um card por turma.
+
+Para derivar a atuação Professor, `cargo_e_funcao_docente_ebd()` exige `is_ebd`
+e nome exatamente igual a **Professor EBD** ou **Professor de Escola Dominical**,
+após normalização de caixa e espaços. Substrings, cargos de apoio, coordenação,
+aposentadoria e visita não são reconhecidos por conterem “professor”. O vínculo
+precisa ter `data_fim` nula e toda a cadeia Pessoa/User, turma coerente, perfil e
+policy continua obrigatória. Esta restrição não modifica a policy canônica.
+
+`Pessoa.usuario` é único e `Pessoa.igreja` é obrigatória. O domínio atual não
+representa docência local simultânea inequívoca em múltiplas igrejas. Turma de
+outra igreja incompatível com a Pessoa docente não conta para a derivação nem
+amplia o recorte. Se for o único vínculo, não há contexto Professor. Docência
+entre igrejas exige arquitetura futura de vínculo explícito, fora desta fase;
+nenhuma regra de identidade da S1 foi relaxada.
+
+Ativar qualquer atuação EBD sincroniza a igreja ativa. Trocar ou limpar a igreja
+invalida a atuação local. A sessão guarda somente a chave; o resolver rederiva
+os vínculos por request. Revogações de papel, igreja, cargo ou turma, usuário ou
+Ministério inativo e negação da policy invalidam a atuação correspondente. Um
+contexto total autoativa no login; múltiplos exigem seleção. GET navegacional
+sem atuação segue ao seletor; POST e `get_professor_nome` negam sem seletor e
+antes de qualquer escrita EBD.
+
+Sob Professor, Admin/Superintendente acumulados não ampliam turmas, alunos,
+classes, formulários, dashboard, histórico nem alvo de auto-sync. A autorização
+canônica acumulada permanece existente. Sob Superintendente, o recorte gerencial
+é somente a igreja selecionada. Sob Secretaria, fechamento de período e exclusões
+guardadas por `superintendente_required` são negados mesmo com Superintendente
+acumulado. As atuações EBD não abrem a administração ministerial da B5A.
+
+O cache acrescenta a stable key revalidada à assinatura do escopo, impedindo
+reutilização gerencial após troca para Professor no mesmo usuário/igreja. Menus
+refletem essa interseção, com enforcement também no backend. A policy de
+`get_professor_nome` não foi ampliada. GET autorizado ainda pode auto-sync:
+dívida C preservada; negação continua anterior à escrita.
+
+Não há migration, mudança de Pessoa, unificação do Demo ou integração de Eventos,
+Recepção, Mídia, Regional ou Departamento. A inconsistência departamental continua
+pendente; o enforcement transversal completo não é declarado.
+
 A auditoria histórica de Professor EBD foi explicitamente marcada como documento antigo e potencialmente divergente após evolução do sistema de acesso.
 
 Por isso, ela deve ser usada apenas como referência histórica.

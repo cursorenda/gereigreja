@@ -152,7 +152,7 @@ class ContextoAtuacaoTests(TestCase):
 
     def test_papeis_com_lacuna_nao_sao_selecionaveis(self):
         for grupo in (
-            grupos.PASTOR_REGIONAL, grupos.SUPERINTENDENTE_EBD, grupos.SECRETARIA_EBD,
+            grupos.PASTOR_REGIONAL,
             grupos.EQUIPE_EVENTOS, grupos.EQUIPE_MIDIA, grupos.EQUIPE_RECEPCAO,
         ):
             with self.subTest(grupo=grupo):

@@ -17,6 +17,7 @@ Mas NÃO podem:
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
 from django.contrib.auth.models import User, Group
+from contas.constants import PROFESSOR_EBD
 from django.core.exceptions import PermissionDenied
 from datetime import date, timedelta, datetime
 from django.utils import timezone
@@ -29,6 +30,21 @@ from secretaria.models import Membro, Cargo, MembroCargo, TipoPessoa, StatusPess
 from configuracao.models import (
     PerfilUsuario, Ministerio, Igreja, AssinaturaMinisterio, Plano
 )
+
+
+class EBDActuationClient(Client):
+    """Fixtures antigas também selecionam explicitamente sua única atuação EBD."""
+
+    def login(self, **credentials):
+        result = super().login(**credentials)
+        if result:
+            from contas.contexto_atuacao_sessao import contextos_integrados
+
+            user = User.objects.get(username=credentials['username'])
+            contexts = [ctx for ctx in contextos_integrados(user) if ctx.tipo.endswith('-ebd')]
+            if len(contexts) == 1:
+                self.post(reverse('contas:contexto_atuacao'), {'chave': contexts[0].chave})
+        return result
 from escola_biblica.views import (
     pode_acessar_chamada_turma, 
     get_turmas_professor, 
@@ -50,14 +66,14 @@ def bypass_assinatura_check(test_class):
 
 @bypass_assinatura_check
 @override_settings(
-    # Remove ActiveChurchMiddleware para simplificar testes
-    # Views EBD não dependem obrigatoriamente de request.igreja_ativa
+    # Mantém materialização canônica da igreja para validar a atuação local EBD.
     MIDDLEWARE=[
         'django.middleware.security.SecurityMiddleware',
         'django.contrib.sessions.middleware.SessionMiddleware',
         'django.middleware.common.CommonMiddleware',
         'django.middleware.csrf.CsrfViewMiddleware',
         'django.contrib.auth.middleware.AuthenticationMiddleware',
+        'core.middleware.ActiveChurchMiddleware',
         'django.contrib.messages.middleware.MessageMiddleware',
         'django.middleware.clickjacking.XFrameOptionsMiddleware',
     ]
@@ -151,6 +167,7 @@ class ProfessorPermissionsTestCase(TestCase):
             user=cls.user_professor_a,
             ministerio=cls.ministerio
         )
+        cls.user_professor_a.groups.add(Group.objects.get_or_create(name=PROFESSOR_EBD)[0])
         cls.membro_professor_a = Membro.objects.create(
             nome='Professor A',
             email='prof_a@teste.com',
@@ -181,6 +198,7 @@ class ProfessorPermissionsTestCase(TestCase):
             user=cls.user_professor_b,
             ministerio=cls.ministerio
         )
+        cls.user_professor_b.groups.add(Group.objects.get_or_create(name=PROFESSOR_EBD)[0])
         cls.membro_professor_b = Membro.objects.create(
             nome='Professor B',
             email='prof_b@teste.com',
@@ -255,7 +273,7 @@ class ProfessorPermissionsTestCase(TestCase):
     
     def setUp(self):
         """Configuração antes de cada teste."""
-        self.client = Client()
+        self.client = EBDActuationClient()
         
         # Força refresh dos users para garantir que perfil está acessível
         self.user_professor_a.refresh_from_db()
@@ -336,11 +354,11 @@ class ProfessorPermissionsTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
     
     def test_chamada_presenca_view_professor_turma_alheia(self):
-        """Professor recebe 403 ao tentar acessar chamada de turma alheia."""
+        """Turma fora do contexto Professor é excluída do escopo (404)."""
         self.client.login(username='professor_a', password='senha123')
         url = reverse('escola_biblica:chamada_presenca', kwargs={'turma_id': self.turma_b.id})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
     
     def test_chamada_presenca_view_secretario_qualquer_turma(self):
         """Secretário pode acessar view de chamada de qualquer turma."""
@@ -416,11 +434,11 @@ class ProfessorPermissionsTestCase(TestCase):
         self.assertEqual(response.status_code, 200)
     
     def test_aluno_detail_view_professor_aluno_alheio(self):
-        """Professor recebe 403 ao tentar ver detalhes de aluno de turma alheia."""
+        """Aluno fora do contexto Professor é excluído do escopo (404)."""
         self.client.login(username='professor_a', password='senha123')
         url = reverse('escola_biblica:aluno_detail', kwargs={'pk': self.aluno_turma_b.id})
         response = self.client.get(url)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
     
     # ========== TESTES DE EDGE CASES ==========
     
@@ -579,7 +597,7 @@ class ProfessorCRUDRestrictionsTestCase(TestCase):
     
     def setUp(self):
         """Configuração antes de cada teste."""
-        self.client = Client()
+        self.client = EBDActuationClient()
         
         # Refresh do user para garantir acesso ao perfil
         self.user_professor.refresh_from_db()

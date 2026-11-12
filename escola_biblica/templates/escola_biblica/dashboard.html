@@ -163,6 +163,7 @@
 							<small>Cadastre novos alunos para o período atual.</small>
 						</span>
 					</a>
+					{% if pode_preparar_ano_letivo %}
 					<a href="{% url 'escola_biblica:gerar_cronograma_wizard' %}" class="ebdash-quick-action">
 						<span class="icon"><i class="fas fa-calendar-week"></i></span>
 						<span class="content">
@@ -170,6 +171,7 @@
 							<small>Planeje lições e sequência de aulas.</small>
 						</span>
 					</a>
+					{% endif %}
 					{% if pode_preparar_ano_letivo %}
 					<a href="{% url 'escola_biblica:copiar_periodo_selecao' %}?ano_destino={{ ano_destino_preparo|unlocalize }}" class="ebdash-quick-action">
 						<span class="icon"><i class="fas fa-calendar-plus"></i></span>
@@ -179,7 +181,7 @@
 						</span>
 					</a>
 					{% endif %}
-					{% if ebd_periodo_atual %}
+					{% if ebd_periodo_atual and pode_superintender_ebd %}
 					<a href="{% url 'escola_biblica:fechamento_periodo' ebd_periodo_atual.id %}" class="ebdash-quick-action"><span class="icon"><i class="fas fa-lock"></i></span><span class="content"><strong>Fechar período</strong><small>Revise pendências ou registre uma exceção.</small></span></a>
 					{% endif %}
 					{% if ebd_config_igreja_link %}
@@ -214,7 +216,7 @@
 						<span>
 							<strong>{{ item.titulo }}</strong>
 							<br><small class="text-muted">{{ item.descricao }}</small>
-							<br><a href="{{ item.cta_url }}" class="btn btn-outline-secondary btn-sm mt-2">{{ item.cta_label }}</a>
+							{% if item.cta_url %}<br><a href="{{ item.cta_url }}" class="btn btn-outline-secondary btn-sm mt-2">{{ item.cta_label }}</a>{% endif %}
 						</span>
 						<strong class="{{ item.tone }}">
 							<i class="{{ item.icone }}"></i>
@@ -232,7 +234,7 @@
 				{% with proxima=centro_acoes_operacionais.fila|first %}
 				<p><strong>{{ proxima.titulo }}</strong></p>
 				<p>{{ proxima.descricao }}</p>
-				<a href="{{ proxima.cta_url }}" class="btn btn-outline-secondary btn-sm">{{ proxima.cta_label }}</a>
+				{% if proxima.cta_url %}<a href="{{ proxima.cta_url }}" class="btn btn-outline-secondary btn-sm">{{ proxima.cta_label }}</a>{% endif %}
 				{% endwith %}
 			</article>
 		</div>
@@ -311,7 +313,7 @@
 				<span class="ebdash-chip"><i class="fas fa-hourglass-half"></i>Pendentes: {{ turmas_pendentes_relatorio }}</span>
 				<span class="ebdash-chip"><i class="fas fa-list-check"></i>Parciais: {{ turmas_parciais_relatorio }}</span>
 				<span class="ebdash-chip"><i class="fas fa-circle-check"></i>Completos: {{ turmas_completas_relatorio }}</span>
-				<a href="{% url 'escola_biblica:relatorio_ebd_dia' %}?data={{ data_relatorio_dia|date:'Y-m-d' }}" class="btn btn-outline-secondary btn-sm">Abrir relatório completo</a>
+				{% if pode_preparar_ano_letivo %}<a href="{% url 'escola_biblica:relatorio_ebd_dia' %}?data={{ data_relatorio_dia|date:'Y-m-d' }}" class="btn btn-outline-secondary btn-sm">Abrir relatório completo</a>{% endif %}
 			</div>
 		</div>
 
@@ -443,9 +445,11 @@
 			<h2>Análise da Escola Dominical</h2>
 			<p>Combine leitura de presença, evolução de alunos e distribuição etária para planejamento das turmas.</p>
 			<div class="ebdash-head-actions" aria-label="Relatórios da EBD">
+				{% if pode_preparar_ano_letivo %}
 				<a href="{% url 'escola_biblica:relatorio_ebd_dia' %}" class="btn btn-outline-secondary btn-sm">Relatório geral do dia</a>
 				<a href="{% url 'escola_biblica:relatorio_frequencia' %}" class="btn btn-outline-secondary btn-sm">Relatório de frequência</a>
 				<a href="{% url 'escola_biblica:relatorio_alunos' %}" class="btn btn-outline-secondary btn-sm">Relatório de alunos</a>
+				{% endif %}
 			</div>
 		</div>
 

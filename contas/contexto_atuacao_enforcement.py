@@ -39,6 +39,9 @@ _PAGINAS_POR_TIPO = {
     'secretario-local': _SECRETARIA_LOCAL | _PAGINAS_OPERACIONAIS,
     'tesoureiro': frozenset({'financeiro'}),
     'membro': frozenset({'portal_membro'}),
+    'superintendente-ebd': frozenset({'escola_biblica', 'escola_biblica_professor'}),
+    'secretaria-ebd': frozenset({'escola_biblica', 'escola_biblica_professor'}),
+    'professor-ebd': frozenset({'escola_biblica_professor'}),
 }
 _PAGINAS_INTEGRADAS = frozenset().union(*_PAGINAS_POR_TIPO.values())
 
@@ -102,6 +105,27 @@ def contexto_ministerial_required(tipos=ADMIN_MINISTERIAL, *, navegacional=True)
             resposta = resposta_contexto_ministerial(request, tipos, navegacional=navegacional)
             if resposta is not None:
                 return resposta
+            return view(request, *args, **kwargs)
+        return wrapped
+    return decorator
+
+
+def contexto_ebd_required(*, superintendencia=False):
+    """Restrição adicional para rotas protegidas por guards canônicos de EBD."""
+    def decorator(view):
+        @wraps(view)
+        def wrapped(request, *args, **kwargs):
+            decisao = restringir_acesso_com_contexto(request, 'escola_biblica')
+            if decisao is AcessoComContexto.SEM_CONTEXTO and request.method in ('GET', 'HEAD'):
+                return redirect('contas:contexto_atuacao')
+            if decisao is not AcessoComContexto.PERMITIDO:
+                raise PermissionDenied('Atuação EBD compatível obrigatória.')
+            if superintendencia and not (
+                request.user.is_superuser or request.user.username.startswith('demo_')
+            ):
+                contexto = obter_contexto_atuacao_ativo(request)
+                if contexto.tipo != 'superintendente-ebd':
+                    raise PermissionDenied('Esta operação exige atuação de Superintendente EBD.')
             return view(request, *args, **kwargs)
         return wrapped
     return decorator

@@ -49,7 +49,7 @@ class AlunoForm(forms.ModelForm):
 
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None and 'turma' in self.fields:
-            turmas = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas)
+            turmas = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas, request=request)
             if request is not None:
                 from .services_permissoes import filtrar_turmas_para_usuario
 
@@ -99,7 +99,7 @@ class TurmaForm(forms.ModelForm):
                     self.fields['igreja'].initial = igrejas.first()
 
             if 'classe' in self.fields:
-                self.fields['classe'].queryset = filtrar_classes_por_igrejas(Classe.objects.all(), igrejas).order_by('nome')
+                self.fields['classe'].queryset = filtrar_classes_por_igrejas(Classe.objects.all(), igrejas, request=request).order_by('nome')
 
     @staticmethod
     def _rotulo_colaborador_ebd(membro):
@@ -130,7 +130,7 @@ class LicaoForm(forms.ModelForm):
         turmas = Turma.objects.all()
         if igrejas is not None:
             professores = professores.filter(igreja__in=igrejas).distinct()
-            turmas = filtrar_turmas_por_igrejas(turmas, igrejas)
+            turmas = filtrar_turmas_por_igrejas(turmas, igrejas, request=request)
 
         if request is not None:
             from .services_permissoes import filtrar_turmas_para_usuario
@@ -173,12 +173,12 @@ class AvaliacaoForm(forms.ModelForm):
                 turmas_professor = get_turmas_professor(request.user)
         if igrejas is not None:
             if 'aluno' in self.fields:
-                alunos = filtrar_alunos_por_igrejas(aluno_queryset, igrejas)
+                alunos = filtrar_alunos_por_igrejas(aluno_queryset, igrejas, request=request)
                 if turmas_professor is not None:
                     alunos = alunos.filter(turma__in=turmas_professor)
                 self.fields['aluno'].queryset = alunos.select_related('cadastro', 'turma').distinct().order_by('nome')
             if 'licao' in self.fields:
-                licoes = Licao.objects.filter(turma__in=filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas))
+                licoes = Licao.objects.filter(turma__in=filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas, request=request))
                 if turmas_professor is not None:
                     licoes = licoes.filter(turma__in=turmas_professor)
                 self.fields['licao'].queryset = licoes.distinct().order_by('-data', 'tema')
@@ -222,7 +222,7 @@ class OfertaClasseForm(forms.ModelForm):
 
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None and 'turma' in self.fields:
-            turmas = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas)
+            turmas = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas, request=request)
             if request is not None:
                 from .services_permissoes import filtrar_turmas_para_usuario
 
@@ -241,9 +241,9 @@ class TransferenciaAlunoForm(forms.ModelForm):
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None:
             if 'aluno' in self.fields:
-                self.fields['aluno'].queryset = filtrar_alunos_por_igrejas(Aluno.objects.all(), igrejas).order_by('nome')
+                self.fields['aluno'].queryset = filtrar_alunos_por_igrejas(Aluno.objects.all(), igrejas, request=request).order_by('nome')
             if 'turma_destino' in self.fields:
-                turmas_destino = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas)
+                turmas_destino = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas, request=request)
                 if request is not None:
                     from .services_permissoes import filtrar_turmas_para_usuario
 
@@ -284,4 +284,4 @@ class GerarCronogramaForm(forms.Form):
 
         igrejas = _get_request_scoped_churches(request)
         if igrejas is not None:
-            self.fields['turma'].queryset = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas).order_by('nome')
+            self.fields['turma'].queryset = filtrar_turmas_por_igrejas(Turma.objects.all(), igrejas, request=request).order_by('nome')

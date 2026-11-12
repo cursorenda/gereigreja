@@ -7,7 +7,8 @@ from .contexto_atuacao import obter_contexto_atuacao, resolver_contextos_atuacao
 
 CONTEXTO_ATUACAO_SESSION_KEY = 'contexto_atuacao'
 CONTEXTO_MEMBRO_PESSOA_SESSION_KEY = 'contexto_membro_pessoa'
-_TIPOS_LOCAIS = frozenset({'pastor-local', 'secretario-local', 'tesoureiro'})
+TIPOS_EBD_LOCAIS = frozenset({'superintendente-ebd', 'secretaria-ebd', 'professor-ebd'})
+_TIPOS_LOCAIS = frozenset({'pastor-local', 'secretario-local', 'tesoureiro'}) | TIPOS_EBD_LOCAIS
 _TIPOS_INTEGRADOS = _TIPOS_LOCAIS | {
     'admin-ministerio', 'secretaria-ministerial', 'tesouraria-ministerial', 'membro',
 }

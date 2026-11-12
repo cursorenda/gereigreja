@@ -61,6 +61,10 @@ class ChamadaPresencaFluxoTest(TestCase):
         )
 
         self.client.force_login(self.user)
+        self.user.groups.add(Group.objects.get_or_create(name='Superintendente EBD')[0])
+        self.client.post(reverse('contas:contexto_atuacao'), {
+            'chave': f'superintendente-ebd:igreja:{self.igreja.pk}',
+        })
 
     def _assert_query_budget_get(self, url, max_queries):
         with CaptureQueriesContext(connection) as ctx:
@@ -236,16 +240,19 @@ class ChamadaPresencaFluxoTest(TestCase):
                 nome='Professor EBD', igreja=self.igreja, usuario=professor_user,
                 tipo_pessoa=tipo, status_pessoa=status,
             )
-        cargo = Cargo.objects.create(nome='Professor EBD Teste', is_ebd=True)
+        cargo = Cargo.objects.create(nome='Professor EBD', is_ebd=True)
         MembroCargo.objects.create(membro=membro, cargo=cargo, data_inicio=timezone.localdate())
         turma_do_professor.membros.add(membro)
 
         self.client.force_login(professor_user)
+        self.client.post(reverse('contas:contexto_atuacao'), {
+            'chave': f'professor-ebd:igreja:{self.igreja.pk}',
+        })
         permitida = self.client.get(reverse('escola_biblica:chamada_presenca', args=[turma_do_professor.id]))
         bloqueada = self.client.get(reverse('escola_biblica:chamada_presenca', args=[outra_turma.id]))
 
         self.assertEqual(permitida.status_code, 200)
-        self.assertEqual(bloqueada.status_code, 403)
+        self.assertEqual(bloqueada.status_code, 404)
         self.assertFalse(Frequencia.objects.filter(aluno__turma=outra_turma).exists())
 
     def test_get_exclusao_licao_exibe_confirmacao(self):
