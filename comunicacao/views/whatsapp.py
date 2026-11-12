@@ -15,7 +15,8 @@ from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from core.decorators import page_access_required, verificar_assinatura_valida
+from core.decorators import admin_ministerio_required, page_access_required, verificar_assinatura_valida
+from contas.contexto_atuacao_enforcement import contexto_ministerial_required
 from core.utils import get_ministerio_or_error
 from secretaria.models import StatusPessoa, TipoPessoa
 
@@ -189,6 +190,8 @@ def configurar_whatsapp(request):
 @login_required
 @verificar_assinatura_valida
 @page_access_required('comunicacao')
+@admin_ministerio_required
+@contexto_ministerial_required()
 def configurar_whatsapp_global(request):
     """Config do servidor WAHA do ministerio (admin do ministerio)."""
     ministerio = get_ministerio_or_error(request)
@@ -217,11 +220,15 @@ def configurar_whatsapp_global(request):
 
 @login_required
 @verificar_assinatura_valida
-@page_access_required('comunicacao')
+@page_access_required('comunicacao', navegacional=False)
 def qr_code_whatsapp(request, pk):
     """Retorna JSON com status da sessao e QR code (base64) para uma configuracao."""
     ministerio = get_ministerio_or_error(request)
-    config = get_object_or_404(WhatsAppConfiguracao, pk=pk, ministerio=ministerio)
+    configs = WhatsAppConfiguracao.objects.filter(ministerio=ministerio, igreja__ministerio=ministerio)
+    igreja_ativa = getattr(request, 'igreja_ativa', None)
+    if igreja_ativa is not None:
+        configs = configs.filter(igreja=igreja_ativa)
+    config = get_object_or_404(configs, pk=pk)
     status = get_waha_session_status(config)
     qr_data = None
     if status in ('SCAN_QR_CODE', 'STOPPED', 'OFFLINE', 'UNKNOWN', 'FAILED', None):
@@ -233,7 +240,7 @@ def qr_code_whatsapp(request, pk):
 
 @login_required
 @verificar_assinatura_valida
-@page_access_required('comunicacao')
+@page_access_required('comunicacao', navegacional=False)
 def preview_whatsapp_destinatarios(request):
     """Retorna uma previa dos destinatarios aptos a receber o envio em massa."""
     try:
@@ -468,8 +475,8 @@ def editar_celulares_whatsapp_massa(request):
 def enviar_whatsapp_massa(request):
     ministerio = get_ministerio_or_error(request)
     igreja_ativa = request.igreja_ativa
-    automacao_aniversarios = obter_automacao_aniversariantes(ministerio=ministerio)
-    agendamentos_aniversario = listar_agendamentos_aniversariantes(ministerio=ministerio)
+    automacao_aniversarios = obter_automacao_aniversariantes(ministerio=ministerio, request=request)
+    agendamentos_aniversario = listar_agendamentos_aniversariantes(ministerio=ministerio, request=request)
     proximos_aniversariantes = listar_proximos_aniversariantes(
         ministerio=ministerio,
         igreja=igreja_ativa,
@@ -669,7 +676,7 @@ def excluir_perfil_filtro_whatsapp_massa(request):
 
 @login_required
 @verificar_assinatura_valida
-@page_access_required('comunicacao')
+@page_access_required('comunicacao', navegacional=False)
 def test_waha_health(request):
     """Testa saude e latencia do servidor WAHA."""
     ministerio = get_ministerio_or_error(request)

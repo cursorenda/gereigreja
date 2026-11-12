@@ -5,6 +5,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 
 from core.decorators import page_access_required, verificar_assinatura_valida
+from contas.contexto_atuacao_enforcement import ADMIN_SECRETARIA_MINISTERIAL, contexto_ministerial_required
 from core.email_services import StatusEnvioEmail
 from core.utils import get_ministerio_or_error
 from secretaria.models import StatusPessoa, TipoPessoa
@@ -24,7 +25,7 @@ from ..services import personalizar_template_comunicacao
 
 @login_required
 @verificar_assinatura_valida
-@page_access_required('comunicacao')
+@page_access_required('comunicacao', navegacional=False)
 def preview_email_destinatarios(request):
     """Retorna uma prévia dos destinatários aptos para envio de e-mail em massa."""
     try:
@@ -68,7 +69,7 @@ def templates_email(request):
 
 @login_required
 @verificar_assinatura_valida
-@page_access_required('comunicacao')
+@page_access_required('comunicacao', navegacional=False)
 def visualizar_template_email_massa(request):
     """Renderiza preview do template de e-mail em massa."""
     contexto = {
@@ -83,10 +84,10 @@ def visualizar_template_email_massa(request):
 
 @login_required
 @verificar_assinatura_valida
-@page_access_required('comunicacao')
+@page_access_required('comunicacao', navegacional=False)
 def visualizar_template_email_aniversario(request):
     ministerio = get_ministerio_or_error(request)
-    automacao = obter_automacao_aniversariantes(ministerio=ministerio)
+    automacao = obter_automacao_aniversariantes(ministerio=ministerio, request=request)
 
     pessoa_fake = type(
         'PessoaPreview',
@@ -110,7 +111,7 @@ def visualizar_template_email_aniversario(request):
 
 @login_required
 @verificar_assinatura_valida
-@page_access_required('comunicacao')
+@page_access_required('comunicacao', navegacional=False)
 def visualizar_template_password_reset(request):
     """Renderiza preview do template de redefinição de senha."""
     contexto = {
@@ -130,8 +131,8 @@ def visualizar_template_password_reset(request):
 def enviar_email_massa(request):
     ministerio = get_ministerio_or_error(request)
     igreja_ativa = request.igreja_ativa
-    automacao_aniversarios = obter_automacao_aniversariantes(ministerio=ministerio)
-    agendamentos_aniversario = listar_agendamentos_aniversariantes(ministerio=ministerio)
+    automacao_aniversarios = obter_automacao_aniversariantes(ministerio=ministerio, request=request)
+    agendamentos_aniversario = listar_agendamentos_aniversariantes(ministerio=ministerio, request=request)
     proximos_aniversariantes = listar_proximos_aniversariantes(
         ministerio=ministerio,
         igreja=igreja_ativa,
@@ -213,9 +214,10 @@ def enviar_email_massa(request):
 @login_required
 @verificar_assinatura_valida
 @page_access_required('comunicacao')
+@contexto_ministerial_required(ADMIN_SECRETARIA_MINISTERIAL)
 def configurar_automacao_aniversariantes(request):
     ministerio = get_ministerio_or_error(request)
-    automacao = obter_automacao_aniversariantes(ministerio=ministerio)
+    automacao = obter_automacao_aniversariantes(ministerio=ministerio, request=request)
 
     if request.method == 'POST':
         form = AutomacaoAniversariantesForm(request.POST, instance=automacao)
@@ -239,7 +241,7 @@ def configurar_automacao_aniversariantes(request):
             'ministerio': ministerio,
             'automacao': automacao,
             'igreja_ativa': igreja_ativa,
-            'agendamentos_aniversario': listar_agendamentos_aniversariantes(ministerio=ministerio),
+            'agendamentos_aniversario': listar_agendamentos_aniversariantes(ministerio=ministerio, request=request),
             'proximos_aniversariantes': listar_proximos_aniversariantes(
                 ministerio=ministerio,
                 igreja=igreja_ativa,

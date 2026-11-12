@@ -604,6 +604,25 @@ A escolha deverá seguir a arquitetura real do GereIgreja.
 
 ## 21.1 Restrição de entrada por Contexto de Atuação
 
+**Fechamento transversal 5C1:** Recepção, impressão de pessoas e Central de
+Visitação intersectam a autorização canônica com a atuação revalidada. Papéis
+Pastor/Admin acumulados não permitem sair da atuação Equipe Eventos. A Visitação
+mantém a alternativa canônica Acompanhamentos ou Grupos/Casas; a impressão é um
+download e nega contexto inválido sem redirecionar. Atuações Admin/Secretaria
+ministeriais permanecem sujeitas às policies reais dessas superfícies.
+
+A Home Comunicação exige `comunicacao` antes de seus selectors. A atuação local
+restringe dados à igreja ativa revalidada, inclusive quando o User acumula Admin.
+Configuração global WAHA exige também autorização Admin e atuação Admin
+ministerial; automação ministerial exige atuação Admin/Secretaria ministerial.
+Essas fronteiras precedem criação, alteração e acesso ao serviço WAHA. QR e
+previews técnicos, health check e exportação de permissões usam negação não
+navegacional. Contexto nunca concede autorização canônica.
+
+Nenhum tipo Recepção, Mídia ou Regional foi criado. O fechamento de Departamento
+continua pendente e esta fase não declara enforcement completo. Os parágrafos
+seguintes registram os recortes entregues nas fases anteriores.
+
 Na Fase 2C2B-1, `page_access_required` aplica a política canônica primeiro. Para as chaves integradas, a entrada também exige uma atuação revalidada e compatível. A atuação restringe a entrada e nunca concede acesso. Nos papéis locais, a igreja do contexto deve coincidir com a igreja ativa no request. A troca global incompatível invalida a atuação local. O menu consulta a mesma decisão para as chaves integradas.
 
 A ausência de contexto válido encaminha a navegação aprovada pela política ao seletor. Escritas, APIs e entradas com atuação incompatível são negadas. A revalidação é reaproveitada apenas na requisição corrente. O resolver continua consultando a política canônica sem depender da sessão.

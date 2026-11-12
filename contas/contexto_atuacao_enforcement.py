@@ -21,7 +21,7 @@ class AcessoComContexto(Enum):
 _SECRETARIA_LOCAL = frozenset({
     'dashboard_secretaria', 'secretaria_pessoas', 'secretaria_transferencias',
     'secretaria_cargos', 'secretaria_grupos_casa', 'secretaria_acompanhamentos',
-    'secretaria_tags', 'secretaria_relatorios',
+    'secretaria_tags', 'secretaria_relatorios', 'recepcao_visitantes',
 })
 _PAGINAS_OPERACIONAIS = frozenset({
     'agenda', 'eventos', 'comunicacao', 'comunicacao_massa',
@@ -29,10 +29,12 @@ _PAGINAS_OPERACIONAIS = frozenset({
 _PAGINAS_POR_TIPO = {
     'admin-ministerio': frozenset({
         'configuracoes_sistema', 'centro_ministerial', 'dashboard_secretaria',
-        'secretaria_transferencias',
+        'secretaria_transferencias', 'secretaria_pessoas',
+        'secretaria_acompanhamentos', 'secretaria_grupos_casa', 'recepcao_visitantes',
     }) | _PAGINAS_OPERACIONAIS,
     'secretaria-ministerial': frozenset({
-        'lideranca_secretaria', 'centro_ministerial',
+        'lideranca_secretaria', 'centro_ministerial', 'secretaria_pessoas',
+        'secretaria_acompanhamentos', 'secretaria_grupos_casa', 'recepcao_visitantes',
     }) | _PAGINAS_OPERACIONAIS,
     'tesouraria-ministerial': frozenset({'lideranca_financeira'}),
     'pastor-local': _SECRETARIA_LOCAL | _PAGINAS_OPERACIONAIS,

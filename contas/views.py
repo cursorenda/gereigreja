@@ -1006,6 +1006,23 @@ def aguardando_acesso(request):
     return render(request, 'contas/aguardando_acesso.html', context)
 
 
+def _resolver_pessoa_lgpd(usuario):
+    """Resolve a identidade pessoal no tenant, sem escolher um e-mail ambíguo."""
+    from secretaria.models import Membro
+
+    ministerio_id = getattr(getattr(usuario, 'perfil', None), 'ministerio_id', None)
+    if ministerio_id is None:
+        return None
+    pessoas = Membro.objects.filter(igreja__ministerio_id=ministerio_id)
+    if Membro.objects.filter(usuario=usuario).exists():
+        return pessoas.filter(usuario=usuario).first()
+    email = (usuario.email or '').strip()
+    if not email:
+        return None
+    candidatos = list(pessoas.filter(email__iexact=email, usuario__isnull=True)[:2])
+    return candidatos[0] if len(candidatos) == 1 else None
+
+
 # --- VIEW MEUS DADOS LGPD (ÁREA DE PRIVACIDADE) ---
 @login_required
 def meus_dados_lgpd(request):
@@ -1037,21 +1054,7 @@ def meus_dados_lgpd(request):
     # Grupos/Papéis
     grupos = list(usuario.groups.values_list('name', flat=True))
     
-    # Identidade pessoal: vínculo direto no tenant, sem associação por e-mail global.
-    membro = None
-    if ministerio is not None:
-        from secretaria.models import Membro
-
-        pessoas = Membro.objects.filter(igreja__ministerio=ministerio)
-        vinculos_diretos = Membro.objects.filter(usuario=usuario)
-        if vinculos_diretos.exists():
-            membro = pessoas.filter(usuario=usuario).first()
-        elif usuario.email and usuario.email.strip():
-            candidatos = list(pessoas.filter(
-                email__iexact=usuario.email.strip(), usuario__isnull=True,
-            )[:2])
-            if len(candidatos) == 1:
-                membro = candidatos[0]
+    membro = _resolver_pessoa_lgpd(usuario)
     
     # Consentimentos LGPD
     from .models import ConsentimentoLGPD, NotaUsuario
@@ -1129,11 +1132,7 @@ def exportar_dados_json(request):
     # Dados do Membro (se associado)
     try:
         from secretaria.models import Membro
-        membro = None
-        if hasattr(usuario, 'membro'):
-            membro = usuario.membro
-        else:
-            membro = Membro.objects.filter(email__iexact=usuario.email).first()
+        membro = _resolver_pessoa_lgpd(usuario)
         
         if membro:
             # Montar endereço completo
@@ -1354,11 +1353,7 @@ def exportar_dados_pdf(request):
     
     # Seção: Dados Pessoais (Membro)
     try:
-        membro = None
-        if hasattr(usuario, 'membro'):
-            membro = usuario.membro
-        else:
-            membro = Membro.objects.filter(email=usuario.email).first()
+        membro = _resolver_pessoa_lgpd(usuario)
         
         if membro:
             elementos.append(Paragraph('Dados Pessoais (Cadastro)', estilo_secao))

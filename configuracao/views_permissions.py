@@ -244,7 +244,7 @@ def comparar_usuario_grupo(request, user_id, group_id):
 
 @login_required
 @admin_ministerio_required
-@contexto_ministerial_required()
+@contexto_ministerial_required(navegacional=False)
 def exportar_relatorio_permissions(request):
     """Exporta relatório CSV de todos os grupos e permissions (filtrado por ministério)."""
     import csv

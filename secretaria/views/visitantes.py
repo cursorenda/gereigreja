@@ -88,6 +88,15 @@ def central_visitacao(request):
         messages.error(request, 'Voce nao possui permissao para acessar a Central de Visitacao.')
         return redirect('secretaria:dashboard')
 
+    from contas.contexto_atuacao_enforcement import AcessoComContexto, restringir_acesso_com_contexto
+
+    pagina = 'secretaria_acompanhamentos' if can_acompanhamentos else 'secretaria_grupos_casa'
+    decisao = restringir_acesso_com_contexto(request, pagina)
+    if decisao is AcessoComContexto.SEM_CONTEXTO and request.method in ('GET', 'HEAD'):
+        return redirect('contas:contexto_atuacao')
+    if decisao is not AcessoComContexto.PERMITIDO:
+        raise PermissionDenied('A atuação ativa não permite operar a Visitação.')
+
     ministerio = get_ministerio_or_error(request)
     allowed_churches = get_allowed_churches_for_membros(request.user, ministerio)
     scoped_churches = get_request_scoped_churches(request, allowed_churches)

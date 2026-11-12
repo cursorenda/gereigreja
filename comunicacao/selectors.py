@@ -3,6 +3,7 @@ import unicodedata
 from urllib.parse import urlencode
 
 from django.db.models import Q
+from django.core.exceptions import PermissionDenied
 from django.utils import timezone
 
 from secretaria.models import Membro, StatusPessoa
@@ -233,13 +234,31 @@ def build_email_preview_data(*, membros_qs, limite_nomes=200):
     }
 
 
-def obter_automacao_aniversariantes(*, ministerio):
+def obter_automacao_aniversariantes(*, ministerio, request):
+    """Automação ministerial: validar a atuação antes de ler ou criar o recurso."""
+    from contas.contexto_atuacao_enforcement import (
+        ADMIN_SECRETARIA_MINISTERIAL, AcessoComContexto, avaliar_acesso_com_contexto,
+    )
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+    from core.utils import get_ministerio_or_error
+
+    if avaliar_acesso_com_contexto(request, 'comunicacao') is not AcessoComContexto.PERMITIDO:
+        raise PermissionDenied('Comunicação exige policy e atuação compatíveis.')
+    contexto = obter_contexto_atuacao_ativo(request)
+    bypass_tecnico = request.user.is_superuser or request.user.username.startswith('demo_')
+    if not bypass_tecnico and (
+        contexto is None or contexto.tipo not in ADMIN_SECRETARIA_MINISTERIAL
+        or contexto.ministerio_id != ministerio.pk
+    ):
+        raise PermissionDenied('Automação de Comunicação exige atuação ministerial compatível.')
+    if get_ministerio_or_error(request).pk != ministerio.pk:
+        raise PermissionDenied('A automação não pertence ao Ministério autorizado.')
     automacao, _ = AutomacaoAniversariantes.objects.get_or_create(ministerio=ministerio)
     return automacao
 
 
-def listar_agendamentos_aniversariantes(*, ministerio):
-    automacao = obter_automacao_aniversariantes(ministerio=ministerio)
+def listar_agendamentos_aniversariantes(*, ministerio, request):
+    automacao = obter_automacao_aniversariantes(ministerio=ministerio, request=request)
     agora = timezone.localtime()
 
     def proxima_execucao(horario):
@@ -333,7 +352,7 @@ def listar_proximos_aniversariantes(*, ministerio, igreja=None, dias=7, limite=8
     return proximos[:limite]
 
 
-def _tendencia_whatsapp_7_dias(*, ministerio):
+def _tendencia_whatsapp_7_dias(*, ministerio, igreja=None):
     """Retorna listas de labels, enviados e falhas agrupados por dia nos últimos 7 dias."""
     from django.db.models import Count
     from django.db.models.functions import TruncDate
@@ -351,6 +370,9 @@ def _tendencia_whatsapp_7_dias(*, ministerio):
         .annotate(total=Count('id'))
         .order_by('dia')
     )
+
+    if igreja is not None:
+        qs = qs.filter(igreja=igreja)
 
     sucesso_por_dia = {}
     falha_por_dia = {}
@@ -373,20 +395,21 @@ def _tendencia_whatsapp_7_dias(*, ministerio):
     return {'labels': labels, 'enviados': dados_enviados, 'falhas': dados_falhas}
 
 
-def obter_contexto_home_comunicacao(*, ministerio, igreja_ativa=None, dias=30, limite_logs=10, limite_avisos=5):
+def obter_contexto_home_comunicacao(*, ministerio, request, igreja_ativa=None, dias=30, limite_logs=10, limite_avisos=5, incluir_automacao_ministerial=True):
     """Retorna KPIs e listas da home de Comunicação."""
-    logs_whatsapp_recentes = WhatsAppMensagemLog.objects.filter(
-        igreja__ministerio=ministerio
-    ).order_by('-criado_em')[:limite_logs]
+    logs = WhatsAppMensagemLog.objects.filter(ministerio=ministerio, igreja__ministerio=ministerio)
+    configs = WhatsAppConfiguracao.objects.filter(ministerio=ministerio, igreja__ministerio=ministerio)
+    avisos = Aviso.objects.filter(ministerio=ministerio, publicado=True)
+    if igreja_ativa is not None:
+        logs = logs.filter(igreja=igreja_ativa)
+        configs = configs.filter(igreja=igreja_ativa)
+        avisos = avisos.filter(Q(igrejas_destino=igreja_ativa) | Q(igrejas_destino__isnull=True)).distinct()
+    logs_whatsapp_recentes = logs.order_by('-criado_em')[:limite_logs]
 
     referencia = timezone.now() - timezone.timedelta(days=dias)
-    total_logs_ultimos_dias = WhatsAppMensagemLog.objects.filter(
-        igreja__ministerio=ministerio,
-        criado_em__gte=referencia,
-    ).count()
+    total_logs_ultimos_dias = logs.filter(criado_em__gte=referencia).count()
 
-    logs_sucesso_ultimos_dias = WhatsAppMensagemLog.objects.filter(
-        igreja__ministerio=ministerio,
+    logs_sucesso_ultimos_dias = logs.filter(
         criado_em__gte=referencia,
         status='sucesso',
     ).count()
@@ -397,23 +420,17 @@ def obter_contexto_home_comunicacao(*, ministerio, igreja_ativa=None, dias=30, l
         else 0
     )
 
-    avisos_recentes = Aviso.objects.filter(
-        ministerio=ministerio,
-        publicado=True,
-    ).order_by('-data_publicacao')[:limite_avisos]
+    avisos_recentes = avisos.order_by('-data_publicacao')[:limite_avisos]
 
-    configuracoes_whatsapp = WhatsAppConfiguracao.objects.filter(
-        igreja__ministerio=ministerio
-    ).count()
+    configuracoes_whatsapp = configs.count()
 
-    logs_aniversario_ultimos_dias = WhatsAppMensagemLog.objects.filter(
-        igreja__ministerio=ministerio,
+    logs_aniversario_ultimos_dias = logs.filter(
         criado_em__gte=referencia,
         tipo='aniversario',
     ).count()
 
-    automacao_aniversarios = obter_automacao_aniversariantes(ministerio=ministerio)
-    agendamentos_aniversario = listar_agendamentos_aniversariantes(ministerio=ministerio)
+    automacao_aniversarios = obter_automacao_aniversariantes(ministerio=ministerio, request=request) if incluir_automacao_ministerial else None
+    agendamentos_aniversario = listar_agendamentos_aniversariantes(ministerio=ministerio, request=request) if incluir_automacao_ministerial else []
     proximos_aniversariantes = listar_proximos_aniversariantes(
         ministerio=ministerio,
         igreja=igreja_ativa,
@@ -425,16 +442,15 @@ def obter_contexto_home_comunicacao(*, ministerio, igreja_ativa=None, dias=30, l
         for flag in (
             automacao_aniversarios.whatsapp_ativo,
             automacao_aniversarios.email_ativo,
-            WhatsAppConfiguracao.objects.filter(
-                igreja__ministerio=ministerio,
+            configs.filter(
                 ativo=True,
                 auto_contribuicoes=True,
             ).exists(),
             automacao_aniversarios.followup_visitantes_ativo,
             automacao_aniversarios.lembrete_eventos_ativo,
         )
-    )
-    tendencia_7_dias = _tendencia_whatsapp_7_dias(ministerio=ministerio)
+    ) if automacao_aniversarios is not None else int(configs.filter(ativo=True, auto_contribuicoes=True).exists())
+    tendencia_7_dias = _tendencia_whatsapp_7_dias(ministerio=ministerio, igreja=igreja_ativa)
 
     return {
         'total_logs_ultimos_30_dias': total_logs_ultimos_dias,
@@ -454,8 +470,12 @@ def obter_contexto_home_comunicacao(*, ministerio, igreja_ativa=None, dias=30, l
     }
 
 
-def _base_logs_whatsapp_qs(*, ministerio, status=None, tipo=None, busca=None):
-    qs = WhatsAppMensagemLog.objects.filter(ministerio=ministerio).select_related('igreja', 'membro')
+def _base_logs_whatsapp_qs(*, ministerio, igreja=None, status=None, tipo=None, busca=None):
+    qs = WhatsAppMensagemLog.objects.filter(ministerio=ministerio).filter(
+        Q(igreja__ministerio=ministerio) | Q(igreja__isnull=True),
+    ).select_related('igreja', 'membro')
+    if igreja is not None:
+        qs = qs.filter(igreja=igreja)
 
     if status:
         qs = qs.filter(status=status)
@@ -474,10 +494,11 @@ def _base_logs_whatsapp_qs(*, ministerio, status=None, tipo=None, busca=None):
     return qs.order_by('-criado_em')
 
 
-def listar_logs_whatsapp(*, ministerio, limite=200, status=None, tipo=None, busca=None):
+def listar_logs_whatsapp(*, ministerio, igreja=None, limite=200, status=None, tipo=None, busca=None):
     """Lista logs de WhatsApp do ministério para a tela operacional."""
     qs = _base_logs_whatsapp_qs(
         ministerio=ministerio,
+        igreja=igreja,
         status=status,
         tipo=tipo,
         busca=busca,
@@ -485,7 +506,7 @@ def listar_logs_whatsapp(*, ministerio, limite=200, status=None, tipo=None, busc
     return qs[:limite]
 
 
-def resumir_logs_whatsapp(*, ministerio, status=None, tipo=None, busca=None):
+def resumir_logs_whatsapp(*, ministerio, igreja=None, status=None, tipo=None, busca=None):
     """Retorna indicadores rápidos para a tela de logs de WhatsApp.
 
     Nota: neutralizado_demo e contado separadamente e NAO como entrega real.
@@ -493,6 +514,7 @@ def resumir_logs_whatsapp(*, ministerio, status=None, tipo=None, busca=None):
     """
     qs = _base_logs_whatsapp_qs(
         ministerio=ministerio,
+        igreja=igreja,
         status=status,
         tipo=tipo,
         busca=busca,

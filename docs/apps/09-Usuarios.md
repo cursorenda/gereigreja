@@ -271,7 +271,7 @@ GET/HEAD navegacional autorizado sem atuação válida abre o seletor; POST é n
 
 Rotas pessoais (perfil próprio, LGPD, solicitações próprias e Meus Departamentos/Hub), catálogo geográfico, troca de igreja e autenticação mantêm seus controles próprios. No Hub de permissões, somente a ramificação administrativa exige atuação Admin. Superuser técnico e bypass central `demo_` são preservados, sem extensão a staff comum.
 
-Na página pessoal `meus_dados_lgpd`, a Pessoa deve pertencer ao Ministério do perfil do User. O vínculo direto `Pessoa.usuario` prevalece; vínculo direto inconsistente com o tenant não autoriza fallback. Sem vínculo direto, a compatibilidade por e-mail aceita somente uma candidata do mesmo Ministério, sem User vinculado. Ausência de tenant, e-mail vazio ou ambiguidade deixam a página sem Pessoa associada, sem criar vínculo. Esta correção não altera exportações nem outros fluxos de identidade pessoal.
+Na página pessoal `meus_dados_lgpd`, a Pessoa deve pertencer ao Ministério do perfil do User. O vínculo direto `Pessoa.usuario` prevalece; vínculo direto inconsistente com o tenant não autoriza fallback. Sem vínculo direto, a compatibilidade por e-mail aceita somente uma candidata do mesmo Ministério, sem User vinculado. Ausência de tenant, e-mail vazio ou ambiguidade deixam a página sem Pessoa associada, sem criar vínculo. Na 5C1, a mesma resolução passa a ser compartilhada pelas exportações pessoais JSON e PDF; a correção original B5A abrangia somente a página.
 
 Na gestão departamental compartilhada, a negação canônica de operações de equipe precede qualquer sincronização. Escritas estruturais exigem atuação compatível e o alvo do POST deve estar no escopo autorizado antes do sincronizador financeiro; operações locais de equipe mantêm seus guards anteriores.
 
@@ -315,6 +315,38 @@ Sob essa atuação, Admin acumulado não amplia Eventos para outras igrejas nem
 permite administração ministerial. A atuação apenas restringe autorização
 canônica. EBD permanece intacto e Recepção, Mídia, Regional e Departamento
 continuam pendentes. Ver [Eventos](07-Eventos.md#18-permissões-e-segurança).
+
+### Fechamento de segurança transversal — 2C2B2-5C1
+
+Recepção usa `recepcao_visitantes` com autorização canônica de Secretaria/Pastoral
+e interseção com as atuações existentes. Impressão de pessoas exige
+`secretaria_pessoas` e nega ausência/incompatibilidade de atuação sem navegação.
+A Central de Visitação preserva a alternativa canônica entre Acompanhamentos e
+Grupos/Casas e exige compatibilidade contextual antes de consultar ou escrever.
+Admin e Secretaria ministeriais podem usar essas superfícies quando a policy real
+autorizar. Equipe Eventos não herda esse acesso de Pastor/Admin acumulado.
+
+A Home de Comunicação exige sua policy e atuação compatível. No contexto local,
+logs, KPIs, configurações, avisos destinados à igreja e aniversariantes são
+recortados pela igreja ativa revalidada; dados da automação ministerial não são
+carregados nem criados. Logs operacionais também recebem esse recorte. Em atuação
+ministerial compatível, o escopo ministerial continua disponível conforme policy.
+
+Configuração global WAHA exige autorização Admin Ministério e atuação Admin
+ministerial antes de `get_or_create`. Configuração de automação ministerial exige
+atuação Admin/Secretaria ministerial além da policy Comunicação. QR intersecta
+Ministério, identidade da igreja e igreja ativa antes de consultar o serviço.
+Previews técnicos, QR, health check e exportação de permissões negam contexto
+ausente/incompatível sem redirecionar para o seletor.
+
+A Home ministerial e a configuração global autorizadas ainda podem criar seus
+recursos de forma idempotente no GET (dívida C). Requisições negadas não criam nem
+atualizam esses recursos. Exportações LGPD permanecem pessoais: atuação
+administrativa acumulada ou manipulada não substitui a identidade segura do User.
+
+Não há novos tipos Recepção, Mídia ou Regional. Departamento continua derivado,
+não ativável e pendente de fechamento próprio. O catálogo e as integrações EBD e
+Eventos são preservados. `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False`.
 
 # 7. Grupos de Permissão
 

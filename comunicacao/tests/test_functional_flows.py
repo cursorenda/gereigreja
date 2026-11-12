@@ -65,6 +65,11 @@ class ComunicacaoFunctionalFlowsTests(TestCase):
         )
 
         self.client.force_login(self.user)
+        response = self.client.post(reverse('contas:contexto_atuacao'), {
+            'chave': f'admin-ministerio:ministerio:{self.ministerio.pk}',
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], f'admin-ministerio:ministerio:{self.ministerio.pk}')
 
     def test_home_da_comunicacao_abre(self):
         response = self.client.get(reverse('comunicacao:home'))

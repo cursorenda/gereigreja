@@ -875,6 +875,21 @@ No Portal do Membro, o Ministério é revalidado pela atuação e a identidade p
 
 # 43. Revogação de Contexto
 
+No fechamento 5C1, Recepção reutiliza seus lookups existentes de evento, Pessoa e
+presença por igreja/Ministério, acrescidos da restrição da atuação. Impressão e
+Visitação mantêm seus selectors de escopo após os guards. A Home e os logs de
+Comunicação filtram a igreja local antes de limitar ou agregar dados; o papel
+ministerial acumulado não amplia esse recorte. O QR valida tanto o Ministério da
+configuração quanto o da igreja e, quando selecionada, a igreja ativa, antes de
+qualquer chamada WAHA.
+
+Página LGPD e exportações JSON/PDF compartilham resolução pessoal no Ministério
+do perfil: vínculo direto com o User prevalece; um vínculo direto fora do tenant
+impede fallback. Compatibilidade por e-mail só aceita Pessoa sem User, no mesmo
+Ministério e com resultado único. E-mail global, ambiguidade e Pessoa de outro
+User não resolvem identidade. A atuação e a igreja administrativa não alteram
+esse titular. Nenhum vínculo é criado por essa resolução.
+
 Se o usuário perder acesso ao tenant ativo:
 
 * novas requisições deverão ser negadas;

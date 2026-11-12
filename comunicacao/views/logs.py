@@ -18,6 +18,7 @@ def logs_whatsapp(request):
 
 	logs = listar_logs_whatsapp(
 		ministerio=ministerio,
+		igreja=getattr(request, 'igreja_ativa', None),
 		limite=200,
 		status=status or None,
 		tipo=tipo or None,
@@ -25,6 +26,7 @@ def logs_whatsapp(request):
 	)
 	resumo = resumir_logs_whatsapp(
 		ministerio=ministerio,
+		igreja=getattr(request, 'igreja_ativa', None),
 		status=status or None,
 		tipo=tipo or None,
 		busca=busca or None,

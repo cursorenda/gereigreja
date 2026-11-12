@@ -239,6 +239,7 @@ def detalhe_membro(request, membro_id):
 
 
 @login_required
+@page_access_required('secretaria_pessoas', navegacional=False)
 def imprimir_lista_membros(request):
     """View para impressão da lista de membros com filtros aplicados."""
     ministerio = get_ministerio_or_error(request)
