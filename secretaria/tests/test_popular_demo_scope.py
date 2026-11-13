@@ -7,7 +7,7 @@ from django.test import TestCase
 
 from configuracao.models import Ministerio, PerfilUsuario
 from contas.contexto_atuacao import resolver_contextos_atuacao
-from demo.services import DEMO_CONTEXT_TYPES, obter_identidade_demonstracao
+from demo.services import DEMO_CONTEXT_TYPES, DEMO_OWNER_USERNAME, DEMO_USERNAME, obter_identidade_demonstracao
 from eventos.models import Evento
 from notificacoes.models import Notificacao
 from secretaria.models import Pessoa
@@ -25,8 +25,9 @@ class PopularDemoScopeTests(TestCase):
     def populate(self, **kwargs):
         call_command('popular_demo', settings='core.settings_test', stdout=StringIO(), **kwargs)
 
-    def test_fresh_fixture_has_one_functional_user(self):
-        self.assertEqual(list(User.objects.values_list('username', flat=True)), ['acesso_demonstracao'])
+    def test_fresh_fixture_has_public_and_technical_identities_only(self):
+        self.assertEqual(set(User.objects.values_list('username', flat=True)),
+                         {DEMO_USERNAME, DEMO_OWNER_USERNAME})
 
     def test_exact_eight_contexts(self):
         contexts = resolver_contextos_atuacao(self.user)
@@ -56,8 +57,9 @@ class PopularDemoScopeTests(TestCase):
         self.assertFalse(self.user.is_staff)
         self.assertFalse(self.user.is_superuser)
 
-    def test_new_ministry_owner_is_primary_identity(self):
-        self.assertEqual(self.ministerio.administrador_principal_id, self.user.pk)
+    def test_new_ministry_owner_is_separate_technical_identity(self):
+        self.assertEqual(self.ministerio.administrador_principal.username, DEMO_OWNER_USERNAME)
+        self.assertNotEqual(self.ministerio.administrador_principal_id, self.user.pk)
 
     def test_new_event_author_is_primary_identity(self):
         self.assertEqual(set(Evento.objects.values_list('responsavel_id', flat=True)), {self.user.pk})
@@ -67,7 +69,8 @@ class PopularDemoScopeTests(TestCase):
 
     def test_repopulation_does_not_create_legacy_users(self):
         self.populate()
-        self.assertEqual(list(User.objects.values_list('pk', flat=True)), [self.user.pk])
+        self.assertEqual(set(User.objects.values_list('username', flat=True)),
+                         {DEMO_USERNAME, DEMO_OWNER_USERNAME})
 
     def test_repopulation_preserves_context_keys(self):
         keys = tuple(ctx.chave for ctx in resolver_contextos_atuacao(self.user))
@@ -86,7 +89,7 @@ class PopularDemoScopeTests(TestCase):
         self.assertEqual((legacy.is_active, legacy.is_staff, legacy.is_superuser,
                           legacy.perfil.pk, Pessoa.objects.get(usuario=legacy).pk), before)
 
-    def test_historical_owner_and_event_author_are_not_rewritten(self):
+    def test_legacy_property_is_transferred_without_rewriting_event_responsibility(self):
         legacy = User.objects.create_user(username='admin_demo', is_staff=True)
         Ministerio.objects.filter(pk=self.ministerio.pk).update(administrador_principal=legacy)
         event = Evento.objects.first()
@@ -96,8 +99,9 @@ class PopularDemoScopeTests(TestCase):
         self.ministerio.refresh_from_db()
         legacy.refresh_from_db()
         self.assertEqual(event.responsavel_id, legacy.pk)
-        self.assertEqual(self.ministerio.administrador_principal_id, legacy.pk)
-        self.assertTrue(legacy.is_active)
+        self.assertEqual(self.ministerio.administrador_principal.username, DEMO_OWNER_USERNAME)
+        self.assertFalse(legacy.is_active)
+        self.assertFalse(legacy.is_staff)
 
     def test_existing_legacy_notifications_remain_untouched(self):
         legacy = User.objects.create_user(username='demo_pastor')
@@ -136,7 +140,7 @@ class PopularDemoScopeTests(TestCase):
         self.populate()
         call_command('reset_demo', ministerio_id=self.ministerio.pk, settings='core.settings_test', stdout=StringIO())
         self.populate()
-        self.assertEqual(User.objects.count(), len(names) + 1)
+        self.assertEqual(User.objects.count(), len(names) + 2)
         for name, (user_id, profile_id, note_id) in candidates.items():
             with self.subTest(user=name):
                 user = User.objects.get(username=name)

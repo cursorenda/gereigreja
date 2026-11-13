@@ -236,19 +236,31 @@ E-mail e WhatsApp continuam neutralizados pelo tenant Demo. Cobrança Stripe é
 bloqueada. O banner acompanha `ministerio.is_demo`; isso não concede permissões.
 Na Fase 3 foram removidos os helpers/templates dos 13 perfis e as exceções por
 prefixo de username. Modo Demo é propriedade do tenant, não do nome do usuário.
-`popular_demo` prepara apenas `acesso_demonstracao` e seus vínculos canônicos;
-novos Ministérios/eventos usam essa identidade como proprietário/responsável.
-Registros existentes preservam sua autoria. Usuários legados não são recriados,
-atualizados ou desativados pela população. O reset isolado seguido de repopulação
-restaura os mesmos oito contextos sem depender dessas contas.
+`popular_demo` prepara duas identidades distintas: `gereigreja_demo_owner` assume
+`Ministerio.administrador_principal`; `acesso_demonstracao` mantém os oito
+contextos públicos e a responsabilidade por novas fixtures de eventos.
+O proprietário é ativo, não-staff, não-superuser, com senha inutilizável,
+sem Groups/permissões extras, Pessoa ou PerfilUsuario. O resolver pode derivar
+seu Admin Ministério pela propriedade; isso não o torna identidade de visita.
+Nenhum formulário público escolhe esse User.
+
+Instalações novas já nascem com esse proprietário. Nas existentes, somente os
+proprietários reconhecidos `admin_demo` ou `acesso_demonstracao` são substituídos,
+sem migrar autoria ou responsabilidade histórica. `admin_demo` é mantido inativo
+e sem staff; os outros 13 legados não são reativados e `demo_membro` não é alterado.
+Colisões de identidade, Groups/permissões inesperados ou vínculos com outro tenant
+abortam a preparação atomicamente. A repetição reutiliza os mesmos Users e PKs.
+Reset seguido de repopulação restaura proprietário e visitante no banco isolado.
 
 As URLs históricas de dashboard e troca de perfil redirecionam visitantes para a
 entrada pública e usuários autenticados para o seletor real, ignorando parâmetros
 de identidade. Não existe um segundo login por perfil.
 
-A desativação dos 15 usuários históricos continua pendente de revisão explícita;
-exclusão e migração de FKs não fazem parte desta fase. O inventário de vínculos
-e as regras de retenção estão descritos em [Usuários](../apps/09-Usuarios.md).
+A aplicação ao SQLite local exige backup físico externo com SHA-256 idêntico
+antes de criar o proprietário, transferir a FK atual e retirar as flags ativa/staff
+do administrador histórico. Nenhuma migration de schema é necessária.
+Exclusão de usuários e migração de FKs históricas não fazem parte dessa operação.
+O inventário de vínculos e as regras de retenção estão em [Usuários](../apps/09-Usuarios.md).
 Não executar reset destrutivo no SQLite local para validar essa limpeza.
 
 ## 5. PRODUÇÃO

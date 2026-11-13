@@ -6,7 +6,10 @@ from django.utils import timezone
 from django.db import transaction
 from django.db.models import Q
 from django.core.management.base import CommandError
-from demo.services import preparar_identidade_demonstracao, obter_ou_criar_identidade_demonstracao
+from demo.services import (
+    preparar_identidade_demonstracao, obter_ou_criar_identidade_demonstracao,
+    obter_ou_criar_proprietario_demonstracao, preparar_propriedade_demonstracao,
+)
 
 NOMES_MEMBROS = (
     'Ana Carolina Ribeiro', 'Marcos Vinícius Almeida', 'Juliana Martins',
@@ -48,6 +51,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         identidade = obter_ou_criar_identidade_demonstracao()
+        proprietario = obter_ou_criar_proprietario_demonstracao()
 
         ministerio, _ = Ministerio.objects.get_or_create(
             nome_fantasia="DEMONSTRAÇÃO",
@@ -55,7 +59,7 @@ class Command(BaseCommand):
                 "cnpj": "00.000.000/0001-00",
                 "cidade": "Cidade Demo",
                 "estado": "SP",
-                "administrador_principal": identidade,
+                "administrador_principal": proprietario,
                 "is_demo": True,
             }
         )
@@ -66,6 +70,7 @@ class Command(BaseCommand):
             ministerio.ativo = True
             ministerio.is_demo = True
             ministerio.save(update_fields=['ativo', 'is_demo'])
+        preparar_propriedade_demonstracao(ministerio=ministerio)
         # Cria assinatura gratuita para o ministério demo (necessário para acesso)
         from configuracao.models import AssinaturaMinisterio
         assinatura_demo, _ = AssinaturaMinisterio.objects.get_or_create(

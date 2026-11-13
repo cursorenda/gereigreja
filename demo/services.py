@@ -4,17 +4,73 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
+from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from escola_biblica.models import Turma
+from secretaria.models import Pessoa
 
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.services_contextos import preparar_vinculos_contextos
 
 
 DEMO_USERNAME = 'acesso_demonstracao'
+DEMO_OWNER_USERNAME = 'gereigreja_demo_owner'
 DEMO_CONTEXT_TYPES = frozenset({
     'admin-ministerio', 'pastor-local', 'secretario-local', 'tesoureiro',
     'equipe-eventos', 'superintendente-ebd', 'professor-ebd', 'membro',
 })
+
+
+@transaction.atomic
+def obter_ou_criar_proprietario_demonstracao():
+    """Identidade estrutural dedicada; colisões não são convertidas em silêncio."""
+    usuario, criado = get_user_model().objects.get_or_create(
+        username=DEMO_OWNER_USERNAME,
+        defaults={'first_name': 'Proprietário técnico Demo', 'email': 'demo.owner@example.invalid',
+                  'is_active': True, 'is_staff': False, 'is_superuser': False},
+    )
+    if criado:
+        usuario.set_unusable_password()
+        usuario.save(update_fields=['password'])
+    usuario = get_user_model().objects.select_for_update().get(pk=usuario.pk)
+    if (not usuario.is_active or usuario.is_staff or usuario.is_superuser
+            or usuario.has_usable_password() or usuario.groups.exists()
+            or usuario.user_permissions.exists()):
+        raise ValidationError('A identidade proprietária existente não atende ao contrato técnico.')
+    if PerfilUsuario.objects.filter(user=usuario).exists() or Pessoa.objects.filter(usuario=usuario).exists():
+        raise ValidationError('A identidade técnica não pode reutilizar perfil ou Pessoa de outro fluxo.')
+    if Ministerio.objects.filter(administrador_principal=usuario).exclude(
+        nome_fantasia='DEMONSTRAÇÃO', is_demo=True,
+    ).exists():
+        raise ValidationError('A identidade técnica já administra outro tenant.')
+    return usuario
+
+
+@transaction.atomic
+def preparar_propriedade_demonstracao(*, ministerio):
+    """Transfere somente a propriedade atual; mantém todas as FKs históricas."""
+    atual = Ministerio.objects.select_for_update().select_related('administrador_principal').get(pk=ministerio.pk)
+    if atual.nome_fantasia != 'DEMONSTRAÇÃO' or not atual.is_demo or not atual.ativo:
+        raise ValidationError('A propriedade técnica exige a vitrine Demo oficial ativa.')
+    proprietario = obter_ou_criar_proprietario_demonstracao()
+    if atual.administrador_principal_id != proprietario.pk and atual.administrador_principal.username not in {
+        'admin_demo', DEMO_USERNAME,
+    }:
+        raise ValidationError('Proprietário atual não reconhecido; exige revisão explícita.')
+    legado = get_user_model().objects.select_for_update().filter(username='admin_demo').first()
+    if legado is not None:
+        if (legado.is_superuser
+                or Ministerio.objects.filter(administrador_principal=legado).exclude(pk=atual.pk).exists()
+                or PerfilUsuario.objects.filter(user=legado).exclude(ministerio=atual).exists()
+                or Igreja.objects.filter(usuarios_permitidos__user=legado).exclude(ministerio=atual).exists()
+                or Pessoa.objects.filter(usuario=legado).exclude(igreja__ministerio=atual).exists()):
+            raise ValidationError('Identidade histórica incompatível ou vinculada a outro tenant; operação revertida.')
+    if atual.administrador_principal_id != proprietario.pk:
+        Ministerio.objects.filter(pk=atual.pk).update(administrador_principal=proprietario)
+    if legado is not None and (legado.is_active or legado.is_staff):
+        # Flags operacionais atuais, sem save/signals nem reescrita de autoria.
+        get_user_model().objects.filter(pk=legado.pk).update(is_active=False, is_staff=False)
+    ministerio.administrador_principal = proprietario
+    return proprietario
 
 
 def obter_ou_criar_identidade_demonstracao():

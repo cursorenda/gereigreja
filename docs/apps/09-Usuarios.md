@@ -413,6 +413,14 @@ A preparação QA não modifica a Demo pública; sua integração é descrita ab
 
 ### Demo unificada: mesma atuação, mesmo User
 
+A Demo separa três identidades. `acesso_demonstracao` é o visitante público.
+`gereigreja_demo_owner` é o proprietário estrutural exclusivo do tenant, ativo,
+não-staff, não-superuser, com senha inutilizável e sem Groups/permissões extras.
+Sua propriedade em `Ministerio.administrador_principal` produz naturalmente
+uma atuação Admin Ministério pelo resolver existente; ela não é oferecida ao
+visitante nem usada pela entrada pública. Não possui Pessoa ou PerfilUsuario.
+`admin_demo` permanece como identidade histórica inativa e sem staff.
+
 A entrada pública autentica exclusivamente `acesso_demonstracao`, identidade
 normal ativa, não-staff e não-superuser, com senha inutilizável. Essa autenticação
 é pública e dedicada à vitrine; não depende de credencial compartilhada nem aceita
@@ -439,18 +447,26 @@ O reset público exige POST/CSRF, tenant Demo e atuação Admin efetivamente aut
 usa os comandos no mesmo settings, limita o reset ao tenant e retorna ao seletor.
 
 As URLs históricas de dashboard/troca levam ao seletor, sem autenticar perfis.
-Os 15 Users antigos permanecem ativos exclusivamente por compatibilidade e
-histórico. A população não os cria, atualiza, autentica ou usa para derivar cards.
+Os Users antigos são preservados para histórico. Os 13 candidatos desativados
+na Fase 4 não são reativados pela população. A preparação estrutural transfere
+somente a propriedade atual de `admin_demo` ou da antiga identidade pública para
+`gereigreja_demo_owner` e mantém `admin_demo` inativo e sem staff. Proprietário
+desconhecido, vínculo com outro tenant ou colisão da identidade técnica abortam
+a transação; não há conversão silenciosa de contas. `demo_membro` não é alterado.
 Username não concede autorização: não há exceção por prefixo `demo_` em guards,
-consultas, seletor ou apresentação. O Django Admin é bloqueado pelo tenant Demo,
+consultas, seletor ou apresentação. O admin.site é bloqueado pelo tenant Demo,
 inclusive para nomes neutros; usuários de tenants normais não são bloqueados pelo nome.
 Headers mostram o contexto ativo; resumos de cargos acumulados conservam sua
 semântica própria.
 
-Dívida restante: revisão explícita da desativação dessas contas e política de
-retenção de logs e vínculos. Nenhum User, histórico ou FK foi migrado ou excluído.
-`admin_demo` conserva a propriedade histórica de um Ministério, um aviso e três
-eventos no SQLite local auditado. `demo_membro` conserva Pessoa 1, um histórico de
+As rotas técnicas separadas do admin.site continuam sujeitas a seus guards staff.
+O proprietário técnico não é staff e o administrador histórico está inativo;
+nenhum deles pode operar essas rotas. Não houve mudança desses guards.
+
+Dívida restante: política de retenção de logs e vínculos, sem exclusão automática.
+Somente a FK de propriedade atual é transferida; autoria e responsabilidade
+históricas não são reescritas. `admin_demo` conserva a autoria de um aviso e a
+responsabilidade de três eventos no SQLite local auditado. `demo_membro` conserva Pessoa 1, um histórico de
 status e três participações em eventos. Os demais conservam perfis, notificações,
 validações de imagens e registros de auditoria. Esses dados impedem concluir que
 exclusão é segura; uma revisão futura deve inventariar novamente o banco alvo.
