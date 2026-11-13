@@ -19,8 +19,6 @@ from .contexto_atuacao_sessao import (
 def selecionar_contexto_atuacao(request):
     if request.user.is_superuser:
         return redirect('admin:index')
-    if request.user.username.startswith('demo_'):
-        return redirect('demo:demo_trocar_perfil')
 
     if request.method == 'POST':
         contexto = ativar_contexto_atuacao(request, request.POST.get('chave'))

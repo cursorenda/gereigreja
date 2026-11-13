@@ -245,7 +245,7 @@ def obter_automacao_aniversariantes(*, ministerio, request):
     if avaliar_acesso_com_contexto(request, 'comunicacao') is not AcessoComContexto.PERMITIDO:
         raise PermissionDenied('Comunicação exige policy e atuação compatíveis.')
     contexto = obter_contexto_atuacao_ativo(request)
-    bypass_tecnico = request.user.is_superuser or request.user.username.startswith('demo_')
+    bypass_tecnico = request.user.is_superuser
     if not bypass_tecnico and (
         contexto is None or contexto.tipo not in ADMIN_SECRETARIA_MINISTERIAL
         or contexto.ministerio_id != ministerio.pk

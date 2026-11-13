@@ -9,6 +9,16 @@ from django.utils import timezone
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL, TESOUREIRO
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
+from contas.contexto_atuacao import resolver_contextos_atuacao
+
+
+def _login_com_atuacao_local(client, usuario):
+    client.force_login(usuario)
+    contexto, = [ctx for ctx in resolver_contextos_atuacao(usuario)
+                 if ctx.tipo in {'secretario-local', 'pastor-local'}]
+    response = client.post(reverse('contas:contexto_atuacao'), {'chave': contexto.chave})
+    if response.status_code != 302:
+        raise AssertionError('A fixture precisa de atuação local válida antes do dashboard.')
 
 
 class SecretariaDashboardPendenciasTest(TestCase):
@@ -75,7 +85,7 @@ class SecretariaDashboardPendenciasTest(TestCase):
         )
 
     def test_dashboard_separa_pendencias_da_base_e_do_periodo(self):
-        self.client.force_login(self.usuario_secretaria)
+        _login_com_atuacao_local(self.client, self.usuario_secretaria)
 
         response = self.client.get(reverse('secretaria:dashboard'), {'periodo': '30d'})
 
@@ -86,14 +96,14 @@ class SecretariaDashboardPendenciasTest(TestCase):
         self.assertContains(response, '1 registro(s) com pendência no período filtrado.')
 
     def test_index_secretaria_nao_quebra_com_serie_evolucao(self):
-        self.client.force_login(self.usuario_secretaria)
+        _login_com_atuacao_local(self.client, self.usuario_secretaria)
 
         response = self.client.get(reverse('secretaria:index'))
 
         self.assertEqual(response.status_code, 200)
 
     def test_dashboard_presets_de_periodo(self):
-        self.client.force_login(self.usuario_secretaria)
+        _login_com_atuacao_local(self.client, self.usuario_secretaria)
 
         for periodo in ['30d', '90d', '6m', '12m']:
             with self.subTest(periodo=periodo):
@@ -104,7 +114,7 @@ class SecretariaDashboardPendenciasTest(TestCase):
                 self.assertLessEqual(response.context['periodo_data_inicio'], response.context['periodo_data_fim'])
 
     def test_dashboard_periodo_custom_normaliza_intervalo_invertido(self):
-        self.client.force_login(self.usuario_secretaria)
+        _login_com_atuacao_local(self.client, self.usuario_secretaria)
 
         response = self.client.get(
             reverse('secretaria:dashboard'),
@@ -121,7 +131,7 @@ class SecretariaDashboardPendenciasTest(TestCase):
         self.assertEqual(response.context['periodo_data_fim'], '2026-05-27')
 
     def test_dashboard_periodo_custom_invalido_faz_fallback_para_12m(self):
-        self.client.force_login(self.usuario_secretaria)
+        _login_com_atuacao_local(self.client, self.usuario_secretaria)
 
         response = self.client.get(
             reverse('secretaria:dashboard'),
@@ -181,7 +191,7 @@ class SecretariaDashboardEstadoNeutroTest(TestCase):
         )
 
     def test_dashboard_exibe_sinal_neutro_sem_alerta_critico(self):
-        self.client.force_login(self.usuario_secretaria)
+        _login_com_atuacao_local(self.client, self.usuario_secretaria)
 
         response = self.client.get(reverse('secretaria:dashboard'))
 
@@ -252,7 +262,7 @@ class SecretariaDashboardAcessoPerfisTest(TestCase):
         self.dashboard_url = reverse('secretaria:dashboard')
 
     def _assert_ctas_visiveis_sem_bloqueio(self, user):
-        self.client.force_login(user)
+        _login_com_atuacao_local(self.client, user)
         response = self.client.get(self.dashboard_url)
 
         self.assertEqual(response.status_code, 200)

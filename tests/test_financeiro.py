@@ -9239,6 +9239,25 @@ class PainelFinanceiroViewTest(BaseFinanceiroTestCase):
 
 
 class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
+
+    def assert_financial_event_redirect(self, response, evento):
+        """A escrita financeira não concede acesso ao módulo de Eventos."""
+        from contas.contexto_atuacao_enforcement import AcessoComContexto, avaliar_acesso_com_contexto
+
+        destino = reverse('eventos:detalhe_evento', args=[evento.pk])
+        self.assertRedirects(response, destino, fetch_redirect_response=False)
+        self.assertEqual(response.wsgi_request.user.pk, self.user.pk)
+        contexto = f'tesoureiro:igreja:{self.igreja.pk}'
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto)
+        detalhe = self.client.get(destino)
+        self.assertEqual(detalhe.status_code, 403)
+        self.assertIs(
+            avaliar_acesso_com_contexto(detalhe.wsgi_request, 'eventos'),
+            AcessoComContexto.CONTEXTO_INCOMPATIVEL,
+        )
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto)
+
+
     def setUp(self):
         super().setUp()
         self.perfil, _ = PerfilUsuario.objects.get_or_create(
@@ -9584,10 +9603,9 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'valor': '120.00',
                 'conta_bancaria': str(self.caixa_tesouraria.pk),
             },
-            follow=True,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assert_financial_event_redirect(response, self.evento)
         receita = Receitas.objects.filter(evento=self.evento).order_by('-id').first()
         self.assertIsNotNone(receita)
         self.assertEqual(receita.categoria, 'doacao')
@@ -9603,10 +9621,9 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'valor': '40.00',
                 'conta_bancaria': str(self.caixa_tesouraria.pk),
             },
-            follow=True,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assert_financial_event_redirect(response, self.evento)
         despesa = Despesas.objects.filter(evento=self.evento).order_by('-id').first()
         self.assertIsNotNone(despesa)
         self.assertEqual(despesa.conta_bancaria_id, self.caixa_evento.pk)
@@ -9650,10 +9667,9 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'valor': '55.00',
                 'conta_bancaria': str(self.caixa_tesouraria.pk),
             },
-            follow=True,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assert_financial_event_redirect(response, evento_sem_caixa)
         receita = Receitas.objects.filter(evento=evento_sem_caixa).order_by('-id').first()
         self.assertIsNotNone(receita)
         self.assertEqual(receita.categoria, 'doacao')
@@ -9679,10 +9695,9 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'valor': '88.00',
                 'conta_bancaria': str(self.caixa_tesouraria.pk),
             },
-            follow=True,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assert_financial_event_redirect(response, evento_sem_caixa)
         receita = Receitas.objects.filter(evento=evento_sem_caixa).order_by('-id').first()
         self.assertIsNotNone(receita)
         self.assertEqual(receita.categoria, 'doacao')
@@ -9876,10 +9891,9 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'valor': '35.00',
                 'conta_bancaria': str(self.caixa_tesouraria.pk),
             },
-            follow=True,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assert_financial_event_redirect(response, evento_sem_caixa)
         despesa = Despesas.objects.filter(evento=evento_sem_caixa).order_by('-id').first()
         self.assertIsNotNone(despesa)
         self.assertEqual(despesa.conta_bancaria_id, self.caixa_tesouraria.pk)
@@ -9905,10 +9919,9 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
                 'valor': '42.00',
                 'conta_bancaria': str(self.caixa_tesouraria.pk),
             },
-            follow=True,
         )
 
-        self.assertEqual(response.status_code, 200)
+        self.assert_financial_event_redirect(response, evento_sem_caixa)
         despesa = Despesas.objects.filter(evento=evento_sem_caixa).order_by('-id').first()
         self.assertIsNotNone(despesa)
         self.assertEqual(despesa.conta_bancaria_id, self.caixa_evento.pk)

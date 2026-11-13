@@ -469,6 +469,11 @@ def chamada_presenca(request, turma_id):
     if not pode_acessar_chamada_turma(request.user, turma):
         raise PermissionDenied("Você não tem permissão para acessar a chamada desta turma.")
 
+    from contas.contexto_atuacao_enforcement import AcessoComContexto, avaliar_acesso_com_contexto
+    pode_gerenciar_cronograma = avaliar_acesso_com_contexto(
+        request, 'escola_biblica',
+    ) is AcessoComContexto.PERMITIDO
+
     auto_sync_ebd_periodos_e_licoes(request, turmas=Turma.objects.filter(pk=turma.pk))
 
     alunos = turma.alunos.filter(ativo=True).order_by('nome')
@@ -491,8 +496,9 @@ def chamada_presenca(request, turma_id):
 
     if licoes_faltantes and request.method != 'POST':
         msg = f"Atenção: Existem {len(licoes_faltantes)} datas do período sem lição cadastrada para esta turma. "
-        url_cronograma = redirect('escola_biblica:gerar_cronograma_wizard').url
-        msg += f"<a href='{url_cronograma}?turma_id={turma.id}' class='btn btn-sm btn-warning ms-2'>Criar lições em lote</a>"
+        if pode_gerenciar_cronograma:
+            url_cronograma = redirect('escola_biblica:gerar_cronograma_wizard').url
+            msg += f"<a href='{url_cronograma}?turma_id={turma.id}' class='btn btn-sm btn-warning ms-2'>Criar lições em lote</a>"
         messages.warning(request, msg)
 
     data = data_selecionada.isoformat() if data_selecionada else ''
@@ -611,6 +617,7 @@ def chamada_presenca(request, turma_id):
         'formset': formset,
         **contexto_exibicao_chamada,
         'ebd_pontos_config': ebd_pontos_config,
+        'pode_gerenciar_cronograma': pode_gerenciar_cronograma,
     })
 # --- IMPORTS NECESS├üRIOS PARA DECORADORES ---
 # --- WIZARD: Gera├º├úo de li├º├Áes em etapas ---
@@ -2244,6 +2251,17 @@ def turma_list(request):
         ebd_config_source_info=ebd_config_source_info,
         querystring=querystring,
     )
+    from contas.constants import SUPERINTENDENTE_EBD
+    from contas.contexto_atuacao_enforcement import AcessoComContexto, avaliar_acesso_com_contexto
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+
+    contexto = obter_contexto_atuacao_ativo(request)
+    context['pode_gerenciar_turmas'] = avaliar_acesso_com_contexto(
+        request, 'escola_biblica',
+    ) is AcessoComContexto.PERMITIDO
+    context['pode_excluir_turmas'] = context['pode_gerenciar_turmas'] and user_has_permission_level_or_higher(
+        request.user, SUPERINTENDENTE_EBD,
+    ) and (request.user.is_superuser or (contexto is not None and contexto.tipo == 'superintendente-ebd'))
     return render(request, 'escola_biblica/turma_list.html', context)
 
 # --- EDITAR TURMA ---

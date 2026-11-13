@@ -800,6 +800,8 @@ def index(request):
     else:
         context['scope_label'] = None
 
+    from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+    context['contexto_atuacao_atual'] = obter_contexto_atuacao_ativo(request)
     return render(request, 'secretaria/index.html', context)
 
 

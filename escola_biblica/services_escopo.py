@@ -9,7 +9,7 @@ def contexto_ebd_ativo(request):
 
     if request is None or not hasattr(request, 'session'):
         return None
-    if request.user.is_superuser or request.user.username.startswith('demo_'):
+    if request.user.is_superuser:
         return None
     contexto = obter_contexto_atuacao_ativo(request)
     return contexto if contexto is not None and contexto.tipo in TIPOS_EBD_LOCAIS else None

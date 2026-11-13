@@ -114,6 +114,39 @@ O ambiente Local deve possuir sinalização visual explícita, por exemplo:
 🧪 LOCAL — dados fictícios
 ```
 
+### QA local dos 12 contextos reais
+
+Após preparar o cenário local, execute no checkout principal:
+
+```powershell
+python manage.py popular_contextos_qa_local --settings=core.settings_local
+```
+
+O comando valida o settings e o caminho do SQLite antes de escrever. Reutiliza
+o Ministério local fictício, a Congregação e o Departamento de Assistência Social
+existentes, além do operador `pastor_local_teste`. Não executa `popular_demo`,
+`reset_demo`, migrations ou preparação implícita do cenário ausente.
+
+Cria `qa_contextos_local`, ativo, não-staff e não-superuser. Na primeira execução
+solicita uma senha exclusivamente local por `getpass`, sem eco ou argumento CLI.
+Reexecuções preservam a senha e não duplicam vínculos. Para definir outra senha:
+
+```powershell
+python manage.py changepassword qa_contextos_local --settings=core.settings_local
+```
+
+O builder compartilhado é `contas.services_contextos.preparar_vinculos_contextos`.
+Ele não modifica planos/assinaturas: os módulos e as policies reais devem permitir
+os contextos solicitados. Erros de escopo ou cobertura revertem a transação.
+O comando exige exatamente os 12 contextos, derivados pelo resolver oficial.
+O login normal leva ao seletor e ao template reais, sem interface exclusiva de QA.
+
+A identidade tem uma única Pessoa/Igreja; docência cross-church não é simulada.
+Este usuário complementa os usuários mínimos dos testes de autorização, sem
+substituí-los. O integrador Demo reutiliza o builder com outro User,
+tenant e subconjunto solicitado, sem compartilhar credenciais ou registro físico.
+O fluxo público da Demo não é alterado por esta preparação local.
+
 ## 4. DEMO
 
 A Demo é um contexto de demonstração do produto.
@@ -156,6 +189,67 @@ A identificação visual deve ser própria, por exemplo:
 ```text
 🎯 Ambiente de Demonstração
 ```
+
+### Identidade e população da vitrine
+
+O fluxo principal usa somente `acesso_demonstracao`, sem prefixo `demo_`, sem staff
+ou superuser e sem senha compartilhada. A entrada pública é um POST protegido por
+CSRF, seguido do seletor `contas:contexto_atuacao`; seleção de card preserva o User.
+Template, resolver, sessão e guards são os mesmos dos usuários normais.
+
+O comando oficial `popular_demo` usa o builder compartilhado de vínculos para os
+oito tipos comerciais descritos em [Usuários](../apps/09-Usuarios.md). Reexecução
+reutiliza User/Pessoa/Turma e vínculos, sem duplicar fixtures por datas aleatórias.
+Dados ambíguos preexistentes são reportados, não escolhidos com `.first()` nem
+apagados. Os perfis antigos ainda são preservados pela população para histórico e
+rollback, mas não alimentam os cards ou o login principal.
+
+Os rótulos comerciais da fixture são fixos: Igreja Esperança e comunidades
+nomeadas, membros fictícios com nomes plausíveis, Caixa de Contribuições, descrições
+operacionais e eventos sem sufixos técnicos. A docência usa Classe Bereanos e
+Turma Adultos — Estudo Bíblico. O builder pode receber uma Turma canônica explícita;
+o integrador Demo reutiliza a turma vinculada do ano atual, sem alterar o resolver.
+Se houver mais de uma candidata, a operação falha sem escolher arbitrariamente.
+
+A reexecução reconhece os rótulos antigos da fixture e os renomeia no mesmo PK,
+sem alterar FKs, valores, datas financeiras ou saldos. Nomes de Classe/Turma já
+personalizados são preservados; colisões de rótulos são reportadas. Não executa
+reset nem reescreve registros históricos de auditoria. O QA mantém nomes técnicos
+quando apropriados para testes, sem contaminar a apresentação pública da Demo.
+A conta padrão `Caixa Principal`, criada pelo signal de Igreja, permanece separada
+da conta com lançamentos da fixture. A renomeação não mescla contas nem saldos.
+
+Operação local explícita:
+
+```powershell
+python manage.py popular_demo --settings=core.settings_local
+python manage.py reset_demo --ministerio-id <id-demo> --settings=core.settings_local
+python manage.py popular_demo --ministerio-id <id-demo> --settings=core.settings_local
+```
+
+O reset preserva estrutura e identidade. Repopulação restaura vínculos esperados;
+o parâmetro de tenant rejeita divergência da vitrine oficial. O reset da interface
+usa POST/CSRF e autorização/contexto Admin, sem subprocesso com settings ambíguo.
+Nunca executar esses comandos contra banco remoto por inferência.
+
+E-mail e WhatsApp continuam neutralizados pelo tenant Demo. Cobrança Stripe é
+bloqueada. O banner acompanha `ministerio.is_demo`; isso não concede permissões.
+Na Fase 3 foram removidos os helpers/templates dos 13 perfis e as exceções por
+prefixo de username. Modo Demo é propriedade do tenant, não do nome do usuário.
+`popular_demo` prepara apenas `acesso_demonstracao` e seus vínculos canônicos;
+novos Ministérios/eventos usam essa identidade como proprietário/responsável.
+Registros existentes preservam sua autoria. Usuários legados não são recriados,
+atualizados ou desativados pela população. O reset isolado seguido de repopulação
+restaura os mesmos oito contextos sem depender dessas contas.
+
+As URLs históricas de dashboard e troca de perfil redirecionam visitantes para a
+entrada pública e usuários autenticados para o seletor real, ignorando parâmetros
+de identidade. Não existe um segundo login por perfil.
+
+A desativação dos 15 usuários históricos continua pendente de revisão explícita;
+exclusão e migração de FKs não fazem parte desta fase. O inventário de vínculos
+e as regras de retenção estão descritos em [Usuários](../apps/09-Usuarios.md).
+Não executar reset destrutivo no SQLite local para validar essa limpeza.
 
 ## 5. PRODUÇÃO
 

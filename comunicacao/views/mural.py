@@ -20,7 +20,7 @@ from ..utils import can_manage_avisos
 def _escopo_gestao_avisos(request, ministerio):
     """Restringe o recurso após a policy canônica e o guard de Comunicação."""
     igrejas = Igreja.objects.filter(ministerio=ministerio)
-    if request.user.is_superuser or request.user.username.startswith('demo_'):
+    if request.user.is_superuser:
         return igrejas, None
     contexto = obter_contexto_atuacao_ativo(request)
     if contexto is not None and contexto.ministerio_id == ministerio.pk:

@@ -77,9 +77,9 @@
                 Nenhuma lição cadastrada para esta data.
             </div>
             <div>
-                <a href="{% url 'escola_biblica:gerar_cronograma_wizard' %}?turma_id={{ turma.id }}&data={{ data }}" class="btn btn-primary btn-sm ms-3">
+                {% if pode_gerenciar_cronograma %}<a href="{% url 'escola_biblica:gerar_cronograma_wizard' %}?turma_id={{ turma.id }}&data={{ data }}" class="btn btn-primary btn-sm ms-3">
                     <i class="fas fa-plus"></i> Criar Lição para esta data
-                </a>
+                </a>{% endif %}
             </div>
         </div>
         {% endif %}

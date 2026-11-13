@@ -16,8 +16,6 @@ def apresentacao_contexto_atuacao(context):
     request = context.get('request')
     if request is None or not request.user.is_authenticated or request.user.is_superuser:
         return {}
-    if request.user.username.startswith('demo_'):
-        return {}
 
     contextos = contextos_integrados_da_requisicao(request)
     ativo = obter_contexto_atuacao_ativo(request)

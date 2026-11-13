@@ -1,0 +1,18 @@
+{% extends 'base_com_menu.html' %}
+{% block title %}Excluir Turma EBD{% endblock %}
+{% block content %}
+<div class="container-fluid px-4">
+    <h1 class="mt-4">Excluir Turma</h1>
+    <div class="card mb-4">
+        <div class="card-header bg-danger text-white">Confirmação de exclusão</div>
+        <div class="card-body">
+            <p>Tem certeza que deseja excluir a turma <strong>{{ turma.nome }}</strong>?</p>
+            <form method="post">
+                {% csrf_token %}
+                <button type="submit" class="btn btn-danger">Sim, excluir</button>
+                <a href="{% url 'escola_biblica:turma_list' %}" class="btn btn-secondary">Cancelar</a>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

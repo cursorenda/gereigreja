@@ -205,23 +205,13 @@ O mesmo usuário pode possuir contexto e capacidade diferentes conforme a igreja
 
 ## 6.1 Modo Demonstração e Contexto de Atuação
 
-### Entregue na Fase 1
+### Arquitetura vigente da Demo
 
-O Modo Demonstração apresenta 13 perfis em cards clicáveis e responsivos, distribuídos em cinco grupos visuais.
-
-| Grupo visual | Perfis |
-|---|---|
-| Gestão Ministerial | Administrador, Secretaria Ministerial, Financeiro Ministerial, Pastor Regional |
-| Gestão Local | Pastor Local, Secretário Local, Tesoureiro |
-| Escola Bíblica | Superintendente EBD, Professor EBD |
-| Equipes e Ministérios | Equipe de Recepção, Equipe de Eventos, Equipe de Mídia |
-| Experiência do Membro | Membro |
-
-O Demo continua usando contas separadas `demo_*`. Selecionar um card autentica o usuário Demo correspondente e segue o redirecionamento já definido para ele. A seleção não cria permissões nem altera as políticas de autorização.
-
-As páginas `/demo/login/` e `/demo/trocar-perfil/` enviam a seleção por POST protegido por CSRF. A Fase 1 removeu `@csrf_exempt` das duas operações.
-
-A Fase 1 entrega a seleção visual do Demo. [Padrão de cards do Design System](../design-system/10-Cards.md#81-cards-de-contexto-de-atuação)
+A entrada pública autentica somente `acesso_demonstracao`, definido no servidor.
+Os oito cards comerciais vêm do resolver oficial e usam o seletor real de atuação.
+Trocar atuação preserva o User; parâmetros de perfil, username e tenant não escolhem
+uma identidade. O catálogo paralelo de 13 perfis e seus helpers/templates foram
+removidos. [Padrão de cards do Design System](../design-system/10-Cards.md#81-cards-de-contexto-de-atuação)
 
 ### Entregue na Fase 2B
 
@@ -235,7 +225,7 @@ No login real, o superusuário conserva o destino técnico e pode seguir um `nex
 
 A seleção explícita usa POST com CSRF. O servidor revalida a chave e resolve o destino antes de gravar `contexto_atuacao` na sessão. A sessão de atuação guarda apenas essa chave. Para um papel local, a mesma operação sincroniza `igreja_ativa_id` com a igreja revalidada do contexto. Papéis ministeriais e Membro preservam a escolha de igreja existente. O seletor global permanece disponível.
 
-Ao consultar a atuação ativa, o servidor limpa a chave se ela deixou de ser válida ou se a igreja ativa diverge da igreja do contexto local. A próxima escolha deve ser explícita. A lista desta etapa inclui apenas atuações integradas de Administração, Secretaria e Tesouraria ministeriais, Pastor Local, Secretário Local, Tesoureiro e Membro que o resolver atual considerar elegíveis. O Demo usa contas separadas; seu perfil Membro ativa a atuação antes de abrir o Portal.
+Ao consultar a atuação ativa, o servidor limpa a chave se ela deixou de ser válida ou se a igreja ativa diverge da igreja do contexto local. A próxima escolha deve ser explícita. A lista inclui somente atuações integradas que o resolver atual considerar elegíveis. Na Demo, a mesma identidade ativa Membro pelo seletor antes de abrir o Portal.
 
 ### Entregue na Fase 2C2B-1
 
@@ -247,7 +237,7 @@ Quando a política canônica aprova a entrada e falta uma atuação válida, a n
 
 O Portal exige a autorização canônica do grupo exato `Membro Comum` e uma atuação Membro válida do mesmo Ministério. A atuação restringe a experiência; não concede autorização a Admin Ministério ou a papéis acumulados. O vínculo direto `Pessoa.usuario` é a identidade principal. O fallback por e-mail é somente compatibilidade: aceita uma única Pessoa sem usuário vinculado e pertencente ao Ministério do contexto. Ambiguidade, vínculo direto com outro usuário ou ausência de identidade segura resultam em Portal reduzido sem dados pessoais; um marcador de sessão impede que a desvinculação recente redirecione a identidade por e-mail.
 
-`Pessoa.igreja` é a igreja pessoal canônica. Igreja ativa administrativa não escolhe os dados do Portal: avisos e eventos usam a igreja da Pessoa, enquanto contribuições, participações, notificações e vínculos pessoais são filtrados pela própria Pessoa/usuário. Atalhos administrativos são ocultados e Secretaria, Financeiro e Centro Ministerial são negados por URL quando a atuação ativa é Membro. O login Demo do perfil Membro ativa a atuação antes de abrir o Portal.
+`Pessoa.igreja` é a igreja pessoal canônica. Igreja ativa administrativa não escolhe os dados do Portal: avisos e eventos usam a igreja da Pessoa, enquanto contribuições, participações, notificações e vínculos pessoais são filtrados pela própria Pessoa/usuário. Atalhos administrativos são ocultados e Secretaria, Financeiro e Centro Ministerial são negados por URL quando a atuação ativa é Membro. A Demo exige a mesma ativação pelo seletor.
 
 ### Entregue na Fase 2C2B2-2A — fluxo comum de Transferências
 
@@ -393,6 +383,77 @@ Os contratos completos permanecem em [Departamentos](05-Departamentos.md) e
 
 Os 12 tipos, sessão e destinations são preservados, sem mudanças estruturais de
 Pessoa. `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False` até o gate final da fase.
+
+### Preparação reutilizável de vínculos de showcase/QA
+
+`contas.services_contextos.preparar_vinculos_contextos` prepara fontes canônicas
+para tipos explicitamente solicitados. Recebe User, Igreja e, quando necessário,
+Departamento e operador de equipes autorizado. É infraestrutura de população
+administrativa para identidades fictícias dedicadas; não é exposta por view/API.
+
+O serviço não cria cards, não altera resolver/policies, não configura assinatura
+ou plano e não depende de nome/prefixo de usuário. Rejeita staff/superuser,
+identidade Pessoa em outra igreja, perfil em outro tenant e objetos incompatíveis.
+Pessoa é resolvida pelo vínculo único ao User, nunca por e-mail ou `.first()`.
+Docência usa cargo EBD reconhecido, MembroCargo ativo e Turma com fontes coerentes
+na mesma igreja. Uma Turma explícita pode ser reutilizada quando pertence à mesma
+igreja e ano atual; isso permite rótulos comerciais sem duplicar a docência.
+Departamento usa `DepartamentoVinculoService` com operador
+canônico explícito, sem conceder permissões através do vínculo.
+
+A operação é atômica, serializada pelo User, e idempotente por chaves de domínio.
+Duplicidade ambígua é erro; histórico encerrado é preservado. Papéis/vínculos
+anteriores não são removidos; preparar subconjunto pode manter outras atuações.
+O resolver real valida a cobertura ao final e qualquer contexto pedido ausente
+reverte a preparação. Plano/módulo/policy inadequado é reportado, não contornado.
+
+O comando local e o procedimento de credencial estão em
+[Ambientes Local, Demo e Produção](../desenvolvimento/02-Ambientes-Local-Demo-Producao.md).
+A preparação QA não modifica a Demo pública; sua integração é descrita abaixo.
+
+### Demo unificada: mesma atuação, mesmo User
+
+A entrada pública autentica exclusivamente `acesso_demonstracao`, identidade
+normal ativa, não-staff e não-superuser, com senha inutilizável. Essa autenticação
+é pública e dedicada à vitrine; não depende de credencial compartilhada nem aceita
+um username ou perfil fornecido pelo visitante. Ausência/inconsistência da fixture
+produz indisponibilidade controlada, sem provisionamento durante o login.
+
+A Demo não possui mais catálogo paralelo de perfis no fluxo principal. Os cards
+são derivados pelo resolver oficial, renderizados no template real e ativados
+pela sessão real. Trocar atuação não troca User. `demo.services` apenas integra
+o builder compartilhado à população, sem criar um segundo builder/resolver.
+
+Oito tipos compõem a vitrine: Admin Ministério, Pastor Local, Secretário Local,
+Tesoureiro, Equipe Eventos, Superintendente EBD, Professor EBD e Membro.
+Secretaria/Tesouraria ministeriais e Secretaria EBD ficam fora desta apresentação
+por sobreposição de perspectivas; não foram removidas do catálogo. O Hub pessoal
+de Departamento, somente leitura, permanece no QA; a vitrine mostra a estrutura
+departamental pela gestão ministerial. Regional, Recepção e Mídia não são inventados
+como contextos. O usuário QA continua cobrindo os 12 tipos.
+
+Modo Demo é identificado por `ministerio.is_demo`, com restrições adicionais,
+sem dispensar contexto ou policy. Neutralizações de e-mail/WhatsApp permanecem;
+cobrança, reconciliação Stripe e portal de pagamento são bloqueados antes da rede.
+O reset público exige POST/CSRF, tenant Demo e atuação Admin efetivamente autorizada;
+usa os comandos no mesmo settings, limita o reset ao tenant e retorna ao seletor.
+
+As URLs históricas de dashboard/troca levam ao seletor, sem autenticar perfis.
+Os 15 Users antigos permanecem ativos exclusivamente por compatibilidade e
+histórico. A população não os cria, atualiza, autentica ou usa para derivar cards.
+Username não concede autorização: não há exceção por prefixo `demo_` em guards,
+consultas, seletor ou apresentação. O Django Admin é bloqueado pelo tenant Demo,
+inclusive para nomes neutros; usuários de tenants normais não são bloqueados pelo nome.
+Headers mostram o contexto ativo; resumos de cargos acumulados conservam sua
+semântica própria.
+
+Dívida restante: revisão explícita da desativação dessas contas e política de
+retenção de logs e vínculos. Nenhum User, histórico ou FK foi migrado ou excluído.
+`admin_demo` conserva a propriedade histórica de um Ministério, um aviso e três
+eventos no SQLite local auditado. `demo_membro` conserva Pessoa 1, um histórico de
+status e três participações em eventos. Os demais conservam perfis, notificações,
+validações de imagens e registros de auditoria. Esses dados impedem concluir que
+exclusão é segura; uma revisão futura deve inventariar novamente o banco alvo.
 
 # 7. Grupos de Permissão
 

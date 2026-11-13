@@ -82,7 +82,14 @@ Nas superfícies administrativas ministeriais integradas de Configuração, Cont
 
 Admin acumulado sob atuação local ou Membro não permite gestão ministerial. Rotas exclusivas de Admin exigem atuação Admin; rotas compartilhadas explicitamente com Secretaria admitem essa atuação sem substituir o guard original. Tesouraria Ministerial não concede administração não financeira. Negação canônica prevalece sempre.
 
-Sem atuação válida, GET/HEAD navegacional autorizado segue ao seletor; POST nega antes de mutações e APIs administrativas retornam JSON 403. Superuser técnico e o bypass existente `demo_` são preservados; staff comum não recebe bypass. EBD e equipes locais continuam fora desta integração.
+Sem atuação válida, GET/HEAD navegacional autorizado segue ao seletor; POST nega antes de mutações e APIs administrativas retornam JSON 403. Somente o superuser técnico conserva a exceção de contexto; staff comum e usernames com prefixo `demo_` não recebem bypass. As integrações EBD e Eventos usam seus guards específicos e a mesma interseção entre policy e atuação.
+
+Na Demo, uma identidade funcional deriva os oito contextos comerciais pelo resolver
+oficial. Username não concede autorização nem escolhe recorte de tenant. Os aliases
+históricos de perfil não autenticam outro User. Restrições de integrações externas
+e de acesso ao Django Admin usam o estado `ministerio.is_demo`, inclusive para
+identidades de nome neutro. Contas históricas preservadas não possuem exceções;
+sua eventual desativação exige revisão separada de dados e dependências.
 
 > "Estar autenticado no GereIgreja significa saber quem é o usuário. Estar autorizado significa determinar, com segurança, o que ele pode fazer, sobre quais recursos e em qual contexto organizacional."
 

@@ -25,11 +25,14 @@ from auditoria import views as auditoria_views
 from secretaria import views as secretaria_views
 
 
-# Bloqueia acesso ao /admin/ para qualquer usuário demo_ (camada extra de segurança)
+# O ambiente Demo não pode operar o Django Admin, independentemente do username.
 _original_admin_has_permission = admin.site.__class__.has_permission
 
 def _admin_has_permission_no_demo(self, request):
-    if request.user.is_authenticated and request.user.username.startswith('demo_'):
+    from configuracao.services_assinatura import obter_ministerio_do_usuario
+
+    ministerio = obter_ministerio_do_usuario(request.user) if request.user.is_authenticated else None
+    if ministerio is not None and ministerio.is_demo:
         return False
     return _original_admin_has_permission(self, request)
 

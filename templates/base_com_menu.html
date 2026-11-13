@@ -60,13 +60,18 @@
     <script src="{% static 'js/assistente.js' %}"></script>
 
 
-    {% if request.user.is_authenticated and request.user.username|slice:":5" == "demo_" %}
+    {% if request.user.is_authenticated and ministerio.is_demo %}
     <div id="demo-banner" class="demo-banner">
         🧪 <strong>MODO DEMONSTRAÇÃO</strong> — Dados fictícios. Explore à vontade.
         &nbsp;|&nbsp;
-        <a href="{% url 'demo:demo_trocar_perfil' %}" class="demo-banner-link">Trocar perfil</a>
+        <a href="{% url 'contas:contexto_atuacao' %}" class="demo-banner-link">Trocar atuação</a>
         &nbsp;|&nbsp;
-        <a href="{% url 'demo:demo_reset' %}" class="demo-banner-link">Resetar dados</a>
+        {% apresentacao_contexto_atuacao as contexto_demo %}
+        {% if contexto_demo.ativo.tipo == 'admin-ministerio' %}
+        <form method="post" action="{% url 'demo:demo_reset' %}" class="d-inline">
+            {% csrf_token %}<button type="submit" class="btn btn-link demo-banner-link">Resetar dados fictícios</button>
+        </form>
+        {% endif %}
     </div>
 
     <script>
@@ -203,7 +208,7 @@
             {# --- INÍCIO: Dropdown do Usuário LOGADO --- #}
             <li class="nav-item dropdown">
                 {% apresentacao_contexto_atuacao as apresentacao_atuacao %}
-                {% if request.user.username|slice:":5" == "demo_" or request.user.is_superuser %}
+                {% if request.user.is_superuser %}
                     {% resumo_atuacao_usuario user as atuacao_usuario %}
                 {% endif %}
                 <a class="nav-link dropdown-toggle d-flex align-items-center" id="navbarDropdownUser" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">

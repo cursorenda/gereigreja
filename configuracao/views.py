@@ -2240,6 +2240,8 @@ def gerenciar_assinatura(request):
     ver sua assinatura atual e escolher/alterar um plano.
     """
     ministerio = get_ministerio_or_error(request)
+    if ministerio.is_demo:
+        raise PermissionDenied('Operações de cobrança estão indisponíveis no ambiente Demo.')
     assinatura_atual = AssinaturaMinisterio.objects.filter(ministerio=ministerio).order_by('-data_inicio').first()
 
     # Reconciliacao de sucesso de checkout para cobrir atraso/falha de webhook.
@@ -2997,6 +2999,8 @@ def abrir_billing_portal(request):
     diretamente na interface segura do Stripe.
     """
     ministerio = get_ministerio_or_error(request)
+    if ministerio.is_demo:
+        raise PermissionDenied('Operações de cobrança estão indisponíveis no ambiente Demo.')
 
     if not ministerio.stripe_customer_id:
         messages.warning(

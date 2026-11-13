@@ -53,7 +53,7 @@ _PAGINAS_INTEGRADAS = frozenset().union(*_PAGINAS_POR_TIPO.values())
 def restringir_acesso_com_contexto(request, page_key):
     """Aplica somente a restrição da atuação, após autorização canônica."""
     user = request.user
-    if page_key not in _PAGINAS_INTEGRADAS or user.is_superuser or user.username.startswith('demo_'):
+    if page_key not in _PAGINAS_INTEGRADAS or user.is_superuser:
         return AcessoComContexto.PERMITIDO
 
     contexto = obter_contexto_atuacao_ativo(request)
@@ -87,7 +87,7 @@ def resposta_contexto_ministerial(request, tipos=ADMIN_MINISTERIAL, *, navegacio
     atuação da sessão; o escopo do objeto continua sendo responsabilidade da view.
     """
     user = request.user
-    if user.is_superuser or user.username.startswith('demo_'):
+    if user.is_superuser:
         return None
     contexto = obter_contexto_atuacao_ativo(request)
     if contexto is not None and contexto.tipo in tipos:
@@ -124,9 +124,7 @@ def contexto_ebd_required(*, superintendencia=False):
                 return redirect('contas:contexto_atuacao')
             if decisao is not AcessoComContexto.PERMITIDO:
                 raise PermissionDenied('Atuação EBD compatível obrigatória.')
-            if superintendencia and not (
-                request.user.is_superuser or request.user.username.startswith('demo_')
-            ):
+            if superintendencia and not request.user.is_superuser:
                 contexto = obter_contexto_atuacao_ativo(request)
                 if contexto.tipo != 'superintendente-ebd':
                     raise PermissionDenied('Esta operação exige atuação de Superintendente EBD.')

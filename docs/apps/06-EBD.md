@@ -503,6 +503,21 @@ canônica acumulada permanece existente. Sob Superintendente, o recorte gerencia
 guardadas por `superintendente_required` são negados mesmo com Superintendente
 acumulado. As atuações EBD não abrem a administração ministerial da B5A.
 
+Na listagem de turmas, Nova Turma/Editar seguem a interseção da policy
+`escola_biblica` com a atuação ativa. Excluir também exige nível canônico de
+Superintendente e atuação `superintendente-ebd`. Professor não recebe esses
+botões por acumular Admin/Superintendente; acesso direto GET/POST continua
+negado pelos guards antes da escrita. A confirmação de exclusão usa POST/CSRF.
+Secretaria EBD pode criar/editar, mas não herda exclusão do Superintendente.
+
+Chamada permanece disponível nas turmas efetivamente visíveis e autorizadas.
+Professor precisa de identidade e docência reconhecidas; um mero colaborador
+em `Turma.membros` não recebe acesso docente. Turma não vinculada da mesma
+igreja ou de outra igreja não pode ser aberta pela atuação Professor.
+A edição de lição própria continua permitida pela policy docente; já o wizard
+gerencial, a preparação de ano e abertura de período não são anunciados sob
+Professor e continuam sujeitos à policy administrativa no backend.
+
 O cache acrescenta a stable key revalidada à assinatura do escopo, impedindo
 reutilização gerencial após troca para Professor no mesmo usuário/igreja. Menus
 refletem essa interseção, com enforcement também no backend. A policy de

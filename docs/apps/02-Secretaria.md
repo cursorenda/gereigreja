@@ -389,6 +389,12 @@ O relatório é uma capacidade implementada de consulta e impressão. Este docum
 
 # 13. Dashboard da Secretaria
 
+O rótulo de atuação no card de boas-vindas usa o Contexto de Atuação ativo
+revalidado na requisição. Um mesmo User com Pastor e Secretário deve ver
+`Secretário Local` quando essa é sua atuação, e `Pastor Local` após a troca.
+O primeiro Group não representa a atuação atual. Sem contexto ativo, o card
+não inventa um papel; usos de cargo/grupo como dados de domínio permanecem separados.
+
 A Secretaria possui dashboard voltado à leitura operacional do domínio.
 
 A implementação atual inclui, conforme o escopo efetivo:

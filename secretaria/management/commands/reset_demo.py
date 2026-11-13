@@ -23,19 +23,22 @@ class Command(BaseCommand):
         "estruturais e histórico de auditoria."
     )
 
+    def add_arguments(self, parser):
+        parser.add_argument('--ministerio-id', type=int)
+
     def handle(self, *args, **options):
         with transaction.atomic():
             demo_churches = Igreja.objects.filter(ministerio__is_demo=True)
+            if options.get('ministerio_id') is not None:
+                demo_churches = demo_churches.filter(ministerio_id=options['ministerio_id'])
+                if not demo_churches.exists():
+                    raise CommandError('Tenant Demo não encontrado; reset abortado.')
 
             cross_tenant_transfers = TransferenciaCaixa.objects.filter(
-                Q(
-                    caixa_origem__igreja__ministerio__is_demo=True,
-                    caixa_destino__igreja__ministerio__is_demo=False,
-                )
-                | Q(
-                    caixa_origem__igreja__ministerio__is_demo=False,
-                    caixa_destino__igreja__ministerio__is_demo=True,
-                )
+                Q(caixa_origem__igreja__in=demo_churches)
+                | Q(caixa_destino__igreja__in=demo_churches)
+            ).exclude(
+                caixa_origem__igreja__ministerio_id=F('caixa_destino__igreja__ministerio_id'),
             )
             if cross_tenant_transfers.exists():
                 raise CommandError(

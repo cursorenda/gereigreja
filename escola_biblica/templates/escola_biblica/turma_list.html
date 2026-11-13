@@ -13,7 +13,7 @@
 {% block conteudo_principal %}
 
 {# Banner de sugestão de cópia de turmas/classes/alunos do ano anterior #}
-{% if sugerir_copiar %}
+{% if sugerir_copiar and pode_gerenciar_turmas %}
 <div class="alert d-flex justify-content-between align-items-center" style="border-radius: 10px; background: rgba(13, 130, 129, 0.08); border-left: 4px solid #0d8281;">
     <div>
         Deseja copiar as turmas, classes e alunos do ano anterior ({{ ano_letivo_selecionado.ano|add:'-1'|unlocalize }}) para {{ ano_letivo_selecionado.ano|unlocalize }}?
@@ -27,7 +27,7 @@
 
 {# Banner de orientação para novo período #}
 {# Banner: se não houver períodos para o ano selecionado, sugere abrir novo período #}
-{% if mostrar_banner_abrir_periodo %}
+{% if mostrar_banner_abrir_periodo and pode_gerenciar_turmas %}
 <div class="alert d-flex justify-content-between align-items-center" style="border-radius: 10px; background: rgba(13, 130, 129, 0.08); border-left: 4px solid #0d8281;">
     <div>
         Nenhum período {{ tipo_periodo }} cadastrado para o ano {{ ano_letivo_selecionado.ano|unlocalize }}.
@@ -94,7 +94,7 @@
                 <span style="font-size:1.1rem; font-weight:600;">Turmas</span>
                 <span class="ms-2 text-light" style="font-weight:400;">({{ turmas_total }})</span>
             </div>
-            <a href="{% url 'escola_biblica:turma_create' %}?ano_letivo={{ ano_letivo_selecionado.ano|unlocalize }}" class="btn btn-primary" style="height:40px; min-width:120px; font-weight:600; border-radius:8px;">Nova Turma</a>
+            {% if pode_gerenciar_turmas %}<a href="{% url 'escola_biblica:turma_create' %}?ano_letivo={{ ano_letivo_selecionado.ano|unlocalize }}" class="btn btn-primary" style="height:40px; min-width:120px; font-weight:600; border-radius:8px;">Nova Turma</a>{% endif %}
         </div>
     </div>
     <div class="card-body pt-3 bg-white w-100" style="border-radius:0 0 12px 12px;">
@@ -201,8 +201,8 @@
                         </td>
                         <td>
                             <a href="{% url 'escola_biblica:chamada_presenca' turma.id %}" class="btn btn-primary btn-sm shadow d-inline-flex align-items-center" style="min-width:90px; height:36px; font-weight:600; border-radius:8px;" title="Chamada de Presença"><i class="fas fa-clipboard-check me-1"></i> Chamada</a>
-                            <a href="{% url 'escola_biblica:turma_edit' turma.id %}" class="btn btn-primary btn-sm shadow d-inline-flex align-items-center ms-1" style="min-width:90px; height:36px; font-weight:600; border-radius:8px;" title="Editar Turma"><i class="fas fa-edit me-1"></i> Editar</a>
-                            <a href="{% url 'escola_biblica:turma_delete' turma.id %}" class="btn btn-danger btn-sm shadow d-inline-flex align-items-center ms-1" style="min-width:90px; height:36px; font-weight:600; border-radius:8px;" title="Excluir Turma"><i class="fas fa-trash me-1"></i> Excluir</a>
+                            {% if pode_gerenciar_turmas %}<a href="{% url 'escola_biblica:turma_edit' turma.id %}" class="btn btn-primary btn-sm shadow d-inline-flex align-items-center ms-1" style="min-width:90px; height:36px; font-weight:600; border-radius:8px;" title="Editar Turma"><i class="fas fa-edit me-1"></i> Editar</a>{% endif %}
+                            {% if pode_excluir_turmas %}<a href="{% url 'escola_biblica:turma_delete' turma.id %}" class="btn btn-danger btn-sm shadow d-inline-flex align-items-center ms-1" style="min-width:90px; height:36px; font-weight:600; border-radius:8px;" title="Excluir Turma"><i class="fas fa-trash me-1"></i> Excluir</a>{% endif %}
                         </td>
                     </tr>
                     {% empty %}

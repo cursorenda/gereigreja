@@ -1,168 +1,188 @@
+"""A vitrine usa a identidade única, o resolver, o seletor e os guards reais."""
+
+from io import StringIO
 import re
 from unittest.mock import patch
 
-from django.conf import settings
 from django.contrib.auth import SESSION_KEY, get_user_model
-from django.contrib.auth.models import Group
-from django.test import Client, SimpleTestCase, TestCase
+from django.core.management import call_command
+from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from contas.constants import ADMIN_MINISTERIO, MEMBRO_COMUM, PASTOR_LOCAL
-from contas.contexto_atuacao import obter_contexto_atuacao
-from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
-from demo.views import DEMO_PROFILE_OPTIONS, _demo_profile_groups, _resolve_demo_username
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from demo.services import DEMO_CONTEXT_TYPES, DEMO_USERNAME, obter_identidade_demonstracao
+from eventos.models import Evento
+from financeiro.models import Receitas, Despesas
+from notificacoes.models import Notificacao, NotificacaoEnviada
+from secretaria.models import Pessoa, MembroCargo
+from escola_biblica.models import Classe, Turma
 
 
-EXPECTED_GROUPS = {
-    'Gestão Ministerial': {
-        'Administrador': 'demo_admin',
-        'Secretaria Ministerial': 'demo_lideranca_secretaria',
-        'Financeiro Ministerial': 'demo_lideranca_financeira',
-        'Pastor Regional': 'demo_pastor_regional',
-    },
-    'Gestão Local': {
-        'Pastor Local': 'demo_pastor_local',
-        'Secretário Local': 'demo_secretario_local',
-        'Tesoureiro': 'demo_tesoureiro',
-    },
-    'Escola Bíblica': {
-        'Superintendente EBD': 'demo_superintendente_ebd',
-        'Professor EBD': 'demo_professor_ebd',
-    },
-    'Equipes e Ministérios': {
-        'Equipe de Recepção': 'demo_recepcao',
-        'Equipe de Eventos': 'demo_eventos',
-        'Equipe de Mídia': 'demo_midia',
-    },
-    'Experiência do Membro': {'Membro': 'demo_membro'},
-}
-
-
-class DemoProfileOptionsTests(SimpleTestCase):
-    def test_groups_preserve_every_profile_once(self):
-        self.assertEqual(len(DEMO_PROFILE_OPTIONS), 13)
-        self.assertEqual(len({item['username'] for item in DEMO_PROFILE_OPTIONS}), 13)
-        groups = list(_demo_profile_groups())
-        self.assertEqual([name for name, _ in groups], list(EXPECTED_GROUPS))
-        for name, profiles in groups:
-            with self.subTest(group=name):
-                self.assertEqual(
-                    [(profile['nome'], profile['username']) for profile in profiles],
-                    list(EXPECTED_GROUPS[name].items()),
-                )
-
-    def test_resolver_accepts_existing_names_usernames_and_aliases(self):
-        for group in EXPECTED_GROUPS.values():
-            for name, username in group.items():
-                with self.subTest(profile=name):
-                    self.assertEqual(_resolve_demo_username(f' {name.upper()} '), username)
-                    self.assertEqual(_resolve_demo_username(username), username)
-        self.assertEqual(_resolve_demo_username('recepção'), 'demo_recepcao')
-        self.assertEqual(_resolve_demo_username('tesouraria ministerial'), 'demo_lideranca_financeira')
-        self.assertIsNone(_resolve_demo_username('perfil inexistente'))
-
-
-class DemoProfileCardTests(TestCase):
+class UnifiedDemoContextTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        user_model = get_user_model()
-        cls.admin = user_model.objects.create_user(username='demo_admin', password='demo123')
-        cls.member = user_model.objects.create_user(username='demo_membro', password='demo123')
-        cls.pastor = user_model.objects.create_user(username='demo_pastor_local', password='demo123')
-        cls.admin.groups.add(Group.objects.get_or_create(name=ADMIN_MINISTERIO)[0])
-        cls.member.groups.add(Group.objects.get_or_create(name=MEMBRO_COMUM)[0])
-        cls.pastor.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
-        cls.ministerio = Ministerio.objects.create(
-            nome_fantasia='Ministério Demo',
-            administrador_principal=cls.admin,
-            ativo=True,
-        )
-        cls.igreja = Igreja.objects.create(
-            ministerio=cls.ministerio,
-            nome_igreja='Igreja Demo',
-        )
-        PerfilUsuario.objects.create(user=cls.member, ministerio=cls.ministerio)
-        perfil_pastor = PerfilUsuario.objects.create(user=cls.pastor, ministerio=cls.ministerio)
-        perfil_pastor.igrejas_permitidas.add(cls.igreja)
+        call_command('popular_demo', settings='core.settings_test', stdout=StringIO())
+        cls.user = obter_identidade_demonstracao()
 
     def setUp(self):
-        self.client = Client(enforce_csrf_checks=True)
-        provision = self.enterContext(patch('demo.views.call_command'))
-        self.addCleanup(provision.assert_not_called)
+        self.enterContext(patch('requests.sessions.Session.request', side_effect=AssertionError('External request blocked')))
 
-    def get_card_token(self, url):
-        response = self.client.get(url)
-        self.assertTemplateUsed(response, 'demo/_perfil_selector_cards.html')
-        self.assertContains(response, '<form method="post" class="demo-contexto-form">', count=13)
-        self.assertContains(response, '<button type="submit" class="demo-contexto-card">', count=13)
-        self.assertNotContains(response, '<select name="perfil"')
-        self.assertNotContains(response, 'modalTrocarPerfil')
-        content = response.content.decode()
-        self.assertEqual(
-            re.findall(r'<input type="hidden" name="perfil" value="([^"]+)">', content),
-            [name.lower() for group in EXPECTED_GROUPS.values() for name in group],
-        )
-        tokens = re.findall(r'name="csrfmiddlewaretoken" value="([^"]+)"', content)
-        self.assertGreaterEqual(len(tokens), 13)
-        self.assertIn(settings.CSRF_COOKIE_NAME, response.cookies)
-        return tokens[-1]
+    def enter(self):
+        response = self.client.post(reverse('demo:demo_login'))
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
-    def test_demo_login_requires_csrf_and_authenticates_with_token(self):
+    def counts(self):
+        return tuple(model.objects.count() for model in (
+            get_user_model(), PerfilUsuario, Pessoa, MembroCargo, Igreja,
+            Classe, Turma, Evento, Receitas, Despesas, Notificacao, NotificacaoEnviada,
+            get_user_model().groups.through, Turma.membros.through,
+        ))
+
+    def test_public_entry_has_one_action_and_no_parallel_profile_catalog(self):
+        response = self.client.get(reverse('demo:demo_login'))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'name="perfil"')
+        self.assertNotContains(response, 'demo-contexto-card')
+        self.assertContains(response, 'Entrar na demonstração')
+
+    def test_csrf_is_required_before_login(self):
+        client = Client(enforce_csrf_checks=True)
         url = reverse('demo:demo_login')
-        token = self.get_card_token(url)
-        profile = {'perfil': 'administrador'}
-        self.assertEqual(self.client.post(url, profile).status_code, 403)
-        self.assertNotIn(SESSION_KEY, self.client.session)
-        response = self.client.post(url, {**profile, 'csrfmiddlewaretoken': token})
-        self.assertRedirects(response, reverse('configuracao:centro_ministerial'), fetch_redirect_response=False)
-        self.assertEqual(self.client.session[SESSION_KEY], str(self.admin.pk))
+        self.assertEqual(client.post(url).status_code, 403)
+        response = client.get(url)
+        token = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', response.content.decode()).group(1)
+        self.assertEqual(client.post(url, {'csrfmiddlewaretoken': token}).status_code, 302)
+        self.assertEqual(client.session[SESSION_KEY], str(self.user.pk))
 
-    def test_demo_switch_requires_csrf_and_changes_user_with_token(self):
-        self.client.force_login(self.admin)
-        url = reverse('demo:demo_trocar_perfil')
-        token = self.get_card_token(url)
-        profile = {'perfil': 'membro'}
-        self.assertEqual(self.client.post(url, profile).status_code, 403)
-        self.assertEqual(self.client.session[SESSION_KEY], str(self.admin.pk))
-        response = self.client.post(url, {**profile, 'csrfmiddlewaretoken': token})
-        self.assertRedirects(response, reverse('secretaria:portal_membro'), fetch_redirect_response=False)
-        self.assertEqual(self.client.session[SESSION_KEY], str(self.member.pk))
+    def test_profile_or_username_input_cannot_choose_legacy_or_foreign_user(self):
+        for target in ('demo_admin', 'demo_membro', 'foreign-user'):
+            response = self.client.post(reverse('demo:demo_login'), {'perfil': target, 'username': target})
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
-    def test_switch_pastor_to_member_replaces_user_and_activates_its_context(self):
-        self.client.force_login(self.pastor)
-        session = self.client.session
-        session[CONTEXTO_ATUACAO_SESSION_KEY] = f'pastor-local:igreja:{self.igreja.pk}'
-        session['igreja_ativa_id'] = self.igreja.pk
-        session.save()
+    def test_real_resolver_template_and_exact_commercial_subset(self):
+        self.enter()
+        response = self.client.get(reverse('contas:contexto_atuacao'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'contas/contexto_atuacao.html')
+        self.assertTemplateNotUsed(response, 'demo/_perfil_selector_cards.html')
+        real = resolver_contextos_atuacao(self.user)
+        self.assertEqual(tuple(response.context['contextos_atuacao']), real)
+        self.assertEqual(len(real), 8)
+        self.assertEqual({ctx.tipo for ctx in real}, DEMO_CONTEXT_TYPES)
 
-        url = reverse('demo:demo_trocar_perfil')
-        token = self.get_card_token(url)
-        response = self.client.post(
-            url,
-            {'perfil': 'membro', 'csrfmiddlewaretoken': token},
-        )
+    def test_all_commercial_cards_preserve_user_and_open_real_destination(self):
+        self.enter()
+        for context in resolver_contextos_atuacao(self.user):
+            with self.subTest(tipo=context.tipo):
+                response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': context.chave})
+                self.assertRedirects(response, context.url_destino, fetch_redirect_response=False)
+                self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
+                self.assertEqual(self.client.session['contexto_atuacao'], context.chave)
+                destination = self.client.get(context.url_destino, follow=True)
+                self.assertEqual(destination.status_code, 200)
+                self.assertNotIn(reverse('demo:demo_trocar_perfil'), [url for url, _ in destination.redirect_chain])
 
-        self.assertRedirects(response, reverse('secretaria:portal_membro'), fetch_redirect_response=False)
-        session = self.client.session
-        self.assertEqual(session[SESSION_KEY], str(self.member.pk))
-        contexto_membro = f'membro:ministerio:{self.ministerio.pk}'
-        self.assertEqual(session[CONTEXTO_ATUACAO_SESSION_KEY], contexto_membro)
-        self.assertIsNotNone(obter_contexto_atuacao(self.member, contexto_membro))
+    def test_old_switch_url_no_longer_authenticates_another_user(self):
+        self.enter()
+        response = self.client.post(reverse('demo:demo_trocar_perfil'), {'perfil': 'membro'})
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
 
-    def test_switch_member_to_other_demo_profile_clears_member_context(self):
-        self.client.force_login(self.member)
-        session = self.client.session
-        session[CONTEXTO_ATUACAO_SESSION_KEY] = f'membro:ministerio:{self.ministerio.pk}'
-        session.save()
+    def test_identity_has_no_staff_superuser_prefix_or_shared_password(self):
+        self.assertFalse(self.user.is_staff)
+        self.assertFalse(self.user.is_superuser)
+        self.assertFalse(self.user.username.startswith('demo_'))
+        self.assertFalse(self.user.has_usable_password())
+        self.assertEqual(self.user.username, DEMO_USERNAME)
 
-        url = reverse('demo:demo_trocar_perfil')
-        token = self.get_card_token(url)
-        response = self.client.post(
-            url,
-            {'perfil': 'pastor local', 'csrfmiddlewaretoken': token},
-        )
+    def test_population_reuses_shared_builder_and_is_idempotent(self):
+        from contas.services_contextos import preparar_vinculos_contextos
 
-        session = self.client.session
-        self.assertEqual(session[SESSION_KEY], str(self.pastor.pk))
-        self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, session)
+        before = self.counts()
+        with patch('demo.services.preparar_vinculos_contextos', wraps=preparar_vinculos_contextos) as builder:
+            call_command('popular_demo', settings='core.settings_test', stdout=StringIO())
+        self.assertEqual(builder.call_count, 1)
+        self.assertEqual(builder.call_args.kwargs['tipos'], DEMO_CONTEXT_TYPES)
+        self.assertEqual(self.counts(), before)
+        self.assertEqual(obter_identidade_demonstracao().pk, self.user.pk)
+
+    def test_reset_repopulation_preserves_identity_contexts_and_legacy_references(self):
+        user_ids = set(get_user_model().objects.values_list('pk', flat=True))
+        keys = [ctx.chave for ctx in resolver_contextos_atuacao(self.user)]
+        ministry_id = self.user.perfil.ministerio_id
+        call_command('reset_demo', ministerio_id=ministry_id, settings='core.settings_test', stdout=StringIO())
+        call_command('popular_demo', ministerio_id=ministry_id, settings='core.settings_test', stdout=StringIO())
+        self.assertEqual(obter_identidade_demonstracao().pk, self.user.pk)
+        self.assertEqual([ctx.chave for ctx in resolver_contextos_atuacao(self.user)], keys)
+        self.assertEqual(set(get_user_model().objects.values_list('pk', flat=True)), user_ids)
+        self.enter()
+        self.assertEqual(self.client.get(reverse('contas:contexto_atuacao')).status_code, 200)
+
+    def test_canonical_context_restriction_is_not_bypassed_by_demo_tenant(self):
+        self.enter()
+        member = next(ctx for ctx in resolver_contextos_atuacao(self.user) if ctx.tipo == 'membro')
+        self.client.post(reverse('contas:contexto_atuacao'), {'chave': member.chave})
+        self.assertEqual(self.client.get(reverse('configuracao:centro_ministerial')).status_code, 403)
+
+    def test_cross_tenant_keys_and_event_objects_are_denied(self):
+        foreign_owner = get_user_model().objects.create_user(username='foreign-owner')
+        ministry = Ministerio.objects.create(nome_fantasia='FOREIGN DEMO TEST', administrador_principal=foreign_owner, ativo=True)
+        church = Igreja.objects.get(ministerio=ministry)
+        self.enter()
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': f'equipe-eventos:igreja:{church.pk}'})
+        self.assertEqual(response.status_code, 302)
+        self.assertNotIn('contexto_atuacao', self.client.session)
+        context = next(ctx for ctx in resolver_contextos_atuacao(self.user) if ctx.tipo == 'equipe-eventos')
+        self.client.post(reverse('contas:contexto_atuacao'), {'chave': context.chave})
+        self.assertNotIn(church.pk, self.user.perfil.igrejas_permitidas.values_list('pk', flat=True))
+        before = dict(self.client.session)
+        response = self.client.post(reverse('configuracao:set_active_church'), {'igreja_id_selector': church.pk})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['igreja_ativa_id'], before['igreja_ativa_id'])
+        self.assertEqual(self.client.session['contexto_atuacao'], before['contexto_atuacao'])
+        event = Evento.objects.create(igreja=church, titulo='Foreign event', tipo='culto', data_inicio=timezone.now())
+        self.assertEqual(self.client.get(reverse('eventos:detalhe_evento', args=[event.pk])).status_code, 404)
+
+    def test_demo_stripe_paths_deny_before_external_calls(self):
+        self.enter()
+        context = next(ctx for ctx in resolver_contextos_atuacao(self.user) if ctx.tipo == 'admin-ministerio')
+        self.client.post(reverse('contas:contexto_atuacao'), {'chave': context.chave})
+        with patch('configuracao.views.stripe.checkout.Session.retrieve') as retrieve, \
+             patch('configuracao.views.stripe.checkout.Session.create') as create, \
+             patch('configuracao.views.stripe.billing_portal.Session.create') as portal:
+            url = reverse('configuracao:gerenciar_assinatura')
+            self.assertEqual(self.client.get(url, {'status': 'success', 'session_id': 'fake'}).status_code, 403)
+            self.assertEqual(self.client.post(url, {'plano_id': '1', 'ciclo_pagamento': 'mensal'}).status_code, 403)
+            self.assertEqual(self.client.get(reverse('configuracao:billing_portal')).status_code, 403)
+            retrieve.assert_not_called(); create.assert_not_called(); portal.assert_not_called()
+
+    def test_reset_requires_post_csrf_and_effective_admin_context(self):
+        self.enter()
+        url = reverse('demo:demo_reset')
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        context = next(ctx for ctx in resolver_contextos_atuacao(self.user) if ctx.tipo == 'admin-ministerio')
+        self.client.post(reverse('contas:contexto_atuacao'), {'chave': context.chave})
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+        self.assertEqual(client.post(url).status_code, 403)
+        response = self.client.post(url)
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
+
+    def test_public_reset_cannot_target_another_demo_tenant(self):
+        owner = get_user_model().objects.create_user(username='other-demo-owner')
+        ministry = Ministerio.objects.create(nome_fantasia='OTHER DEMO', administrador_principal=owner,
+                                             ativo=True, is_demo=True)
+        church = Igreja.objects.get(ministerio=ministry)
+        event = Evento.objects.create(igreja=church, titulo='Keep other demo', tipo='culto', data_inicio=timezone.now())
+        self.enter()
+        context = next(ctx for ctx in resolver_contextos_atuacao(self.user) if ctx.tipo == 'admin-ministerio')
+        self.client.post(reverse('contas:contexto_atuacao'), {'chave': context.chave})
+        response = self.client.post(reverse('demo:demo_reset'), {'ministerio_id': ministry.pk})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Evento.objects.filter(pk=event.pk, igreja=church).exists())

@@ -190,7 +190,7 @@ class ContextoMinisterialAdminTests(TestCase):
         for name in ('configuracao:meus_departamentos', 'contas:minhas_solicitacoes', 'configuracao:api_buscar_cidades'):
             self.assertEqual(self.client.get(reverse(name)).status_code, 200)
 
-    def test_superuser_demo_bypass_preserved_but_staff_has_no_bypass(self):
+    def test_only_superuser_bypasses_context_not_username_or_staff(self):
         request = RequestFactory().get('/')
         request.user = self.user
         request.session = {}
@@ -198,7 +198,7 @@ class ContextoMinisterialAdminTests(TestCase):
         self.assertIsNone(resposta_contexto_ministerial(request))
         request.user.is_superuser = False
         request.user.username = 'demo_b5a'
-        self.assertIsNone(resposta_contexto_ministerial(request))
+        self.assertEqual(resposta_contexto_ministerial(request, navegacional=False).status_code, 403)
         request.user.username = 'ordinary_staff'
         request.user.is_staff = True
         self.assertEqual(resposta_contexto_ministerial(request, navegacional=False).status_code, 403)

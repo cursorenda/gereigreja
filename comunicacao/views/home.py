@@ -19,7 +19,7 @@ def home_comunicacao(request):
 	contexto = obter_contexto_home_comunicacao(
 		ministerio=ministerio, request=request, igreja_ativa=igreja_ativa,
 		incluir_automacao_ministerial=bool(
-			request.user.is_superuser or request.user.username.startswith('demo_')
+			request.user.is_superuser
 			or (atuacao and atuacao.igreja_id is None)
 		),
 	)

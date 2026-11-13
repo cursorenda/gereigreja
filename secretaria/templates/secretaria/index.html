@@ -220,8 +220,8 @@
                         <div class="d-flex flex-column" style="gap:0.2em;">
                             <span style="font-size:1.08em; color:#222; font-weight:500;">Bem-vindo(a)</span>
                             <span style="font-size:1.22em; font-weight:700; color:#0d8281; line-height:1.1; margin-bottom:2px;">{{ user.get_full_name|default:user.username }}</span>
-                            {% if user.groups.first %}
-                                <span style="font-size:1em; color:#0a6665; font-weight:500; margin-bottom:2px; display:inline-block;">{{ user.groups.first.name }}</span>
+                            {% if contexto_atuacao_atual %}
+                                <span id="atuacao-atual" style="font-size:1em; color:#0a6665; font-weight:500; margin-bottom:2px; display:inline-block;">{{ contexto_atuacao_atual.titulo }}</span>
                             {% endif %}
                         </div>
                         <div class="mt-2 mb-1 text-muted" style="font-size:0.98em;">Gerenciando: <strong>{{ ministerio.nome_fantasia }}</strong></div>

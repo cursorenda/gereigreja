@@ -173,7 +173,7 @@ def detalhe_membro(request, membro_id):
         pode_aprovar = True
     ministerio = get_ministerio_or_error(request)
     allowed_churches = get_allowed_churches_for_membros(request.user)
-    if not request.user.is_superuser and not request.user.username.startswith('demo_'):
+    if not request.user.is_superuser:
         contexto = obter_contexto_atuacao_ativo(request)
         if contexto and contexto.tipo in {'pastor-local', 'secretario-local'}:
             allowed_churches = allowed_churches.filter(pk=contexto.igreja_id)
