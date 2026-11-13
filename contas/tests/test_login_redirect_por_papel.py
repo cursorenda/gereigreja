@@ -75,7 +75,16 @@ class LoginRedirectPorPapelTests(TestCase):
     def test_tesoureiro_redireciona_para_financeiro(self):
         tesoureiro = self._user('tesoureiro-login-redirect', TESOUREIRO, churches=[self.igreja])
 
-        self.assertRedirects(self._login(tesoureiro), reverse('financeiro:painel_financeiro'), fetch_redirect_response=False)
+        contextos = resolver_contextos_atuacao(tesoureiro)
+        self.assertEqual(len(contextos), 1)
+        self.assertEqual(contextos[0].tipo, 'tesoureiro')
+        self.assertEqual(contextos[0].chave, f'tesoureiro:igreja:{self.igreja.pk}')
+        resposta = self._login(tesoureiro)
+        self.assertRedirects(resposta, reverse('financeiro:painel_financeiro'), fetch_redirect_response=False)
+        self.assertEqual(resposta.wsgi_request.user.pk, tesoureiro.pk)
+        self.assertEqual(self.client.session[SESSION_KEY], str(tesoureiro.pk))
+        self.assertEqual(self.client.session[CONTEXTO_ATUACAO_SESSION_KEY], contextos[0].chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja.pk)
 
     def test_membro_comum_redireciona_para_portal_do_membro(self):
         membro = self._user('membro-login-redirect', MEMBRO_COMUM, churches=[self.igreja])
@@ -103,7 +112,7 @@ class LoginRedirectPorPapelTests(TestCase):
 
         self.assertRedirects(self._login(membro_tesoureiro), self.seletor, fetch_redirect_response=False)
 
-    def test_multifuncao_tesoureiro_com_departamento_redireciona_para_financeiro(self):
+    def test_multifuncao_tesoureiro_com_departamento_redireciona_para_seletor_de_contexto(self):
         multi = self._user('multi-login-redirect', TESOUREIRO, churches=[self.igreja])
         tipo = TipoPessoa.objects.create(nome='Membro Multi Login Redirect')
         status = StatusPessoa.objects.create(nome='Ativo Multi Login Redirect')
@@ -117,14 +126,36 @@ class LoginRedirectPorPapelTests(TestCase):
         departamento = Departamento.objects.get(igreja=self.igreja, codigo_interno='MISSOES')
         DepartamentoVinculo.objects.create(departamento=departamento, membro=pessoa, criado_por=self.owner)
 
-        self.assertRedirects(self._login(multi), reverse('financeiro:painel_financeiro'), fetch_redirect_response=False)
-        chave_ativa = self.client.session[CONTEXTO_ATUACAO_SESSION_KEY]
+        # Departamento é uma atuação pessoal válida; duas atuações exigem escolha.
         chave_departamento = f'departamento:departamento:{departamento.pk}'
-        self.assertNotContains(self.client.get(self.seletor), chave_departamento)
-        self.assertRedirects(
-            self.client.post(self.seletor, {'chave': chave_departamento}), self.seletor, fetch_redirect_response=False,
+        contextos = resolver_contextos_atuacao(multi)
+        self.assertEqual(len(contextos), 2)
+        self.assertEqual(
+            {contexto.tipo: contexto.chave for contexto in contextos},
+            {'tesoureiro': f'tesoureiro:igreja:{self.igreja.pk}', 'departamento': chave_departamento},
         )
-        self.assertEqual(self.client.session[CONTEXTO_ATUACAO_SESSION_KEY], chave_ativa)
+        with patch('contas.contexto_atuacao_sessao.resolver_contextos_atuacao',
+                   wraps=resolver_contextos_atuacao) as resolver:
+            resposta = self._login(multi)
+        resolver.assert_called_once()
+        self.assertEqual(resolver.call_args.args[0].pk, multi.pk)
+        self.assertRedirects(resposta, self.seletor, fetch_redirect_response=False)
+        self.assertEqual(resposta.wsgi_request.user.pk, multi.pk)
+        self.assertEqual(self.client.session[SESSION_KEY], str(multi.pk))
+        self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, self.client.session)
+
+        seletor = self.client.get(self.seletor)
+        self.assertEqual(seletor.status_code, 200)
+        self.assertEqual({contexto.chave for contexto in seletor.context['contextos_atuacao']},
+                         {contexto.chave for contexto in contextos})
+        for tipo in ('departamento', 'tesoureiro'):
+            contexto = next(contexto for contexto in contextos if contexto.tipo == tipo)
+            self.assertContains(seletor, contexto.chave)
+            resposta = self.client.post(self.seletor, {'chave': contexto.chave})
+            self.assertRedirects(resposta, contexto.url_destino, fetch_redirect_response=False)
+            self.assertEqual(resposta.wsgi_request.user.pk, multi.pk)
+            self.assertEqual(self.client.session[SESSION_KEY], str(multi.pk))
+            self.assertEqual(self.client.session[CONTEXTO_ATUACAO_SESSION_KEY], contexto.chave)
 
     def test_superuser_tecnico_vai_para_destino_tecnico(self):
         superuser = User.objects.create_superuser(
@@ -149,16 +180,27 @@ class LoginRedirectPorPapelTests(TestCase):
                 self.assertRedirects(self.client.get(self.seletor), url, fetch_redirect_response=False)
 
     def test_next_para_financeiro_nao_pula_seletor_de_multiplas_atuacoes(self):
-        user = self._user('multi-next', PASTOR_LOCAL, TESOUREIRO, churches=[self.igreja])
-        destino = reverse('financeiro:painel_financeiro')
-        with patch('contas.contexto_atuacao_sessao.resolver_contextos_atuacao', wraps=resolver_contextos_atuacao) as resolver:
-            resposta = self.client.post(
-                f'{self.login_url}?next={destino}',
-                {'username': user.username, 'password': 'senha123'},
-            )
-        resolver.assert_called_once()
-        self.assertRedirects(resposta, self.seletor, fetch_redirect_response=False)
-        self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, self.client.session)
+        for username, grupos in (
+            ('multi-next', (PASTOR_LOCAL, TESOUREIRO)),
+            ('demo_tesoureiro_preferido', (TESOUREIRO, PASTOR_LOCAL)),
+        ):
+            with self.subTest(username=username, grupos=grupos):
+                user = self._user(username, *grupos, churches=[self.igreja])
+                contextos = resolver_contextos_atuacao(user)
+                self.assertEqual(len(contextos), 2)
+                self.assertEqual({contexto.tipo for contexto in contextos}, {'pastor-local', 'tesoureiro'})
+                destino = reverse('financeiro:painel_financeiro')
+                with patch('contas.contexto_atuacao_sessao.resolver_contextos_atuacao',
+                           wraps=resolver_contextos_atuacao) as resolver:
+                    resposta = self.client.post(
+                        f'{self.login_url}?next={destino}',
+                        {'username': user.username, 'password': 'senha123'},
+                    )
+                resolver.assert_called_once()
+                self.assertRedirects(resposta, self.seletor, fetch_redirect_response=False)
+                self.assertEqual(resposta.wsgi_request.user.pk, user.pk)
+                self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
+                self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, self.client.session)
 
     def test_next_com_atuacao_unica_revalida_ativa_e_usa_destino_canonico(self):
         user = self._user('unico-next', PASTOR_LOCAL, churches=[self.igreja])
