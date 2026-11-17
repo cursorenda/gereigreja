@@ -79,7 +79,7 @@ def obter_ou_criar_identidade_demonstracao():
         username=DEMO_USERNAME,
         defaults={'first_name': 'Visitante GereIgreja', 'email': 'visitante@example.invalid'},
     )
-    if criado:
+    if criado or usuario.has_usable_password():
         # Entrada pública explicitamente dedicada, sem credencial compartilhada.
         usuario.set_unusable_password()
         usuario.save(update_fields=['password'])

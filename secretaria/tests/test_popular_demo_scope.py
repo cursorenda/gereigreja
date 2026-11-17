@@ -7,12 +7,41 @@ from django.test import TestCase
 
 from configuracao.models import Ministerio, PerfilUsuario
 from contas.contexto_atuacao import resolver_contextos_atuacao
-from demo.services import DEMO_CONTEXT_TYPES, DEMO_OWNER_USERNAME, DEMO_USERNAME, obter_identidade_demonstracao
+from demo.services import (
+    DEMO_CONTEXT_TYPES, DEMO_OWNER_USERNAME, DEMO_USERNAME,
+    obter_identidade_demonstracao, obter_ou_criar_identidade_demonstracao,
+)
 from eventos.models import Evento
 from notificacoes.models import Notificacao
 from secretaria.models import Pessoa
 
 User = get_user_model()
+
+
+class PublicDemoIdentityPasswordTests(TestCase):
+    def test_new_public_identity_has_unusable_password(self):
+        self.assertFalse(User.objects.filter(username=DEMO_USERNAME).exists())
+        user = obter_ou_criar_identidade_demonstracao()
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+        self.assertFalse(user.is_staff)
+        self.assertFalse(user.is_superuser)
+        self.assertFalse(user.has_usable_password())
+
+    def test_existing_public_identity_password_is_normalized_idempotently(self):
+        existing = User.objects.create_user(username=DEMO_USERNAME, password='isolated-test-only')
+        self.assertTrue(existing.has_usable_password())
+        user = obter_ou_criar_identidade_demonstracao()
+        self.assertEqual(user.pk, existing.pk)
+        user.refresh_from_db()
+        self.assertFalse(user.has_usable_password())
+        password = user.password
+        repeated = obter_ou_criar_identidade_demonstracao()
+        repeated.refresh_from_db()
+        self.assertEqual(repeated.pk, existing.pk)
+        self.assertEqual(repeated.password, password)
+        self.assertFalse(repeated.has_usable_password())
+        self.assertEqual(User.objects.filter(username=DEMO_USERNAME).count(), 1)
 
 
 class PopularDemoScopeTests(TestCase):
@@ -56,6 +85,35 @@ class PopularDemoScopeTests(TestCase):
         self.assertFalse(self.user.has_usable_password())
         self.assertFalse(self.user.is_staff)
         self.assertFalse(self.user.is_superuser)
+
+    def test_repopulation_normalizes_public_password_without_changing_identity_or_bindings(self):
+        self.user.set_password('isolated-test-only')
+        self.user.save(update_fields=['password'])
+        self.assertTrue(self.user.has_usable_password())
+        user_id = self.user.pk
+        profile_id = self.user.perfil.pk
+        person_id = Pessoa.objects.get(usuario=self.user).pk
+        groups = set(self.user.groups.values_list('pk', flat=True))
+        permissions = set(self.user.user_permissions.values_list('pk', flat=True))
+        keys = tuple(ctx.chave for ctx in resolver_contextos_atuacao(self.user))
+        owner_id = self.ministerio.administrador_principal_id
+        user_count = User.objects.count()
+        for _ in range(2):
+            self.populate()
+            reused = obter_identidade_demonstracao()
+            self.assertEqual(reused.pk, user_id)
+            self.assertFalse(reused.has_usable_password())
+            self.assertTrue(reused.is_active)
+            self.assertFalse(reused.is_staff)
+            self.assertFalse(reused.is_superuser)
+            self.assertEqual(reused.perfil.pk, profile_id)
+            self.assertEqual(Pessoa.objects.get(usuario=reused).pk, person_id)
+            self.assertEqual(set(reused.groups.values_list('pk', flat=True)), groups)
+            self.assertEqual(set(reused.user_permissions.values_list('pk', flat=True)), permissions)
+            self.assertEqual(tuple(ctx.chave for ctx in resolver_contextos_atuacao(reused)), keys)
+            self.ministerio.refresh_from_db()
+            self.assertEqual(self.ministerio.administrador_principal_id, owner_id)
+            self.assertEqual(User.objects.count(), user_count)
 
     def test_new_ministry_owner_is_separate_technical_identity(self):
         self.assertEqual(self.ministerio.administrador_principal.username, DEMO_OWNER_USERNAME)
