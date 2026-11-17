@@ -2,23 +2,13 @@
 Script de Teste Automático - Sistema de Grupos e Permissões
 Verifica se a implementação FASE 2 está funcional.
 
-Uso: python test_grupos_permissoes.py
+Ferramenta manual, não integrante da coleta pytest.
+Uso: defina DJANGO_SETTINGS_MODULE explicitamente para um ambiente autorizado
+e execute python -m tools.check_grupos_permissoes.
 """
 
 import os
 import sys
-import django
-
-# Carrega variáveis de ambiente do .env
-from dotenv import load_dotenv
-load_dotenv()
-
-# Setup Django
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
-django.setup()
-
-from django.contrib.auth.models import User, Group
-from contas.constants import *
 
 # Cores para terminal
 class Colors:
@@ -52,6 +42,14 @@ def print_header(msg):
 
 def test_grupos_existem():
     """Testa se todos os 13 grupos existem no banco."""
+    from django.contrib.auth.models import Group
+    from contas.constants import (
+        ADMIN_MINISTERIO, LIDERANCA_SECRETARIA, LIDERANCA_FINANCEIRA,
+        PASTOR_REGIONAL, SECRETARIO_LOCAL, TESOUREIRO, SUPERINTENDENTE_EBD,
+        EQUIPE_EVENTOS, EQUIPE_MIDIA, EQUIPE_RECEPCAO, PROFESSOR_EBD,
+        SECRETARIA_EBD, MEMBRO_COMUM,
+    )
+
     print_header("TESTE 1: Verificando existência dos grupos")
     
     grupos_esperados = [
@@ -84,6 +82,9 @@ def test_grupos_existem():
 
 def test_grupos_renomeados():
     """Testa se os grupos antigos foram renomeados."""
+    from django.contrib.auth.models import Group
+    from contas.constants import SUPERINTENDENTE_EBD, PASTOR_REGIONAL, SECRETARIO_LOCAL
+
     print_header("TESTE 2: Verificando renomeação dos grupos")
     
     grupos_antigos = [
@@ -121,6 +122,9 @@ def test_grupos_renomeados():
 
 def test_permissoes_admin():
     """Testa se Admin tem muitas permissões."""
+    from django.contrib.auth.models import Group
+    from contas.constants import ADMIN_MINISTERIO
+
     print_header("TESTE 3: Verificando permissões do Admin")
     
     try:
@@ -140,6 +144,12 @@ def test_permissoes_admin():
 
 def test_funcoes_helper():
     """Testa se as funções helper estão funcionando."""
+    from django.contrib.auth.models import User, Group
+    from contas.constants import (
+        ADMIN_MINISTERIO, user_tem_grupo, user_is_admin,
+        user_is_lideranca, user_escopo_ministerial,
+    )
+
     print_header("TESTE 4: Testando funções helper")
     
     # Cria usuário de teste
@@ -201,6 +211,11 @@ def test_funcoes_helper():
 
 def test_hierarquia_grupos():
     """Testa se as hierarquias estão corretas."""
+    from contas.constants import (
+        GRUPOS_ADMIN, GRUPOS_LIDERANCA_MINISTERIAL, GRUPOS_LIDERANCA,
+        GRUPOS_OPERACIONAL, GRUPOS_EQUIPES, GRUPOS_TODOS,
+    )
+
     print_header("TESTE 5: Verificando hierarquias")
     
     print_info(f"GRUPOS_ADMIN: {len(GRUPOS_ADMIN)} grupos")
@@ -265,6 +280,8 @@ def test_imports_no_codigo():
 
 def test_permissoes_por_grupo():
     """Lista permissões de cada grupo."""
+    from django.contrib.auth.models import Group
+
     print_header("TESTE 7: Resumo de permissões por grupo")
     
     grupos = Group.objects.all().order_by('-permissions__count')
@@ -281,6 +298,8 @@ def test_permissoes_por_grupo():
 
 def test_usuarios_existentes():
     """Lista usuários e seus grupos."""
+    from django.contrib.auth.models import User
+
     print_header("TESTE 8: Usuários e grupos atuais")
     
     usuarios = User.objects.all().prefetch_related('groups')
@@ -307,6 +326,12 @@ def test_usuarios_existentes():
 # ===================================
 
 def main():
+    if not os.environ.get('DJANGO_SETTINGS_MODULE'):
+        raise RuntimeError('Defina DJANGO_SETTINGS_MODULE explicitamente para um ambiente autorizado.')
+
+    import django
+    django.setup()
+
     print(f"\n{Colors.BOLD}{'='*60}")
     print("TESTE AUTOMÁTICO - SISTEMA DE GRUPOS E PERMISSÕES")
     print(f"{'='*60}{Colors.END}\n")

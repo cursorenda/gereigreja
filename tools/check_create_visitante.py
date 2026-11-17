@@ -1,9 +1,6 @@
-import pytest
 import os
-import django
 import json
 
-@pytest.mark.django_db
 def test_create_visitante():
     os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'core.settings')
     import django as dj
