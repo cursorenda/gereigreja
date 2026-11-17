@@ -1,9 +1,11 @@
 # 📖 Manual do Usuário - Gereigreja
 
 **Data de Criação:** 12/03/2026  
-**Última Atualização:** 13/05/2026  
-**Versão do Sistema:** v1.12.0
-**Status:** Versão publicada em produção
+**Última Atualização:** 17/11/2026
+
+**Versão do Sistema:** consultar o [CHANGELOG](../../CHANGELOG.md)
+
+**Status:** Revisão documental do código versionado; não declara publicação em produção.
 
 ---
 
@@ -24,12 +26,17 @@ Bem-vindo ao Gereigreja! Este manual foi criado para ajudar você, usuário, a u
 
 ### Tela inicial após o login
 
-O destino após o login varia conforme o perfil do usuário:
+Após o login, a tela inicial depende das atuações disponíveis para você:
 
-| Perfil | Tela inicial |
+| Atuações disponíveis | Tela inicial |
 |---|---|
-| Administrador, Pastor, Secretário, Tesoureiro e similares | Dashboard da Secretaria |
-| **Membro Comum** | **Portal do Membro** (acesso rápido a recursos do membro) |
+| Nenhuma | **Aguardando acesso**. Aguarde a liberação dos vínculos e acessos necessários. |
+| Uma | A atuação é validada e ativada automaticamente; você segue para a área correspondente. |
+| Duas ou mais | O **seletor de atuação** permite escolher como deseja atuar naquele momento. |
+
+Para mudar essa escolha, use **Trocar atuação**. Você continua com a mesma conta
+autenticada; a troca não muda o usuário nem concede permissões que ele não possui.
+Quando uma atuação identifica uma igreja local, essa igreja acompanha a escolha.
 
 ### Menu lateral — sessão "Minha Conta"
 

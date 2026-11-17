@@ -283,10 +283,18 @@ Tenant deverá ser tratado como uma fronteira semelhante a outras barreiras de a
 Regra:
 
 ```text
-Usuário da Igreja A
+Usuário autorizado no Ministério A
         X
-Dados privados da Igreja B
+Dados privados do Ministério B
 ```
+
+Esse é o isolamento organizacional entre Ministérios. Dentro de um mesmo
+Ministério, Igreja A e Igreja B são unidades com boundaries operacionais locais:
+pertencer ao mesmo Ministério não concede acesso automático entre elas. O acesso
+à unidade depende das igrejas autorizadas, da atuação revalidada, da policy e do
+objeto. Uma visão ministerial pode abranger várias unidades quando esses
+controles autorizarem; isso não elimina o isolamento local nem autoriza outro
+Ministério.
 
 A aplicação deverá impedir:
 

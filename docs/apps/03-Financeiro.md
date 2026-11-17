@@ -439,7 +439,10 @@ evento, quando houver
 
 A documentação de fundos e conciliação explicita validações de mesma igreja.
 
-Nenhum filtro, importação, conciliação ou relatório deve permitir atravessar tenants.
+Nenhum filtro, importação, conciliação ou relatório deve permitir acesso financeiro
+cross-Ministério nem acesso não autorizado entre Igrejas do mesmo Ministério.
+O escopo financeiro combina organização ministerial, igrejas autorizadas, atuação
+compatível e policy; estar no mesmo Ministério não autoriza, por si só, outra Igreja.
 
 Nas operações financeiras cobertas pela Fase 2C2B2-4A, objetos e importações OFX são resolvidos dentro do escopo efetivo autorizado. O escopo do contexto ministerial não amplia as igrejas explicitamente autorizadas no tenant.
 

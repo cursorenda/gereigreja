@@ -11,7 +11,7 @@ Framework:
 GEA — GereIgreja Engineering Architecture
 
 Versão:
-1.0
+1.1
 
 Status:
 Oficial
@@ -20,11 +20,11 @@ Responsável:
 Equipe de Engenharia
 
 Última atualização:
-Julho de 2026
+17/11/2026
 
 # 08 - Arquitetura Multi-Tenant
 
-> "Uma única plataforma. Milhares de igrejas. Cada uma completamente isolada das demais."
+> "Uma única plataforma. Organizações isoladas e unidades locais com acesso explicitamente autorizado."
 
 ---
 
@@ -67,9 +67,24 @@ O GereIgreja é uma plataforma SaaS.
 
 Todas as igrejas utilizam a mesma aplicação.
 
-Cada igreja constitui um Tenant independente.
+O modelo é hierárquico. Ministério é a organização principal e o boundary
+organizacional e comercial: reúne propriedade atual, assinatura/plano e
+configuração ministerial. Cada Igreja pertence a um Ministério e possui
+identidade e boundary operacional local.
 
-Cada Tenant possui:
+```text
+Ministério
+├── Igreja
+├── Igreja
+└── Igreja
+```
+
+Neste documento, `tenant organizacional` identifica o Ministério. O isolamento
+entre Igrejas é descrito como escopo ou boundary operacional local. Sede,
+Regional, Congregação e Igreja Independente continuam vinculadas a Ministério;
+o tipo de Igreja não cria, por si só, uma organização ou assinatura separada.
+
+Os dados e operações podem ter escopo ministerial, local ou pessoal, conforme o domínio:
 
 - membros;
 - financeiro;
@@ -79,7 +94,11 @@ Cada Tenant possui:
 - configurações;
 - relatórios.
 
-Nenhuma informação poderá ser compartilhada automaticamente entre Tenants.
+Estar no mesmo Ministério não concede acesso automático entre Igrejas. O acesso
+efetivo combina organização ministerial, igrejas autorizadas, policy, atuação
+revalidada e objeto ou identidade pessoal, quando aplicável. Uma visão ministerial
+pode abranger várias Igrejas autorizadas; uma atuação local permanece restrita
+à unidade correspondente.
 
 ---
 
@@ -101,34 +120,32 @@ O isolamento lógico deverá ser suficiente para garantir privacidade entre orga
 
 O GereIgreja utiliza:
 
-**Shared Database + Shared Schema + Tenant ID**
+**Shared Database + Shared Schema + identificadores organizacionais e locais**
 
-Toda entidade pertencente à igreja deverá possuir referência ao Tenant.
+Dados ministeriais referenciam Ministério. Dados locais referenciam Igreja e
+alcançam o Ministério por essa relação; algumas entidades armazenam ambos os
+identificadores e exigem coerência entre eles. Nenhum desses campos, isoladamente,
+determina toda a autorização.
 
 Exemplo:
 
 ```text
-Igreja
-    │
-    ▼
-Tenant
-    │
-    ▼
-Membros
-Financeiro
-Eventos
-EBD
-Agenda
-Comunicação
+Ministério — organização, propriedade e assinatura
+    └── Igreja — unidade e escopo operacional local
+        └── Pessoas, Financeiro, Eventos, EBD e outros dados locais
 ```
 
-Este modelo reduz custos operacionais e facilita manutenção.
+Dados pessoais e vínculos departamentais podem restringir ainda mais esse escopo.
+Catálogos compartilhados não se tornam dados privados de um Ministério apenas
+por serem utilizados por suas Igrejas. Este modelo reduz custos operacionais e
+facilita manutenção.
 
 ---
 
 # 5. Identificação da Organização
 
-Toda requisição deverá identificar a igreja responsável.
+Requisições protegidas deverão resolver a organização autorizada e, quando o
+fluxo exigir recorte local, a Igreja correspondente.
 
 A identificação poderá ocorrer por:
 
@@ -137,21 +154,32 @@ A identificação poderá ocorrer por:
 - domínio personalizado (futuro);
 - token da API.
 
-Após identificada, todas as consultas deverão permanecer restritas ao Tenant correspondente.
+No fluxo canônico de atuação, os vínculos são rederivados no servidor e fontes
+ministeriais conflitantes não produzem contexto. `Ministerio.ativo` é um estado
+da organização, não uma escolha de atuação ou de Igreja na sessão.
+
+A Igreja ativa é uma seleção operacional validada no escopo permitido; não
+concede acesso. Ativar uma atuação local sincroniza essa Igreja, e uma troca de
+Igreja incompatível invalida a atuação local. Atuações ministeriais preservam a
+seleção de Igreja existente e não possuem uma Igreja estrutural própria. As
+regras pessoais de Membro e Departamento permanecem específicas de seus vínculos.
 
 ---
 
 # 6. Isolamento dos Dados
 
-Toda consulta deverá respeitar o Tenant ativo.
+Toda consulta deverá respeitar a organização autorizada e o escopo do domínio.
 
 Nunca será permitido:
 
-- listar dados de outra igreja;
+- listar dados de Igreja fora do escopo autorizado;
 - editar informações externas;
 - executar consultas globais sem autorização.
 
 O isolamento dos dados é um princípio fundamental da plataforma.
+
+A ausência de Igreja ativa não significa acesso universal: alguns fluxos usam
+o conjunto autorizado; outros exigem unidade concreta ou atuação local válida.
 
 ---
 
@@ -166,16 +194,19 @@ Usuário
 Autenticação
    │
    ▼
-Identificação do Tenant
+Organização ministerial autorizada
    │
    ▼
-Permissões
+Policy canônica
+   │
+   ▼
+Atuação revalidada ∩ Igrejas autorizadas ∩ objeto/identidade
    │
    ▼
 Services
    │
    ▼
-Models Filtrados pelo Tenant
+Dados filtrados pela organização e pelo escopo aplicável
    │
    ▼
 Banco de Dados
@@ -183,11 +214,17 @@ Banco de Dados
 
 Nenhuma consulta deverá ignorar esse fluxo.
 
+O contexto restringe e não concede permissões inexistentes. Esse é o contrato
+canônico; ele não certifica uniformidade de todos os helpers legados. A aplicação
+concreta dos filtros e guards deve ser verificada nos consumidores e testes de
+cada domínio.
+
 ---
 
 # 8. Escopos da Aplicação
 
-A plataforma possuirá dois escopos principais.
+A plataforma distingue administração técnica global, organização ministerial e
+operação local de Igreja.
 
 ## Escopo Global
 
@@ -203,9 +240,17 @@ Exemplos:
 
 ---
 
-## Escopo da Igreja
+## Escopo Ministerial
 
-Utilizado pelas igrejas.
+Abrange propriedade/administração principal atual, assinatura/plano, configurações
+ministeriais e visões consolidadas autorizadas. `admin-ministerio` não concede
+operação irrestrita nas Igrejas: cada módulo mantém sua policy, escopo de objetos
+e restrição de atuação. Administração principal não equivale a `is_staff` nem à
+autoria histórica de registros.
+
+## Escopo Local da Igreja
+
+Abrange os dados e operações da unidade, sempre dentro da organização autorizada.
 
 Exemplos:
 
@@ -216,7 +261,8 @@ Exemplos:
 - eventos;
 - departamentos.
 
-Os dois escopos deverão permanecer claramente separados.
+Esses escopos deverão permanecer distintos. Papéis, vínculo com Pessoa, turma ou
+Departamento e atuação ativa refinam a autorização quando o domínio exigir.
 
 ---
 
@@ -239,7 +285,8 @@ Esses recursos não contêm informações específicas das igrejas.
 
 # 10. Permissões entre Tenants
 
-Nenhum usuário poderá acessar outro Tenant.
+Usuários funcionais não recebem acesso a outro Ministério por conhecer um ID,
+alterar a Igreja ativa ou possuir um Group com o mesmo nome.
 
 Nem mesmo administradores locais.
 
@@ -260,7 +307,9 @@ A arquitetura Multi-Tenant deverá garantir:
 - criptografia em trânsito;
 - proteção contra vazamento de dados.
 
-Toda consulta deverá validar automaticamente o Tenant ativo.
+Guards, selectors e services deverão aplicar explicitamente a organização e o
+escopo autorizados. Não se presume filtragem automática de qualquer consulta ao
+banco nem autorização suficiente apenas por `ministerio_id`.
 
 ---
 

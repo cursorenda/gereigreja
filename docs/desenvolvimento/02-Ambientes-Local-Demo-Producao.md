@@ -200,6 +200,9 @@ Template, resolver, sessão e guards são os mesmos dos usuários normais.
 O comando oficial `popular_demo` usa o builder compartilhado de vínculos para os
 oito tipos comerciais descritos em [Usuários](../apps/09-Usuarios.md). Reexecução
 reutiliza User/Pessoa/Turma e vínculos, sem duplicar fixtures por datas aleatórias.
+O serviço canônico garante senha inutilizável para `acesso_demonstracao` tanto na
+criação quanto na reutilização: normaliza senha utilizável preexistente sem trocar
+User ou PK. O contrato completo da identidade está no documento de Usuários.
 Dados ambíguos preexistentes são reportados, não escolhidos com `.first()` nem
 apagados. Os perfis antigos ainda são preservados pela população para histórico e
 rollback, mas não alimentam os cards ou o login principal.

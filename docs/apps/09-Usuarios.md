@@ -259,7 +259,7 @@ Rotas exclusivas de Admin exigem `admin-ministerio`. A gestão de usuários comp
 
 GET/HEAD navegacional autorizado sem atuação válida abre o seletor; POST é negado sem mutação. APIs administrativas de comparação de permissões e estatísticas de auditoria retornam JSON 403 sem atuação compatível. O helper reutiliza a atuação memoizada do request e não altera `user_can_access_page()`.
 
-Rotas pessoais (perfil próprio, LGPD, solicitações próprias e Meus Departamentos/Hub), catálogo geográfico, troca de igreja e autenticação mantêm seus controles próprios. No Hub de permissões, somente a ramificação administrativa exige atuação Admin. Superuser técnico e bypass central `demo_` são preservados, sem extensão a staff comum.
+Rotas pessoais (perfil próprio, LGPD, solicitações próprias e Meus Departamentos/Hub), catálogo geográfico, troca de igreja e autenticação mantêm seus controles próprios. No Hub de permissões, somente a ramificação administrativa exige atuação Admin. Somente o superuser técnico conserva a exceção de contexto; staff comum não recebe esse bypass. Username e prefixo `demo_` não concedem autorização. O modo Demo deriva do estado explícito `Ministerio.is_demo`, e a atuação ativa deve ser revalidada pelo resolver, independentemente do nome do usuário.
 
 Na página pessoal `meus_dados_lgpd`, a Pessoa deve pertencer ao Ministério do perfil do User. O vínculo direto `Pessoa.usuario` prevalece; vínculo direto inconsistente com o tenant não autoriza fallback. Sem vínculo direto, a compatibilidade por e-mail aceita somente uma candidata do mesmo Ministério, sem User vinculado. Ausência de tenant, e-mail vazio ou ambiguidade deixam a página sem Pessoa associada, sem criar vínculo. Na 5C1, a mesma resolução passa a ser compartilhada pelas exportações pessoais JSON e PDF; a correção original B5A abrangia somente a página.
 
@@ -426,6 +426,13 @@ normal ativa, não-staff e não-superuser, com senha inutilizável. Essa autenti
 é pública e dedicada à vitrine; não depende de credencial compartilhada nem aceita
 um username ou perfil fornecido pelo visitante. Ausência/inconsistência da fixture
 produz indisponibilidade controlada, sem provisionamento durante o login.
+
+O provisionamento cria ou reutiliza essa identidade com o contrato
+`is_active=True`, `is_staff=False`, `is_superuser=False` e
+`has_usable_password() == False`. A senha inutilizável é invariante também na
+reutilização: qualquer senha utilizável é normalizada pelo serviço canônico,
+preservando o mesmo User, PK, vínculos e contextos. Repetir a preparação mantém
+a senha já inutilizável, sem criar outra identidade.
 
 A Demo não possui mais catálogo paralelo de perfis no fluxo principal. Os cards
 são derivados pelo resolver oficial, renderizados no template real e ativados

@@ -1,3 +1,31 @@
+# Em desenvolvimento — não publicado
+
+As entregas abaixo pertencem ao código versionado e não declaram uma nova versão
+publicada nem deploy realizado.
+
+### Contexto de Atuação e Demo
+
+- No login de usuários funcionais, zero atuações levam a Aguardando acesso,
+  uma é revalidada e ativada automaticamente, e duas ou mais exigem escolha
+  no seletor. Trocar atuação preserva o mesmo User.
+- A entrada pública da Demo usa `acesso_demonstracao`, o resolver, o seletor e o
+  template reais, com oito contextos comerciais derivados de vínculos canônicos.
+- Removidos os fluxos paralelos de perfis e os bypasses executáveis de autorização
+  por prefixo `demo_`. O modo Demo depende do estado explícito do Ministério.
+- `gereigreja_demo_owner` assume a propriedade técnica da Demo, separada do
+  visitante. `admin_demo` passa a identidade histórica inativa e sem staff,
+  preservando autoria e responsabilidade dos registros históricos.
+- Senha inutilizável é invariante de `acesso_demonstracao`, inclusive ao reutilizar
+  uma identidade válida com senha utilizável; User, PK, vínculos e contextos são
+  preservados pelo provisionamento.
+- Secretaria apresenta a atuação ativa. EBD mantém UI e backend coerentes com o
+  recorte docente e a atuação gerencial selecionada, sem herdar administração de
+  papéis acumulados sob Professor.
+- Testes de integração financeira passam a distinguir ausência de atuação,
+  restrição de Admin/Pastor, acesso de Tesoureiro e troca explícita de atuação.
+
+---
+
 # v1.15.0 — 09/11/2026
 🚀 **Departamentos ministeriais, isolamento do tenant Demo, escopo canônico de igreja e ambientes locais seguros**
 

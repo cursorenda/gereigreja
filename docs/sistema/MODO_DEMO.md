@@ -1,5 +1,11 @@
 # Modo Demonstração — GereIgreja
 
+> **DOCUMENTO HISTÓRICO / PROCEDIMENTO OBSOLETO.** O conteúdo abaixo preserva a
+> arquitetura e os procedimentos da versão registrada, não o fluxo atual.
+> Não execute estas instruções como procedimento vigente. Consulte
+> [Ambientes Local, Demo e Produção](../desenvolvimento/02-Ambientes-Local-Demo-Producao.md)
+> para os procedimentos operacionais atuais.
+
 **Versão:** v1.9.0
 **Status:** Versão publicada em produção
 **Última atualização:** 01/05/2026
