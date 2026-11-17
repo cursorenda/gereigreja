@@ -6,13 +6,15 @@ usando o cliente de teste Django e o ciclo completo de request (middleware, sess
 """
 from datetime import timedelta
 
-from django.contrib.auth import get_user_model
+from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, TESOUREIRO
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 
 
@@ -122,53 +124,57 @@ class AdminMinisterioFinanceiroIntegracaoTest(TestCase):
         perfil.igrejas_permitidas.set([self.igreja_sede])
         return user
 
-    def test_admin_sede_permite(self):
-        """Admin Ministerio + Sede valida no escopo -> 200."""
+    def test_admin_sede_exige_selecao_e_atuacao_admin_nega_financeiro(self):
         user = self._criar_user_admin()
-        status = self._acessar_financeiro(user, self.igreja_sede)
-        self.assertEqual(status, 200)
+        response = self._get_financeiro_apos_login(user, self.igreja_sede)
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self._ativar_atuacao(user, 'admin-ministerio')
+        self.assertEqual(self.client.get(reverse('financeiro:painel_financeiro')).status_code, 403)
 
-    def test_admin_independente_permite(self):
-        """Admin Ministerio + Independente valida no escopo -> 200."""
+    def test_admin_independente_exige_selecao_e_atuacao_admin_nega_financeiro(self):
         user = self._criar_user_admin()
-        status = self._acessar_financeiro(user, self.igreja_independente)
-        self.assertEqual(status, 200)
+        response = self._get_financeiro_apos_login(user, self.igreja_independente)
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self._ativar_atuacao(user, 'admin-ministerio')
+        self.assertEqual(self.client.get(reverse('financeiro:painel_financeiro')).status_code, 403)
 
     def test_admin_regional_nega(self):
         """Admin Ministerio + Regional -> 403."""
         user = self._criar_user_admin()
-        status = self._acessar_financeiro(user, self.igreja_regional)
-        self.assertEqual(status, 403)
+        response = self._get_financeiro_apos_login(user, self.igreja_regional)
+        self.assertEqual(response.status_code, 403)
 
     def test_admin_congregacao_nega(self):
         """Admin Ministerio + Congregacao -> 403."""
         user = self._criar_user_admin()
-        status = self._acessar_financeiro(user, self.igreja_congregacao)
-        self.assertEqual(status, 403)
+        response = self._get_financeiro_apos_login(user, self.igreja_congregacao)
+        self.assertEqual(response.status_code, 403)
 
     def test_admin_sem_igreja_nega(self):
         """Admin Ministerio + sem igreja ativa -> 403."""
         user = self._criar_user_admin()
-        status = self._acessar_financeiro(user, None)
-        self.assertEqual(status, 403)
+        response = self._get_financeiro_apos_login(user, None)
+        self.assertEqual(response.status_code, 403)
 
     def test_admin_igreja_fora_escopo_nega(self):
         """Admin Ministerio + igreja de outro ministerio -> 403."""
         user = self._criar_user_admin()
-        status = self._acessar_financeiro(user, self.igreja_outro_ministerio)
-        self.assertEqual(status, 403)
+        response = self._get_financeiro_apos_login(user, self.igreja_outro_ministerio)
+        self.assertEqual(response.status_code, 403)
 
-    def test_pastor_local_preservado(self):
-        """Pastor Local com igreja permitida -> 200 (comportamento preservado)."""
+    def test_pastor_local_exige_selecao_e_sua_atuacao_nega_financeiro(self):
         user = self._criar_user_pastor()
-        status = self._acessar_financeiro(user, self.igreja_sede)
-        self.assertEqual(status, 200)
+        response = self._get_financeiro_apos_login(user, self.igreja_sede)
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self._ativar_atuacao(user, 'pastor-local')
+        self.assertEqual(self.client.get(reverse('financeiro:painel_financeiro')).status_code, 403)
 
-    def test_tesoureiro_preservado(self):
-        """Tesoureiro com igreja permitida -> 200 (comportamento preservado)."""
+    def test_tesoureiro_exige_selecao_e_sua_atuacao_permite_financeiro(self):
         user = self._criar_user_tesoureiro()
-        status = self._acessar_financeiro(user, self.igreja_sede)
-        self.assertEqual(status, 200)
+        response = self._get_financeiro_apos_login(user, self.igreja_sede)
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self._ativar_atuacao(user, 'tesoureiro')
+        self.assertEqual(self.client.get(reverse('financeiro:painel_financeiro')).status_code, 200)
 
     def test_superuser_sem_papel_funcional_e_negado(self):
         user = User.objects.create_user(
@@ -178,18 +184,26 @@ class AdminMinisterioFinanceiroIntegracaoTest(TestCase):
         )
         PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
 
-        status = self._acessar_financeiro(user, self.igreja_sede)
-        self.assertEqual(status, 403)
+        response = self._get_financeiro_apos_login(user, self.igreja_sede)
+        self.assertEqual(response.status_code, 403)
 
-    def test_troca_de_contexto_recalcula_acesso_do_admin(self):
+    def test_troca_de_atuacao_revalida_financeiro_sem_trocar_user(self):
         user = self._criar_user_admin()
+        user.groups.add(self.grupo_tesoureiro)
+        user.perfil.igrejas_permitidas.add(self.igreja_sede)
+        response = self._get_financeiro_apos_login(user, self.igreja_sede)
+        self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
 
-        self.assertEqual(self._acessar_financeiro(user, self.igreja_sede), 200)
-        self.assertEqual(self._acessar_financeiro(user, self.igreja_congregacao), 403)
-        self.assertEqual(self._acessar_financeiro(user, self.igreja_independente), 200)
+        for tipo, expected in (('admin-ministerio', 403), ('tesoureiro', 200), ('admin-ministerio', 403)):
+            with self.subTest(atuacao=tipo, expected=expected):
+                self._ativar_atuacao(user, tipo)
+                response = self.client.get(reverse('financeiro:painel_financeiro'))
+                self.assertEqual(response.status_code, expected)
+                self.assertEqual(response.wsgi_request.user.pk, user.pk)
+                self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja_sede.pk)
 
-    def _acessar_financeiro(self, user, igreja_ativa=None):
-        """Helper: login + GET financeiro:painel_financeiro e retorna status_code."""
+    def _get_financeiro_apos_login(self, user, igreja_ativa=None):
+        """Autentica e escolhe igreja; não prepara uma atuação nem concede acesso."""
         self.client.force_login(user)
         session = self.client.session
         if igreja_ativa is not None:
@@ -197,5 +211,14 @@ class AdminMinisterioFinanceiroIntegracaoTest(TestCase):
         else:
             session.pop('igreja_ativa_id', None)
         session.save()
-        response = self.client.get(reverse('financeiro:painel_financeiro'))
-        return response.status_code
+        self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, self.client.session)
+        return self.client.get(reverse('financeiro:painel_financeiro'))
+
+    def _ativar_atuacao(self, user, tipo):
+        contextos = [ctx for ctx in resolver_contextos_atuacao(user) if ctx.tipo == tipo]
+        self.assertEqual(len(contextos), 1)
+        contexto = contextos[0]
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contexto.chave})
+        self.assertRedirects(response, contexto.url_destino, fetch_redirect_response=False)
+        self.assertEqual(self.client.session[CONTEXTO_ATUACAO_SESSION_KEY], contexto.chave)
+        self.assertEqual(self.client.session[SESSION_KEY], str(user.pk))
