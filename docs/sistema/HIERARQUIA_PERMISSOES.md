@@ -152,7 +152,7 @@ Arquivo: `secretaria/tests/test_cargos_autorizacao_views.py` (6 testes)
 ---
 
 ## 8. Referências
-- [contas/constants.py](../contas/constants.py)
+- [contas/constants.py](../../contas/constants.py)
 - [docs/GRUPOS_PERMISSOES.md](GRUPOS_PERMISSOES.md)
 - [docs/DOCUMENTACAO_PADRAO_GRUPOS.md](DOCUMENTACAO_PADRAO_GRUPOS.md)
 - [docs/ONBOARDING_PERMISSOES.md](ONBOARDING_PERMISSOES.md)

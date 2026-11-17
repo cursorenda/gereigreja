@@ -62,7 +62,7 @@ Arquivos de “melhorias para usuários” podem ter valor histórico, mas não 
 | [MELHORIAS_USUARIOS_v1.7.2.md](MELHORIAS_USUARIOS_v1.7.2.md) | Histórico de melhorias | Revisar / possível release-notes |
 | [MELHORIAS_USUARIOS_v1.8.0_a_v1.8.67.md](MELHORIAS_USUARIOS_v1.8.0_a_v1.8.67.md) | Histórico consolidado de melhorias | Revisar / possível release-notes |
 | [MELHORIAS_USUARIOS_v1.8.75.md](MELHORIAS_USUARIOS_v1.8.75.md) | Histórico de melhorias | Revisar / possível release-notes |
-| [chat_respostas.md](chat_respostas.md) | Histórico de respostas/conversas | Reclassificar ou remover após revisão |
+| `chat_respostas.md` (referência histórica sem destino versionado nesta pasta) | Histórico de respostas/conversas | Reclassificar ou remover após revisão |
 
 ## USUARIO_MANUAL.md
 
@@ -80,14 +80,10 @@ Ele contém instruções para:
 - FAQ;
 - suporte.
 
-O documento registra explicitamente:
-
-```text
-Versão do Sistema: v1.12.0
-Última atualização: 13/05/2026
-```
-
-Portanto, ele deve ser tratado como manual válido apenas na medida em que suas telas e fluxos continuarem correspondendo ao sistema atual.
+Consulte o cabeçalho do próprio manual para a data e o escopo da revisão; a
+versão publicada é referenciada pelo CHANGELOG. Este índice não replica esses
+metadados. O manual deve ser tratado como válido apenas na medida em que suas
+telas e fluxos continuarem correspondendo ao sistema atual.
 
 Quando uma jornada mudar de forma relevante, o manual deve ser atualizado.
 

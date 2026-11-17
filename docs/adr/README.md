@@ -232,7 +232,7 @@ Isso demonstra uso adequado da família ADR: a decisão é registrada uma vez e 
 
 ## ADR-02 — Contexto de Atuação
 
-A decisão mantém uma identidade por usuário e define a atuação selecionada como uma restrição de sessão sobre as permissões vigentes. As políticas canônicas continuam determinando a autorização. A implementação para usuários reais permanece planejada.
+A decisão mantém uma identidade por usuário e define a atuação selecionada como uma restrição de sessão sobre as permissões vigentes. As políticas canônicas continuam determinando a autorização. A implementação para usuários reais foi entregue posteriormente; o comportamento vigente está em [Usuários e Contexto de Atuação](../apps/09-Usuarios.md). O ADR-02 preserva a decisão e o contexto históricos.
 
 ## Regra de autoridade
 

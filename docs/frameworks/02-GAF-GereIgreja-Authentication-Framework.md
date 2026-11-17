@@ -156,6 +156,13 @@ A arquitetura deverá permitir evolução para:
 
 Após autenticado, todo usuário deverá possuir autorização explícita.
 
+No fluxo funcional implementado, os vínculos canônicos alimentam
+`resolver_contextos_atuacao()`. A atuação elegível selecionada é representada na
+sessão e revalidada para restringir o acesso, sem conceder permissões ausentes.
+Guards/policies e escopo de objeto continuam determinando a autorização.
+O contrato de login e troca de atuação está em [Usuários e Contexto de Atuação](../apps/09-Usuarios.md);
+as fronteiras de autorização estão no [GSF-04](../seguranca/04-Autorizacao-e-Controle-de-Acesso.md).
+
 Toda View, API ou Service deverá validar permissões antes da execução.
 
 Nunca confiar apenas na interface.

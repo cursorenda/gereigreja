@@ -237,7 +237,7 @@ O Django verifica permissões nesta ordem:
 ## 📚 Documentação
 
 ### Novos Documentos
-- [`docs/GRUPOS_PERMISSOES.md`](../GRUPOS_PERMISSOES.md) - Guia completo do sistema
+- [`docs/GRUPOS_PERMISSOES.md`](../sistema/GRUPOS_PERMISSOES.md) - Guia completo do sistema
 
 ### Atualizados
 - [`README.md`](../../README.md) - Nova seção "Sistema de Grupos e Permissões"
@@ -336,7 +336,7 @@ Após atualizar para v1.3.0:
 ## 📞 Suporte
 
 Para dúvidas ou problemas relacionados a esta versão:
-- Consulte [`docs/GRUPOS_PERMISSOES.md`](../GRUPOS_PERMISSOES.md)
+- Consulte [`docs/GRUPOS_PERMISSOES.md`](../sistema/GRUPOS_PERMISSOES.md)
 - Revise o FAQ na documentação (11 perguntas incluindo diferenças entre níveis pastorais)
 - Execute script de testes para diagnosticar
 

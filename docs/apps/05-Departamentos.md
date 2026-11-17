@@ -173,8 +173,10 @@ acumulados. Operações financeiras e gestão de equipes exigem suas próprias
 policies e atuação compatível, fora desse Hub. A atuação Admin Ministério
 continua funcional quando explicitamente selecionada e autorizada.
 
-O tipo já derivado passa a ser ativável; nenhum tipo novo é criado. Fechamento
-departamental entregue, com `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False` até a
-auditoria final transversal.
+O tipo já derivado passou a ser ativável na 5C2; nenhum tipo novo foi criado.
+Naquele checkpoint, `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False` registrava a
+auditoria transversal ainda pendente, não uma limitação atual de seleção do Hub.
+A gestão local posterior 5D1 está descrita na seção «Escopo e autorização» acima;
+isso não equivale a declarar enforcement universal de todos os canais.
 
 O vínculo departamental representa organização e histórico local. Ele não representa autorização. Toda operação deverá combinar papel autorizado, escopo explícito de igreja e validação do objeto no backend.

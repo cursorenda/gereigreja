@@ -413,13 +413,16 @@ Os quatro endpoints AJAX (convidados, responsáveis, contagem e listagem por
 critérios) usam a mesma page key com negação não navegacional, sem seletor HTML.
 Parâmetros de igreja não ampliam o recorte; responsáveis fora dele conservam a
 resposta vazia com erro existente. Menu reflete a atuação, mas URL direta também
-é protegida pelo backend. Superuser e o tratamento existente do Demo permanecem.
+é protegida pelo backend. Na entrega 5B2, superuser e o tratamento então existente
+do Demo foram preservados; o fluxo Demo vigente está em [Usuários](09-Usuarios.md),
+sem bypass por username.
 
-Não há alteração de EBD, Pessoa, middleware ou migrations. Recepção, Mídia,
-Regional e Departamento continuam fora desta fase, com inconsistência
-departamental pendente e sem declaração de enforcement completo.
+Na entrega 5B2 não houve alteração de EBD, Pessoa, middleware ou migrations.
+Recepção, Mídia, Regional e Departamento ficaram fora daquele recorte, que não
+declarava enforcement completo. O fechamento posterior do contexto pessoal de
+Departamento está em [Departamentos](05-Departamentos.md).
 
-Nas rotas corrigidas pela Fase 2C2B2-5S1, edição, exclusão, presença, detalhe e exportação resolvem o Evento a partir de queryset previamente limitado às igrejas canônicas do operador/request. Autocompletes e critérios aplicam o mesmo escopo no servidor, sem fallback global por ausência de igreja. O formulário restringe igrejas e convidados; parâmetros enviados pelo navegador não ampliam esse escopo. A policy `eventos` e sua restrição central existente continuam obrigatórias. Esta fase não cria uma atuação específica de Eventos.
+Nas rotas corrigidas pela Fase 2C2B2-5S1, edição, exclusão, presença, detalhe e exportação resolvem o Evento a partir de queryset previamente limitado às igrejas canônicas do operador/request. Autocompletes e critérios aplicam o mesmo escopo no servidor, sem fallback global por ausência de igreja. O formulário restringe igrejas e convidados; parâmetros enviados pelo navegador não ampliam esse escopo. A policy `eventos` e sua restrição central existente continuam obrigatórias. A 5S1 não criou atuação específica de Eventos; a entrega posterior 5B2, descrita acima, integrou `equipe-eventos`.
 
 A autorização deve ser validada no backend.
 

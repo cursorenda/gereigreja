@@ -2,11 +2,13 @@
 
 Este arquivo sugere e exemplifica testes automatizados para cenários avançados de permissões, além dos básicos já validados.
 
+> Referência legada: os cenários e o código ilustrativo abaixo não constituem uma regra global de precedência nem substituem as [policies e restrições contextuais vigentes](../seguranca/04-Autorizacao-e-Controle-de-Acesso.md). Para identidade e atuação, consulte [Usuários](../apps/09-Usuarios.md).
+
 ---
 
 ## 1. Usuário com múltiplos grupos
 - Usuário pertence a dois grupos de níveis diferentes (ex: Tesoureiro e Equipe de Eventos).
-- Esperado: prevalece o grupo de maior privilégio.
+- Esperado: avaliar as capacidades autorizadas pela policy do domínio e restringi-las pela atuação ativa, pelo tenant e pelo objeto. Múltiplos grupos não escolhem automaticamente uma atuação nem estabelecem precedência global.
 
 ## 2. Usuário inativo
 - Usuário está em grupo correto, mas `is_active=False`.
@@ -32,7 +34,7 @@ Este arquivo sugere e exemplifica testes automatizados para cenários avançados
 
 ## 8. Usuário com múltiplos grupos do mesmo nível
 - Ex: Tesoureiro e Superintendente EBD.
-- Esperado: acesso concedido se qualquer grupo for suficiente.
+- Esperado: a policy pode reconhecer capacidades de qualquer grupo elegível, mas o acesso ainda exige atuação compatível e escopo autorizado.
 
 ## 9. Usuário com grupo abaixo do exigido
 - Ex: Equipe de Eventos tentando acessar view de Tesoureiro.
@@ -40,7 +42,7 @@ Este arquivo sugere e exemplifica testes automatizados para cenários avançados
 
 ## 10. Usuário com grupo acima do exigido
 - Ex: Admin Ministerio tentando acessar view de Tesoureiro.
-- Esperado: acesso concedido.
+- Esperado: não presumir acesso por posição na hierarquia; validar a policy financeira e a atuação compatível com a operação.
 
 ---
 

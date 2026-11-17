@@ -114,7 +114,7 @@ def dashboard(request):
 - Botões de ação específicos (cadastrar igreja vs cadastrar membro)
 - Mensagens melhoradas nos cards vazios
 
-📄 **Análise detalhada:** [PROBLEMA_UX_PAGINA_VAZIA.md](PROBLEMA_UX_PAGINA_VAZIA.md)
+📄 **Análise detalhada:** [PROBLEMA_UX_PAGINA_VAZIA.md](../relatorios/PROBLEMA_UX_PAGINA_VAZIA.md)
 
 ---
 
@@ -547,7 +547,7 @@ O sistema **Gereigreja** possui uma **arquitetura de segurança sólida e consis
 **Documentos relacionados:**
 - [AUDITORIA_PERMISSOES_PROFESSOR_EBD.md](AUDITORIA_PERMISSOES_PROFESSOR_EBD.md) - Análise detalhada EBD
 - [ANALISE_MENUS_BASEADOS_PERMISSOES.md](ANALISE_MENUS_BASEADOS_PERMISSOES.md) - Pesquisa de mercado
-- [AI_CONTEXT_CHURCH_SELECTOR.md](AI_CONTEXT_CHURCH_SELECTOR.md) - Contexto técnico v1.2.2
+- [AI_CONTEXT_CHURCH_SELECTOR.md](../ai/AI_CONTEXT_CHURCH_SELECTOR.md) - Contexto técnico v1.2.2
 
 **Data da auditoria:** 17/02/2026  
 **Auditor:** GitHub Copilot (Claude Sonnet 4.5)  

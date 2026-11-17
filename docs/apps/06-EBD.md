@@ -524,9 +524,12 @@ refletem essa interseção, com enforcement também no backend. A policy de
 `get_professor_nome` não foi ampliada. GET autorizado ainda pode auto-sync:
 dívida C preservada; negação continua anterior à escrita.
 
-Não há migration, mudança de Pessoa, unificação do Demo ou integração de Eventos,
-Recepção, Mídia, Regional ou Departamento. A inconsistência departamental continua
-pendente; o enforcement transversal completo não é declarado.
+Registro do limite da fase 5B1: naquela entrega não houve migration, mudança de
+Pessoa, unificação do Demo ou integração de Eventos, Recepção, Mídia, Regional ou
+Departamento; a inconsistência departamental ainda estava pendente. Integrações
+posteriores estão descritas em [Eventos](07-Eventos.md),
+[Departamentos](05-Departamentos.md) e [Usuários](09-Usuarios.md).
+Esse recorte histórico não declara enforcement transversal universal.
 
 A auditoria histórica de Professor EBD foi explicitamente marcada como documento antigo e potencialmente divergente após evolução do sistema de acesso.
 
@@ -563,6 +566,12 @@ A política central vigente de acesso e a implementação da jornada devem preva
 # 20. Multi-Tenancy
 
 ## Escopo e integridade EBD — 2C2B2-5B0-S1
+
+> Registro da entrega S1, anterior aos Contextos EBD. As referências abaixo à
+> união de papéis e à ausência de Contexto Professor/integração de cache descrevem
+> aquela fase. Para o comportamento atual, aplicar a seção «Contextos de atuação
+> EBD — 2C2B2-5B1» acima: a atuação Professor restringe o recorte, inclusive com
+> papéis acumulados, e o cache distingue a stable key revalidada.
 
 `services_escopo.py` centraliza o recorte de igrejas do request e a identidade
 canônica de turmas/classes. As fontes não nulas (igreja explícita, classe e

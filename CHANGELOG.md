@@ -1841,7 +1841,7 @@ Release de correção para estabilizar o carregamento das métricas no painel ad
 - **Form Attribute Rendering**: Removido texto literal que aparecia na tela, atributo `form="bulk-celulares-form"` agora corretamente posicionado no HTML
 
 #### Documentação
-- Novo arquivo [docs/WHATSAPP_BULK_CELULAR_EDIT.md](docs/WHATSAPP_BULK_CELULAR_EDIT.md) com visão geral, fluxo, implementação técnica e casos de teste
+- Novo arquivo `docs/WHATSAPP_BULK_CELULAR_EDIT.md` com visão geral, fluxo, implementação técnica e casos de teste (referência histórica; arquivo não disponível no checkout atual)
 - Documentação técnica de filtros, validação e performance
 
 #### Performance e UX

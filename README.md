@@ -296,6 +296,8 @@ pip install -r requirements.txt
 
 Para desenvolvimento local, utilize os settings locais definidos pelo projeto.
 
+Consulte o guia de [Ambientes Local, Demo e Produção](docs/desenvolvimento/02-Ambientes-Local-Demo-Producao.md) para a separação operacional dos ambientes.
+
 Exemplo:
 
 ```bash

@@ -658,9 +658,11 @@ Essas fronteiras precedem criação, alteração e acesso ao serviço WAHA. QR e
 previews técnicos, health check e exportação de permissões usam negação não
 navegacional. Contexto nunca concede autorização canônica.
 
-Nenhum tipo Recepção, Mídia ou Regional foi criado. O fechamento de Departamento
-continua pendente e esta fase não declara enforcement completo. Os parágrafos
-seguintes registram os recortes entregues nas fases anteriores.
+Nenhum tipo Recepção, Mídia ou Regional foi criado. No checkpoint 5C1, o fechamento
+de Departamento ainda estava pendente; a entrega posterior 5C2 está descrita acima.
+A ressalva de enforcement incompleto pertence àquele checkpoint, sem constituir
+declaração universal sobre os canais atuais. Os parágrafos seguintes registram
+os recortes entregues nas fases anteriores.
 
 Na Fase 2C2B-1, `page_access_required` aplica a política canônica primeiro. Para as chaves integradas, a entrada também exige uma atuação revalidada e compatível. A atuação restringe a entrada e nunca concede acesso. Nos papéis locais, a igreja do contexto deve coincidir com a igreja ativa no request. A troca global incompatível invalida a atuação local. O menu consulta a mesma decisão para as chaves integradas.
 
@@ -676,7 +678,7 @@ Na Fase 2C2B2-4A, as rotas financeiras cobertas verificam a policy canônica ant
 
 Na Fase 2C2B2-5S1, os caminhos corrigidos de Eventos resolvem objetos e convidados dentro das igrejas canônicas do operador/request, preservando o guard central existente. Os AJAX de Recepção exigem `recepcao_visitantes`, usam escopo de igreja/tenant e rejeitam atuação Membro ativa; não criam uma atuação Recepção. Comparação de permissões e perfil de outro usuário exigem alvo no tenant autorizado. Notificações enviadas são filtradas pelo vínculo explícito do usuário ao Ministério antes do limite de exibição; registros sem atribuição segura não são exibidos ao operador ministerial.
 
-Este recorte não representa enforcement completo: Django Admin, reconciliação de vínculos locais após transferência, rotas e canais financeiros não cobertos, Administração Ministerial fora das chaves centrais, outros canais de importação e demais rotas permanecem fora do escopo. EBD e equipes locais continuam sem integração de atuação própria. [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação)
+Limites históricos do recorte até 5S1: Django Admin, reconciliação de vínculos locais após transferência, rotas e canais financeiros não cobertos, Administração Ministerial fora das chaves centrais, outros canais de importação e demais rotas ficaram fora daquela entrega. EBD e equipes locais ainda não tinham integração de atuação própria naquele checkpoint. As integrações posteriores de Administração Ministerial, EBD, Eventos e Departamento estão descritas neste documento e em [Usuários e Contexto de Atuação](../apps/09-Usuarios.md#61-modo-demonstração-e-contexto-de-atuação); não se infere cobertura universal dos canais a partir dessas entregas.
 
 ---
 

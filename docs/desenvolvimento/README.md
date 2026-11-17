@@ -49,6 +49,7 @@ Não devem ser criados aqui documentos que definem:
 | Documento | Finalidade | Situação |
 |---|---|---|
 | [Como-Rodar-Testes.md](Como-Rodar-Testes.md) | Execução local da suíte de testes | Canônico |
+| [02-Ambientes-Local-Demo-Producao.md](02-Ambientes-Local-Demo-Producao.md) | Settings, preparação local e operação da Demo | Canônico |
 
 ## Como-Rodar-Testes.md
 
@@ -181,7 +182,7 @@ O nome deve permitir identificar imediatamente a tarefa documentada.
 
 ## Estado atual
 
-A pasta contém apenas um guia.
+A pasta contém os guias de testes e de ambientes listados no índice acima.
 
 Isso não representa uma lacuna que precise ser preenchida artificialmente.
 

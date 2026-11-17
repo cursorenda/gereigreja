@@ -1,5 +1,7 @@
 # Grupos e Permissões do Sistema GereIgreja
 
+> Referência legada, subordinada a [Autorização e Controle de Acesso](../seguranca/04-Autorizacao-e-Controle-de-Acesso.md) e [Usuários e Contexto de Atuação](../apps/09-Usuarios.md). Os exemplos históricos não substituem as policies e restrições contextuais vigentes.
+
 **Versão:** 1.3.0  
 **Última atualização:** 12/02/2026
 
@@ -507,7 +509,7 @@ Tecnicamente sim, mas **não é recomendado**. Os 14 grupos foram cuidadosamente
 - Use **Admin Ministerio** para administradores regulares da igreja
 
 ### 9. Um desenvolvedor precisa de grupos?
-**Não!** Se o usuário tem `is_superuser=True`, ele já tem acesso total e não precisa de grupos. Os grupos só são necessários para usuários com `is_staff=True` e `is_superuser=False`.
+O superuser técnico possui tratamento próprio; isso não torna `is_staff` um requisito para autorização funcional por Groups. Groups podem participar dessa autorização, mas não são o contexto ativo. `is_staff` habilita a entrada no Django Admin e é exigido por rotas técnicas específicas; não equivale a Admin Ministério. Consulte as fontes canônicas acima para as demais condições de acesso.
 
 ### 10. Como remover um usuário do sistema?
 1. Acesse como Admin

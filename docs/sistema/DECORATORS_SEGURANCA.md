@@ -243,7 +243,13 @@ def dashboard(request):
     return render(request, 'secretaria/dashboard.html', context)
 ```
 
-**Diferença com página inicial:**
+**Comparação histórica com a página inicial — não usar como orientação vigente:**
+
+O exemplo abaixo antecede os guards atuais: `login_required` autentica, mas não
+autoriza acesso amplo à Secretaria, e staff não substitui autorização funcional.
+Consulte [Secretaria](../apps/02-Secretaria.md) e
+[Autorização e Controle de Acesso](../seguranca/04-Autorizacao-e-Controle-de-Acesso.md):
+guard/policy canônico precede a restrição por atuação e o escopo de tenant/objeto.
 ```python
 # /secretaria/ (index) - Acesso amplo (todos staff)
 @login_required  # Qualquer staff acessa
