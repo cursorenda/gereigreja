@@ -13,8 +13,8 @@
 <script src="{% static 'secretaria/form_sections_premium.js' %}?v=20260612-1" defer></script>
 <form method="post" enctype="multipart/form-data" data-premium-sections="1">
 	{% csrf_token %}
-	{% if form.instance.pk and form.instance.atualizado_em %}
-	<input type="hidden" name="_last_updated_epoch" value="{{ form.instance.atualizado_em|date:'U' }}">
+	{% if form.instance.pk %}
+	<input type="hidden" name="_last_updated_epoch" value="{{ versao_pessoa }}">
 	{% endif %}
 	<div class="premium-sections-progress" id="premium-sections-progress" aria-live="polite">
 		<span class="label">Progresso do preenchimento:</span>

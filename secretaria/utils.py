@@ -1,4 +1,20 @@
 import hashlib
+from datetime import timezone as datetime_timezone
+
+from django.utils import timezone
+
+
+def serializar_versao_pessoa(valor):
+    """Token interno canônico, sem float nem perda de microssegundos.
+
+    O marcador nulo permite editar cadastros legados sem timestamp: o primeiro
+    save preenche auto_now e invalida esse token, sob o mesmo lock da edição.
+    """
+    if valor is None:
+        return 'v1:sem-data'
+    if timezone.is_naive(valor):
+        valor = timezone.make_aware(valor, timezone.get_default_timezone())
+    return valor.astimezone(datetime_timezone.utc).isoformat(timespec='microseconds').replace('+00:00', 'Z')
 
 # Função utilitária para aplicar agrupamento de grupos/casas a partir do preview
 from django.db import transaction

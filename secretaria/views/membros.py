@@ -32,6 +32,7 @@ from secretaria.utils import (
     is_admin_org,
     has_membro_edit_permission,
     filter_people_by_name_or_nickname,
+    serializar_versao_pessoa,
 )
 
 from secretaria.views._helpers import (
@@ -337,14 +338,25 @@ def imprimir_lista_membros(request):
 @login_required
 @page_access_required('secretaria_pessoas')
 def editar_membro(request, membro_id):  # noqa: E302
+    if request.method == 'POST' and 'submit_membro_form' in request.POST:
+        with transaction.atomic():
+            return _editar_membro(request, membro_id)
+    return _editar_membro(request, membro_id)
+
+
+def _editar_membro(request, membro_id):
     ministerio = get_ministerio_or_error(request)
     allowed_churches = get_allowed_churches_for_membros(request.user)
-    membro = get_object_or_404(Membro, pk=membro_id, igreja__in=allowed_churches)
+    membros = Membro.objects.all()
+    if request.method == 'POST' and 'submit_membro_form' in request.POST:
+        # Refetch bloqueado antes de instanciar o form ou comparar a versão.
+        membros = membros.select_for_update()
+    membro = get_object_or_404(membros, pk=membro_id, igreja__in=allowed_churches)
     original_tipo_id = membro.tipo_pessoa_id
     original_status_id = membro.status_pessoa_id
     original_igreja_id = membro.igreja_id
     original_grau = membro.grau_eclesiastico
-    original_updated_epoch = str(int(membro.atualizado_em.timestamp())) if getattr(membro, 'atualizado_em', None) else ''
+    versao_pessoa = serializar_versao_pessoa(membro.atualizado_em)
     if request.igreja_ativa and membro.igreja != request.igreja_ativa:
         messages.warning(request, "O membro selecionado não pertence à igreja ativa atual.")
         return redirect('secretaria:lista_pessoas')
@@ -369,8 +381,8 @@ def editar_membro(request, membro_id):  # noqa: E302
         )
 
         if 'submit_membro_form' in request.POST:
-            posted_epoch = (request.POST.get('_last_updated_epoch') or '').strip()
-            if posted_epoch and original_updated_epoch and posted_epoch != original_updated_epoch:
+            posted_version = (request.POST.get('_last_updated_epoch') or '').strip()
+            if posted_version != versao_pessoa:
                 messages.error(
                     request,
                     'Este cadastro foi atualizado por outro usuario enquanto voce editava. Recarregue a pagina e aplique novamente suas alteracoes.'
@@ -430,13 +442,14 @@ def editar_membro(request, membro_id):  # noqa: E302
                                     'observacoes_ministeriais': (form.cleaned_data.get('observacoes_ministeriais') or '').strip(),
                                 },
                             )
-                            membro_editado.save(
-                                user=request.user,
-                                data_mudanca_tipo=data_mudanca_tipo,
-                                data_mudanca_status=data_mudanca_status,
-                                motivo_transicao=motivo_transicao,
-                            )
-                            form.save_m2m()
+                            with transaction.atomic():
+                                membro_editado.save(
+                                    user=request.user,
+                                    data_mudanca_tipo=data_mudanca_tipo,
+                                    data_mudanca_status=data_mudanca_status,
+                                    motivo_transicao=motivo_transicao,
+                                )
+                                form.save_m2m()
                             messages.success(request, f'Membro "{membro_editado.nome}" atualizado com sucesso!')
                             submit_value = request.POST.get('submit_membro_form')
                             if submit_value == '_save_and_continue':
@@ -560,6 +573,7 @@ def editar_membro(request, membro_id):  # noqa: E302
     context = {
         'form': form,
         'membro_id': membro_id,
+        'versao_pessoa': versao_pessoa,
         'ministerio': ministerio,
         'titulo_pagina': f'Editar Membro: {membro.nome}',
         'contribuicoes': list(contribuicoes),
