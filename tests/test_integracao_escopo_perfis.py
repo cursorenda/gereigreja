@@ -230,21 +230,31 @@ class EscopoPerfisIntegracaoTest(TestCase):
         )
 
     def _ativar_contexto_tesoureiro_regional(self):
+        self._ativar_contexto(self.usuario_regional, tipo='tesoureiro', igreja=self.regional)
+
+    def _ativar_contexto(self, usuario, *, tipo, igreja=None):
         contextos = [
-            contexto for contexto in resolver_contextos_atuacao(self.usuario_regional)
-            if contexto.tipo == 'tesoureiro' and contexto.igreja_id == self.regional.pk
+            contexto for contexto in resolver_contextos_atuacao(usuario)
+            if contexto.tipo == tipo
+            and contexto.ministerio_id == self.ministerio.pk
+            and contexto.igreja_id == (igreja.pk if igreja is not None else None)
         ]
-        self.assertEqual(len(contextos), 1, 'Tesoureiro não elegível na igreja Regional')
+        self.assertEqual(len(contextos), 1, f'Atuação {tipo} não elegível no escopo solicitado')
+        igreja_ativa_anterior = self.client.session.get('igreja_ativa_id')
         response = self.client.post(
             reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave},
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
-        self.assertEqual(self.client.session['igreja_ativa_id'], self.regional.pk)
-        self.assertEqual(self.client.session['_auth_user_id'], str(self.usuario_regional.pk))
+        if igreja is not None:
+            self.assertEqual(self.client.session['igreja_ativa_id'], igreja.pk)
+        else:
+            self.assertEqual(self.client.session.get('igreja_ativa_id'), igreja_ativa_anterior)
+        self.assertEqual(self.client.session['_auth_user_id'], str(usuario.pk))
 
     def test_lista_receitas_escopo_ministerial_retorna_apenas_igreja_explicita(self):
         self.client.force_login(self.usuario_ministerial)
+        self._ativar_contexto(self.usuario_ministerial, tipo='tesoureiro', igreja=self.sede)
 
         response = self.client.get(reverse("financeiro:lista_receitas"))
 
@@ -473,6 +483,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_excluir_receita_escopo_regional_bloqueia_objeto_subordinado(self):
         self.client.force_login(self.usuario_regional)
+        self._ativar_contexto_tesoureiro_regional()
         pk = self.receita_congregacao.pk
 
         response = self.client.post(
@@ -531,6 +542,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
         session = self.client.session
         session["igreja_ativa_id"] = self.sede.pk
         session.save()
+        self._ativar_contexto(self.usuario_lider_secretaria, tipo='secretaria-ministerial')
 
         response = self.client.get(
             reverse("secretaria:painel_lideranca_secretaria"),
@@ -630,6 +642,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
         )
 
         self.client.force_login(self.usuario_ministerial)
+        self._ativar_contexto(self.usuario_ministerial, tipo='admin-ministerio')
 
         response = self.client.get(
             reverse("configuracao:perfil_usuario", args=[self.usuario_local.pk]),
