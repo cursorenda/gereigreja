@@ -6,6 +6,7 @@ from django.utils import timezone
 
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, PASTOR_REGIONAL
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from secretaria.models import Cargo, Membro, MembroCargo, StatusPessoa, TipoPessoa
 
 
@@ -99,8 +100,25 @@ class CargoAutorizacaoViewsTest(TestCase):
             status_pessoa=self.status_ativo,
         )
 
+    def _ativar_contexto_pastor_local(self):
+        contextos = [
+            contexto for contexto in resolver_contextos_atuacao(self.user_local)
+            if contexto.tipo == 'pastor-local'
+            and contexto.igreja_id == self.igreja.pk
+            and contexto.ministerio_id == self.ministerio.pk
+        ]
+        self.assertEqual(len(contextos), 1, 'Pastor Local não elegível na igreja esperada')
+        response = self.client.post(
+            reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja.pk)
+        self.assertEqual(self.client.session['_auth_user_id'], str(self.user_local.pk))
+
     def test_pastor_local_lista_cargos_filtra_grupos_superiores(self):
         self.client.force_login(self.user_local)
+        self._ativar_contexto_pastor_local()
 
         response = self.client.get(reverse('secretaria:lista_cargos'))
 
@@ -112,6 +130,7 @@ class CargoAutorizacaoViewsTest(TestCase):
 
     def test_pastor_local_nao_pode_editar_cargo_superior_por_url_direta(self):
         self.client.force_login(self.user_local)
+        self._ativar_contexto_pastor_local()
 
         response = self.client.get(
             reverse('secretaria:editar_cargo', kwargs={'cargo_id': self.cargo_superior.id})
@@ -121,6 +140,7 @@ class CargoAutorizacaoViewsTest(TestCase):
 
     def test_pastor_local_nao_pode_excluir_cargo_superior_por_url_direta(self):
         self.client.force_login(self.user_local)
+        self._ativar_contexto_pastor_local()
 
         response = self.client.get(
             reverse('secretaria:excluir_cargo', kwargs={'cargo_id': self.cargo_superior.id})
@@ -130,6 +150,7 @@ class CargoAutorizacaoViewsTest(TestCase):
 
     def test_pastor_local_nao_pode_gerenciar_ocupantes_de_cargo_superior(self):
         self.client.force_login(self.user_local)
+        self._ativar_contexto_pastor_local()
 
         response = self.client.get(
             reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo_superior.id})
@@ -139,6 +160,7 @@ class CargoAutorizacaoViewsTest(TestCase):
 
     def test_pastor_local_form_criar_cargo_limita_grupos_disponiveis(self):
         self.client.force_login(self.user_local)
+        self._ativar_contexto_pastor_local()
 
         response = self.client.get(reverse('secretaria:criar_cargo'))
 
@@ -173,6 +195,7 @@ class CargoAutorizacaoViewsTest(TestCase):
         )
 
         self.client.force_login(self.user_local)
+        self._ativar_contexto_pastor_local()
         response = self.client.get(
             reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo_local.id})
         )
@@ -183,6 +206,7 @@ class CargoAutorizacaoViewsTest(TestCase):
 
     def test_post_gerenciar_ocupantes_persiste_e_aparece_em_lista_cargos(self):
         self.client.force_login(self.user_local)
+        self._ativar_contexto_pastor_local()
 
         response_post = self.client.post(
             reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo_local.id}),
