@@ -214,6 +214,7 @@ ADR-03
 |---|---|---|
 | ADR-01 | [01-DepartamentoVinculo-Historico-e-Cargo.md](01-DepartamentoVinculo-Historico-e-Cargo.md) | Aceito |
 | ADR-02 | [02-Contexto-de-Atuacao.md](02-Contexto-de-Atuacao.md) | Aceito |
+| ADR-03 | [03-Responsabilidade-Pastoral-Direta.md](03-Responsabilidade-Pastoral-Direta.md) | Aceito; transição sem cutover |
 
 ## ADR-01 — DepartamentoVinculo, histórico e cargo único
 
@@ -268,7 +269,7 @@ Antes de criar:
 
 ## Estado da família
 
-A pasta possui atualmente dois ADRs aceitos.
+A pasta possui atualmente três ADRs aceitos. O ADR-03 introduz a fonte de domínio pastoral; sua Fase 1 não altera a autorização vigente.
 
 Isso **não representa lacuna**.
 

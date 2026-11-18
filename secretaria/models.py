@@ -699,6 +699,116 @@ class VisitaGrupoCasa(models.Model):
 # --- MODELOS DE CARGO E VÍNCULO ---
 from django.contrib.auth.models import Group
 
+class ResponsabilidadePastoralQuerySet(models.QuerySet):
+    def delete(self):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Encerre a responsabilidade pastoral; o histórico não pode ser apagado.')
+
+    def update(self, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Use as operações de domínio para preservar o histórico pastoral.')
+
+    def bulk_create(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Designe cada responsabilidade pelo serviço de domínio.')
+
+    def bulk_update(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Use as operações de domínio para preservar o histórico pastoral.')
+
+
+class ResponsabilidadePastoral(models.Model):
+    """Designação histórica explícita; ainda não participa da autorização."""
+
+    pessoa = models.ForeignKey(
+        'Pessoa', on_delete=models.PROTECT, related_name='responsabilidades_pastorais',
+    )
+    igreja = models.ForeignKey(
+        Igreja, on_delete=models.PROTECT, related_name='responsabilidades_pastorais',
+    )
+    data_inicio = models.DateField(default=timezone.localdate)
+    data_fim = models.DateField(null=True, blank=True)
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name='responsabilidades_pastorais_criadas',
+    )
+    encerrado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='responsabilidades_pastorais_encerradas',
+    )
+    motivo = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = ResponsabilidadePastoralQuerySet.as_manager()
+
+    class Meta:
+        ordering = ['igreja_id', '-data_inicio', '-pk']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['igreja'], condition=models.Q(data_fim__isnull=True),
+                name='uniq_pastoral_vigente_igreja',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(data_fim__isnull=True) | models.Q(data_fim__gte=models.F('data_inicio')),
+                name='pastoral_datas_validas',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(data_fim__isnull=True, encerrado_por__isnull=True)
+                    | models.Q(data_fim__isnull=False, encerrado_por__isnull=False)
+                ),
+                name='pastoral_encerramento_autoria',
+            ),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if self.pessoa_id and self.igreja_id:
+            using = self._state.db or router.db_for_write(type(self), instance=self)
+            ministerio_pessoa = Pessoa.objects.using(using).filter(pk=self.pessoa_id).values_list(
+                'igreja__ministerio_id', flat=True,
+            ).first()
+            ministerio_igreja = Igreja.objects.using(using).filter(pk=self.igreja_id).values_list(
+                'ministerio_id', flat=True,
+            ).first()
+            if ministerio_pessoa is not None and ministerio_igreja is not None and ministerio_pessoa != ministerio_igreja:
+                raise ValidationError('Pessoa e igreja devem pertencer ao mesmo Ministério.')
+        if self.data_fim is not None and self.data_inicio is not None and self.data_fim < self.data_inicio:
+            raise ValidationError({'data_fim': 'A data de fim não pode ser anterior ao início.'})
+        if (self.data_fim is None) != (self.encerrado_por_id is None):
+            raise ValidationError('Encerramento exige data de fim e autoria, conjuntamente.')
+        if self.pk and not self._state.adding:
+            anterior = type(self).objects.using(self._state.db).filter(pk=self.pk).first()
+            if anterior is not None:
+                if anterior.data_fim is not None:
+                    raise ValidationError('Responsabilidade encerrada é imutável; crie nova designação.')
+                for campo in ('pessoa_id', 'igreja_id', 'data_inicio', 'criado_por_id', 'motivo', 'created_at'):
+                    if getattr(self, campo) != getattr(anterior, campo):
+                        raise ValidationError('A designação original é imutável; encerre e crie outra.')
+
+    def save(self, *args, **kwargs):
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            # Mesma ordem do serviço: igreja, Pessoa, registro. A constraint é a
+            # proteção final, inclusive quando o backend não oferece row locks.
+            self.igreja = Igreja.objects.using(using).select_for_update().get(pk=self.igreja_id)
+            self.pessoa = Pessoa.objects.using(using).select_for_update().get(pk=self.pessoa_id)
+            if self.pk and not self._state.adding:
+                type(self).objects.using(using).select_for_update().get(pk=self.pk)
+            self.full_clean()
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Encerre a responsabilidade pastoral; o histórico não pode ser apagado.')
+
+    def __str__(self):
+        return f'{self.pessoa} — {self.igreja} ({self.data_fim or "vigente"})'
+
+
 class Cargo(models.Model):
 
     nome = models.CharField(max_length=100, unique=True)

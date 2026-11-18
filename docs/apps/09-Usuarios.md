@@ -478,6 +478,10 @@ status e três participações em eventos. Os demais conservam perfis, notifica�
 validações de imagens e registros de auditoria. Esses dados impedem concluir que
 exclusão é segura; uma revisão futura deve inventariar novamente o banco alvo.
 
+### Fonte de domínio pastoral — Fase 1 aditiva
+
+`secretaria.ResponsabilidadePastoral` registra historicamente a Pessoa diretamente responsável por uma Igreja, inclusive sem User, com no máximo um vínculo vigente (`data_fim IS NULL`) por Igreja. A entidade ainda não é consumida pelo resolver nem pela autorização: Groups, policies e Contexto de Atuação mantêm o comportamento vigente. Não há backfill ou sincronização dos textos legados. A transição e os limites estão no [ADR-03 — Responsabilidade pastoral direta](../adr/03-Responsabilidade-Pastoral-Direta.md).
+
 # 7. Grupos de Permissão
 
 Grupos representam papéis de autorização do sistema.
