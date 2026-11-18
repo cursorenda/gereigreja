@@ -1,11 +1,13 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.test import TestCase
+from django.http import HttpResponse
+from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from contas.constants import SECRETARIO_LOCAL
+from core.middleware import ActiveChurchMiddleware
 from eventos.models import Evento
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
 
@@ -106,17 +108,28 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
         self.client.force_login(self.usuario_escopo_a)
 
     def test_middleware_define_igreja_ativa_automaticamente_quando_ha_uma_permitida(self):
-        session = self.client.session
-        session.pop("igreja_ativa_id", None)
-        session.save()
+        request = RequestFactory().get('/')
+        request.user = get_user_model().objects.get(pk=self.usuario_escopo_a.pk)
+        request.session = self.client.session
+        request.session.pop('igreja_ativa_id', None)
+        self.assertNotIn('contexto_atuacao', request.session)
+        recebidos = []
+        resposta_terminal = HttpResponse('ok')
 
-        response = self.client.get(
-            reverse("eventos:autocomplete_convidados"),
-            {"filtro": "todos"},
-        )
+        def proxima_camada(recebido):
+            recebidos.append(recebido)
+            self.assertEqual(recebido.igreja_ativa, self.igreja_a)
+            self.assertEqual(recebido.session['igreja_ativa_id'], self.igreja_a.pk)
+            self.assertNotIn('contexto_atuacao', recebido.session)
+            return resposta_terminal
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(self.client.session.get("igreja_ativa_id"), self.igreja_a.pk)
+        response = ActiveChurchMiddleware(proxima_camada)(request)
+
+        self.assertEqual(recebidos, [request])
+        self.assertIs(response, resposta_terminal)
+        self.assertEqual(request.igreja_ativa, self.igreja_a)
+        self.assertEqual(request.session['igreja_ativa_id'], self.igreja_a.pk)
+        self.assertNotIn('contexto_atuacao', request.session)
 
     def test_autocomplete_convidados_retorna_apenas_escopo_permitido(self):
         response = self.client.get(
