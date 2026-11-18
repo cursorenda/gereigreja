@@ -52,3 +52,21 @@ O próximo estágio deverá validar fontes existentes e realizar cutover explíc
 
 - [Usuários e Contexto de Atuação](../apps/09-Usuarios.md)
 - [ADR-02 — Contexto de Atuação](02-Contexto-de-Atuacao.md)
+
+## Adendo — 2026-11-18 — Fase 2A.1A: infraestrutura de reconciliação
+
+São introduzidas duas dimensões administrativas independentes: `ReconciliacaoPastoralIdentidade`, ancorada em Pessoa + Ministério explícito, e `ReconciliacaoPastoralIgreja`, ancorada em Igreja e com FK `ministerio_revisado` preservando o tenant da decisão histórica. Uma Igreja pode continuar reconciliada sem responsável vigente; uma identidade pode ter revisão concluída com conjunto canônico vazio.
+
+Os únicos estados persistidos são `RECONCILED` (revisão concluída), `CONFLICT` (contradição reconhecida administrativamente) e `SUSPENDED` (confirmação temporariamente inválida). `PENDING` é ausência de revisão atual, retornada como `None` pelas consultas, sem criação automática. A classificação factual do comparador 2A.0 não grava nenhum desses estados.
+
+Cada decisão é uma linha histórica. Atual significa `substituida_em IS NULL`: constraints parciais garantem uma revisão atual por Pessoa/Ministério e por Igreja. A numeração é positiva e única em cada âncora. Uma decisão posterior deverá fechar a revisão anterior e criar outra linha, preservando estado, autoria, timestamps, motivo e evidências anteriores. O modelo só admite o fechamento técnico de uma linha atual; revisões históricas, exclusão e escritas em lote são bloqueadas pela API pública. SQL direto e mudanças externas não têm garantia universal dessas proteções.
+
+**O workflow atômico de substituição/ativação não foi implementado na 2A.1A.** Fechar uma revisão isoladamente não é o futuro procedimento administrativo: a 2A.1B deverá fechar e criar na mesma transação, validar a sequência e decidir a policy dos operadores. Não há UI, registro no Admin ou policy de autorrevisão nesta fase.
+
+As FKs de identidade, tenant e autoria usam `PROTECT`; `usuario_confirmado` admite `NULL`, inclusive para Pessoa sem login. Ele é somente snapshot administrativo: **USER_ASSOCIATION_CONTINUITY_PROVEN=False**. Igualdade com o User atual não comprova continuidade nem exclui troca e retorno de associação. **USER_ASSOCIATION_VERSION_IMPLEMENTED=False** e **USER_ASSOCIATION_CONTINUITY_REQUIRED_BEFORE_2A2=True**. Nenhum writer de Pessoa/User foi alterado.
+
+`evidencias` aceita um objeto JSON com listas de IDs técnicos positivos nos campos `legacy_church_ids`, `explicit_church_ids`, `explicit_active_church_ids`, `canonical_reviewed_church_ids`, `responsibility_ids` e `closed_responsibility_ids`. Não armazena nomes, e-mails ou documentos. É snapshot de auditoria, nunca fonte primária de autoridade.
+
+Model validation e `save` verificam Pessoa/Ministério e Igreja/Ministério revisado no caminho normal. Essas relações indiretas não são garantidas universalmente pelo banco contra mudanças posteriores. As consultas canônicas de leitura rederivam o tenant atual e lançam `ReconciliacaoPastoralInconsistente` quando uma revisão atual está incoerente; não a apresentam silenciosamente como `RECONCILED` válido nem como ausência. A consulta não comprova associação de login ou permissão.
+
+**Nenhum cutover foi realizado.** O resolver ainda não consome reconciliação, o fallback legado permanece e `CONFLICT`/`SUSPENDED` ainda não bloqueiam runtime. Nenhuma evidence, estado ou snapshot altera contexto, policy, sessão, Groups, Demo ou QA. A migration é exclusivamente estrutural, sem backfill. O versionamento e a revalidação de Pessoa/User precederão qualquer integração futura de autorização.

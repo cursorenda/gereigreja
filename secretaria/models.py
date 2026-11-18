@@ -809,6 +809,169 @@ class ResponsabilidadePastoral(models.Model):
         return f'{self.pessoa} — {self.igreja} ({self.data_fim or "vigente"})'
 
 
+class EstadoReconciliacaoPastoral(models.TextChoices):
+    RECONCILED = 'RECONCILED', 'Revisão concluída'
+    CONFLICT = 'CONFLICT', 'Conflito reconhecido'
+    SUSPENDED = 'SUSPENDED', 'Confirmação suspensa'
+
+
+class ReconciliacaoPastoralQuerySet(models.QuerySet):
+    def delete(self):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('O histórico de reconciliação não pode ser apagado.')
+
+    def update(self, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Revisões pastorais não admitem atualização em lote.')
+
+    def bulk_create(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Grave cada revisão pastoral com validação.')
+
+    def bulk_update(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Revisões pastorais não admitem atualização em lote.')
+
+
+def _constraints_reconciliacao_pastoral(prefixo):
+    return [
+        models.CheckConstraint(condition=models.Q(revisao__gt=0), name=f'{prefixo}_rev_positiva'),
+        models.CheckConstraint(
+            condition=models.Q(estado__in=EstadoReconciliacaoPastoral.values), name=f'{prefixo}_estado_valido',
+        ),
+        models.CheckConstraint(
+            condition=models.Q(substituida_em__isnull=True) | models.Q(substituida_em__gte=models.F('revisado_em')),
+            name=f'{prefixo}_datas_validas',
+        ),
+    ]
+
+
+class _ReconciliacaoPastoralBase(models.Model):
+    """Infraestrutura histórica; nenhuma decisão de autorização ou ativação."""
+
+    estado = models.CharField(max_length=10, choices=EstadoReconciliacaoPastoral.choices)
+    revisao = models.PositiveIntegerField()
+    revisado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+        related_name='%(class)s_revisadas',
+    )
+    revisado_em = models.DateTimeField(default=timezone.now)
+    motivo = models.TextField()
+    evidencias = models.JSONField(default=dict, blank=True)
+    substituida_em = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = ReconciliacaoPastoralQuerySet.as_manager()
+
+    class Meta:
+        abstract = True
+
+    def clean(self):
+        from datetime import datetime
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if not isinstance(self.motivo, str) or not self.motivo.strip():
+            raise ValidationError({'motivo': 'Informe o motivo da revisão.'})
+        campos_evidencia = {
+            'legacy_church_ids', 'explicit_church_ids', 'explicit_active_church_ids',
+            'canonical_reviewed_church_ids', 'responsibility_ids', 'closed_responsibility_ids',
+        }
+        if not isinstance(self.evidencias, dict) or any(
+            campo not in campos_evidencia or not isinstance(ids, list)
+            or any(type(pk) is not int or pk <= 0 for pk in ids)
+            for campo, ids in self.evidencias.items()
+        ):
+            raise ValidationError({'evidencias': 'Use apenas listas de IDs técnicos nos campos de evidência previstos.'})
+        for campo in ('revisado_em', 'substituida_em'):
+            valor = getattr(self, campo)
+            if isinstance(valor, datetime) and timezone.is_naive(valor):
+                raise ValidationError({campo: 'Use um timestamp com timezone.'})
+        if isinstance(self.revisado_em, datetime) and isinstance(self.substituida_em, datetime):
+            if self.substituida_em < self.revisado_em:
+                raise ValidationError({'substituida_em': 'A substituição não pode anteceder a revisão.'})
+        using = self._state.db or router.db_for_write(type(self), instance=self)
+        anterior = type(self).objects.using(using).filter(pk=self.pk).first() if self.pk else None
+        if anterior is not None:
+            if anterior.substituida_em is not None:
+                raise ValidationError('Uma revisão histórica não pode ser reescrita ou reaberta.')
+            for campo in self._meta.concrete_fields:
+                if campo.name != 'substituida_em' and getattr(self, campo.attname) != getattr(anterior, campo.attname):
+                    raise ValidationError('Preserve a decisão original; uma nova decisão exige nova revisão.')
+
+    def save(self, *args, **kwargs):
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            if self.pk:
+                type(self).objects.using(using).select_for_update().filter(pk=self.pk).first()
+            self.full_clean()
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('O histórico de reconciliação não pode ser apagado.')
+
+
+class ReconciliacaoPastoralIdentidade(_ReconciliacaoPastoralBase):
+    """Pessoa/Ministério revisados. USER_ASSOCIATION_CONTINUITY_PROVEN=False."""
+
+    pessoa = models.ForeignKey('Pessoa', on_delete=models.PROTECT, related_name='reconciliacoes_pastorais')
+    ministerio = models.ForeignKey(
+        'configuracao.Ministerio', on_delete=models.PROTECT, related_name='reconciliacoes_pastorais_identidades',
+    )
+    usuario_confirmado = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+        related_name='reconciliacoes_pastorais_confirmadas',
+        help_text='Snapshot administrativo; não prova continuidade da associação Pessoa/User.',
+    )
+
+    class Meta:
+        ordering = ['pessoa_id', 'ministerio_id', '-revisao']
+        constraints = _constraints_reconciliacao_pastoral('rec_ident') + [
+            models.UniqueConstraint(
+                fields=['pessoa', 'ministerio'], condition=models.Q(substituida_em__isnull=True),
+                name='uniq_rec_ident_atual',
+            ),
+            models.UniqueConstraint(fields=['pessoa', 'ministerio', 'revisao'], name='uniq_rec_ident_revisao'),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        using = self._state.db or router.db_for_write(type(self), instance=self)
+        if self.pessoa_id and self.ministerio_id:
+            ministerio_atual = Pessoa.objects.using(using).filter(pk=self.pessoa_id).values_list('igreja__ministerio_id', flat=True).first()
+            if ministerio_atual is not None and ministerio_atual != self.ministerio_id:
+                raise ValidationError('Pessoa e Ministério revisado devem ser coerentes.')
+
+
+class ReconciliacaoPastoralIgreja(_ReconciliacaoPastoralBase):
+    """Regime administrativo da Igreja, independente de mandato pastoral ativo."""
+
+    igreja = models.ForeignKey(Igreja, on_delete=models.PROTECT, related_name='reconciliacoes_pastorais')
+    ministerio_revisado = models.ForeignKey(
+        'configuracao.Ministerio', on_delete=models.PROTECT, related_name='reconciliacoes_pastorais_igrejas',
+    )
+
+    class Meta:
+        ordering = ['igreja_id', '-revisao']
+        constraints = _constraints_reconciliacao_pastoral('rec_igreja') + [
+            models.UniqueConstraint(fields=['igreja'], condition=models.Q(substituida_em__isnull=True), name='uniq_rec_igreja_atual'),
+            models.UniqueConstraint(fields=['igreja', 'revisao'], name='uniq_rec_igreja_revisao'),
+        ]
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        using = self._state.db or router.db_for_write(type(self), instance=self)
+        if self.igreja_id and self.ministerio_revisado_id:
+            ministerio_atual = Igreja.objects.using(using).filter(pk=self.igreja_id).values_list('ministerio_id', flat=True).first()
+            if ministerio_atual is not None and ministerio_atual != self.ministerio_revisado_id:
+                raise ValidationError('Igreja e Ministério revisado devem ser coerentes.')
+
+
 class Cargo(models.Model):
 
     nome = models.CharField(max_length=100, unique=True)
