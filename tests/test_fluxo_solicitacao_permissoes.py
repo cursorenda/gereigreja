@@ -5,6 +5,24 @@ from django.urls import reverse
 from auditoria.models import PermissionChangeLog
 from contas.constants import ADMIN_MINISTERIO, MEMBRO_COMUM
 from contas.models import PermissionRequest
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from configuracao.models import Ministerio, PerfilUsuario
+
+
+def _preparar_avaliador_ministerial(client, admin, solicitante):
+    ministerio = Ministerio.objects.create(
+        nome_fantasia='Ministerio Solicitacoes', administrador_principal=admin, ativo=True,
+    )
+    for user in (admin, solicitante):
+        PerfilUsuario.objects.create(user=user, ministerio=ministerio)
+    client.force_login(admin)
+    contextos = [ctx for ctx in resolver_contextos_atuacao(admin)
+                 if ctx.tipo == 'admin-ministerio' and ctx.ministerio_id == ministerio.pk]
+    assert len(contextos) == 1
+    response = client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+    assert response.status_code == 302
+    assert client.session['contexto_atuacao'] == contextos[0].chave
+    return ministerio
 
 
 @pytest.mark.django_db
@@ -51,11 +69,13 @@ def test_admin_aprova_solicitacao_e_gera_log_auditoria(client):
     grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
     grupo_alvo = Group.objects.create(name="Equipe Midia Teste")
     admin.groups.add(grupo_admin)
+    ministerio = _preparar_avaliador_ministerial(client, admin, solicitante)
 
     solicitacao = PermissionRequest.objects.create(
         usuario_solicitante=solicitante,
         grupo_solicitado=grupo_alvo,
         justificativa="Preciso atuar na equipe de transmissao e edicao.",
+        ministerio=ministerio,
         prioridade="alta",
     )
 
@@ -136,11 +156,13 @@ def test_admin_rejeita_solicitacao_com_notificacao(client):
     grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
     grupo_alvo = Group.objects.create(name="Equipe Financeira Teste")
     admin.groups.add(grupo_admin)
+    ministerio = _preparar_avaliador_ministerial(client, admin, solicitante)
 
     solicitacao = PermissionRequest.objects.create(
         usuario_solicitante=solicitante,
         grupo_solicitado=grupo_alvo,
         justificativa="Preciso gerenciar fluxos financeiros da igreja.",
+        ministerio=ministerio,
         prioridade="alta",
     )
 

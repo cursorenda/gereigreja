@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, EQUIPE_EVENTOS, PASTOR_LOCAL, SECRETARIO_LOCAL, TESOUREIRO
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from eventos.models import Evento
 from financeiro.models import CategoriaDespesa, ContaBancaria, Despesas, FechamentoCaixa, Receitas
@@ -81,8 +82,18 @@ class PrestacaoContasEventosAuthorizationTests(TestCase):
         session['igreja_ativa_id'] = igreja.pk
         session.save()
 
-    def _post_fechamento(self, user, igreja):
+    def _selecionar_contexto(self, user, tipo, igreja=None):
+        contextos = [ctx for ctx in resolver_contextos_atuacao(user)
+                     if ctx.tipo == tipo and (igreja is None or ctx.igreja_id == igreja.pk)]
+        self.assertEqual(len(contextos), 1)
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+
+    def _post_fechamento(self, user, igreja, *, tipo_contexto=None, igreja_contexto=None):
         self.client.force_login(user)
+        if tipo_contexto:
+            self._selecionar_contexto(user, tipo_contexto, igreja_contexto)
         self._definir_igreja_ativa(igreja)
         return self.client.post(reverse('eventos:prestacao_contas_eventos') + self.periodo_query, {'acao': 'fechar_periodo_eventos'}, follow=True)
 
@@ -94,10 +105,11 @@ class PrestacaoContasEventosAuthorizationTests(TestCase):
         self.assertFalse(FechamentoCaixa.objects.filter(igreja=igreja, data_inicio=date(2026, 8, 1), data_fim=date(2026, 8, 31)).exists())
 
     def test_equipe_eventos_pode_ler_mas_nao_fechar(self):
-        user = self._criar_usuario('equipe-eventos', [EQUIPE_EVENTOS], membro_em=self.igreja_sede)
+        user = self._criar_usuario('equipe-eventos', [EQUIPE_EVENTOS], [self.igreja_sede], membro_em=self.igreja_sede)
         receita, despesa = self._criar_lancamentos(self.igreja_sede)
         self.client.force_login(user)
         self._definir_igreja_ativa(self.igreja_sede)
+        self._selecionar_contexto(user, 'equipe-eventos', self.igreja_sede)
         get_response = self.client.get(reverse('eventos:prestacao_contas_eventos') + self.periodo_query)
         self.assertEqual(get_response.status_code, 200)
         self.assertFalse(get_response.context['pode_fechar_periodo_eventos'])
@@ -114,12 +126,12 @@ class PrestacaoContasEventosAuthorizationTests(TestCase):
     def test_pastor_local_fecha_somente_igreja_explicitamente_permitida(self):
         user = self._criar_usuario('pastor-local-eventos', [PASTOR_LOCAL], [self.igreja_sede, self.igreja_independente])
         receita, despesa = self._criar_lancamentos(self.igreja_sede)
-        response = self._post_fechamento(user, self.igreja_sede)
+        response = self._post_fechamento(user, self.igreja_sede, tipo_contexto='pastor-local', igreja_contexto=self.igreja_sede)
         self.assertEqual(response.status_code, 200)
         receita.refresh_from_db(); despesa.refresh_from_db()
         self.assertTrue(receita.fechado); self.assertTrue(despesa.fechado)
         receita_b, despesa_b = self._criar_lancamentos(self.igreja_regional)
-        self._post_fechamento(user, self.igreja_regional)
+        self._post_fechamento(user, self.igreja_regional, tipo_contexto='pastor-local', igreja_contexto=self.igreja_sede)
         self._assert_estado_nao_alterado(receita_b, despesa_b, self.igreja_regional)
 
     def test_admin_ministerio_so_fecha_sede_ou_independente(self):
@@ -127,7 +139,7 @@ class PrestacaoContasEventosAuthorizationTests(TestCase):
         for igreja, permitido in ((self.igreja_sede, True), (self.igreja_independente, True), (self.igreja_regional, False), (self.igreja_congregacao, False)):
             with self.subTest(tipo=igreja.tipo_igreja):
                 receita, despesa = self._criar_lancamentos(igreja)
-                self._post_fechamento(user, igreja)
+                self._post_fechamento(user, igreja, tipo_contexto='admin-ministerio')
                 receita.refresh_from_db(); despesa.refresh_from_db()
                 self.assertEqual(receita.fechado, permitido)
                 self.assertEqual(despesa.fechado, permitido)

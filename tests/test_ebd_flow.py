@@ -1,6 +1,8 @@
 from django.test import TestCase
 from django.urls import reverse
 from django.contrib.auth.models import User, Group
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from configuracao.models import PerfilUsuario
 
 class EBDFlowTest(TestCase):
     def setUp(self):
@@ -78,15 +80,29 @@ class EBDFlowTest(TestCase):
             tipo_pessoa=tipo_membro,
             status_pessoa=status_ativo,
         )
+        for user in (self.super_user, self.secretaria_user):
+            perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
+            perfil.igrejas_permitidas.add(self.igreja)
+
+    def _selecionar_contexto(self, user, tipo):
+        contextos = [ctx for ctx in resolver_contextos_atuacao(user)
+                     if ctx.tipo == tipo and ctx.igreja_id == self.igreja.pk]
+        self.assertEqual(len(contextos), 1)
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja.pk)
 
     def test_dashboard_access_superintendente(self):
         self.client.login(username='superintendente', password='senha123')
+        self._selecionar_contexto(self.super_user, 'superintendente-ebd')
         url = reverse('escola_biblica:dashboard')
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_dashboard_access_secretaria(self):
         self.client.login(username='secretaria', password='senha123')
+        self._selecionar_contexto(self.secretaria_user, 'secretaria-ebd')
         url = reverse('escola_biblica:dashboard')
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
@@ -99,16 +115,19 @@ class EBDFlowTest(TestCase):
 
     def test_aluno_list_access(self):
         self.client.login(username='superintendente', password='senha123')
+        self._selecionar_contexto(self.super_user, 'superintendente-ebd')
         url = reverse('escola_biblica:aluno_list')
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
 
     def test_cadastros_menu(self):
         self.client.login(username='superintendente', password='senha123')
+        self._selecionar_contexto(self.super_user, 'superintendente-ebd')
         url = reverse('escola_biblica:dashboard')
         response = self.client.get(url)
         self.assertContains(response, 'Escola Bíblica Dominical')
-        self.assertContains(response, 'Cadastros')
+        for destino in ('turma_list', 'aluno_list', 'aluno_create'):
+            self.assertContains(response, f'href="{reverse(f"escola_biblica:{destino}")}"')
         self.assertContains(response, 'Relatórios')
 
     # Adicione mais testes para views de cadastro, chamada, transferência, relatórios, etc.

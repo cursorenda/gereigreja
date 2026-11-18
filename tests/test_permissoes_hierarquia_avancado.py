@@ -409,6 +409,7 @@ def test_escopo_ministerial(criar_grupos, usuario_limpo):
     
     # Pastor Regional tem escopo regional
     user.groups.add(criar_grupos[PASTOR_REGIONAL])
+    user = User.objects.get(pk=user.pk)
     assert not user_escopo_ministerial(user), "Pastor Regional não é ministerial"
     assert user_escopo_regional(user), "Pastor Regional tem escopo regional"
     assert not user_escopo_local(user), "Pastor Regional não é local"
@@ -418,6 +419,7 @@ def test_escopo_ministerial(criar_grupos, usuario_limpo):
     
     # Tesoureiro tem escopo local
     user.groups.add(criar_grupos[TESOUREIRO])
+    user = User.objects.get(pk=user.pk)
     assert not user_escopo_ministerial(user), "Tesoureiro não é ministerial"
     assert not user_escopo_regional(user), "Tesoureiro não é regional"
     assert user_escopo_local(user), "Tesoureiro tem escopo local"
@@ -442,6 +444,7 @@ def test_funcoes_helper_permissoes(criar_grupos, usuario_limpo):
     
     # Secretário pode gerenciar secretaria
     user.groups.add(criar_grupos[SECRETARIO_LOCAL])
+    user = User.objects.get(pk=user.pk)
     assert user_pode_gerenciar_secretaria(user), "Secretário deve gerenciar secretaria"
     assert user_pode_gerenciar_cargos(user), "Secretário pode gerenciar cargos"
     
@@ -449,6 +452,7 @@ def test_funcoes_helper_permissoes(criar_grupos, usuario_limpo):
     
     # Equipe de Eventos pode gerenciar eventos
     user.groups.add(criar_grupos[EQUIPE_EVENTOS])
+    user = User.objects.get(pk=user.pk)
     assert user_pode_gerenciar_eventos(user), "Equipe de Eventos deve gerenciar eventos"
     assert not user_pode_gerenciar_financeiro(user), "Equipe não gerencia financeiro"
     

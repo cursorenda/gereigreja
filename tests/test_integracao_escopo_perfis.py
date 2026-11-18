@@ -14,7 +14,7 @@ from contas.constants import (
     PASTOR_REGIONAL,
     TESOUREIRO,
 )
-from escola_biblica.models import Aluno, AnoLetivo, CadastroAluno, Classe, Frequencia, Turma
+from escola_biblica.models import Aluno, AnoLetivo, CadastroAluno, Classe, Frequencia, PeriodoEBD, Turma
 from financeiro.models import CategoriaDespesa, ContaBancaria, Despesas, Receitas
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
 
@@ -525,6 +525,10 @@ class EscopoPerfisIntegracaoTest(TestCase):
         self.membro_congregacao.save(update_fields=["usuario"])
 
         ano_letivo = AnoLetivo.objects.create(ano=2026, ativo=True)
+        PeriodoEBD.objects.create(
+            ano_letivo=ano_letivo, numero=2, tipo='trimestre',
+            data_inicio=date(2026, 4, 1), data_fim=date(2026, 6, 30),
+        )
         classe = Classe.objects.create(
             igreja=self.congregacao,
             nome="Classe Perfil Unificado",

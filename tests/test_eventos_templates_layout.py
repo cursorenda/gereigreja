@@ -4,27 +4,37 @@ from django.contrib.auth import get_user_model
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from secretaria.models import TipoPessoa, StatusPessoa, Membro
 from django.utils import timezone
+from contas.constants import EQUIPE_EVENTOS
+from contas.contexto_atuacao import resolver_contextos_atuacao
 
 class EventoTemplateLayoutTest(TestCase):
     def setUp(self):
         User = get_user_model()
         self.user = User.objects.create_user(username='layouttester', password='pass')
-        self.ministerio = Ministerio.objects.create(nome_fantasia='Min', administrador_principal=self.user)
+        owner = User.objects.create_user(username='layout-owner')
+        self.ministerio = Ministerio.objects.create(nome_fantasia='Min', administrador_principal=owner, ativo=True)
         self.igreja = Igreja.objects.create(nome_igreja='Igreja X', ministerio=self.ministerio)
         self.client = Client()
         self.client.login(username='layouttester', password='pass')
 
         # Cria perfil do usuário
-        PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
+        perfil = PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
+        perfil.igrejas_permitidas.add(self.igreja)
 
         self.tipo = TipoPessoa.objects.create(nome='Membro')
         self.status = StatusPessoa.objects.create(nome='Ativo')
         self.membro = Membro.objects.create(nome='Fulano', igreja=self.igreja, tipo_pessoa=self.tipo, status_pessoa=self.status)
 
-        # Adiciona o usuário ao grupo Tesoureiro
+        # Operador local autorizado para renderizar os formulários de Eventos.
         from django.contrib.auth.models import Group
-        grupo, _ = Group.objects.get_or_create(name='Tesoureiro')
+        grupo, _ = Group.objects.get_or_create(name=EQUIPE_EVENTOS)
         self.user.groups.add(grupo)
+        contextos = [ctx for ctx in resolver_contextos_atuacao(self.user)
+                     if ctx.tipo == 'equipe-eventos' and ctx.igreja_id == self.igreja.pk]
+        self.assertEqual(len(contextos), 1)
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
 
     def test_criar_evento_layout(self):
         url = reverse('eventos:criar_evento')
