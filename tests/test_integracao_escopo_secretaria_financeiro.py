@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from contas.constants import SECRETARIO_LOCAL, TESOUREIRO
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from financeiro.models import CategoriaDespesa, ContaBancaria, Despesas, Receitas
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
 
@@ -148,8 +149,22 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
             fechado=False,
         )
 
+    def _ativar_contexto(self, user, tipo, igreja):
+        contextos = [
+            contexto for contexto in resolver_contextos_atuacao(user)
+            if contexto.tipo == tipo and contexto.igreja_id == igreja.pk
+        ]
+        self.assertEqual(len(contextos), 1, f'Atuação {tipo} não elegível na igreja {igreja.pk}')
+        self.assertEqual(self.client.session['_auth_user_id'], str(user.pk))
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], igreja.pk)
+        self.assertEqual(self.client.session['_auth_user_id'], str(user.pk))
+
     def test_secretaria_detalhe_membro_permitido_no_escopo(self):
         self.client.force_login(self.usuario_secretaria)
+        self._ativar_contexto(self.usuario_secretaria, 'secretario-local', self.igreja_a)
 
         response = self.client.get(reverse("secretaria:detalhe_membro", args=[self.membro_a.pk]))
 
@@ -157,6 +172,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
 
     def test_secretaria_detalhe_membro_fora_escopo_retorna_404(self):
         self.client.force_login(self.usuario_secretaria)
+        self._ativar_contexto(self.usuario_secretaria, 'secretario-local', self.igreja_a)
 
         response = self.client.get(reverse("secretaria:detalhe_membro", args=[self.membro_b.pk]))
 
@@ -176,6 +192,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
         self.membro_a.save(update_fields=["usuario"])
 
         self.client.force_login(self.usuario_secretaria)
+        self._ativar_contexto(self.usuario_secretaria, 'secretario-local', self.igreja_a)
 
         response = self.client.get(reverse("secretaria:detalhe_membro", args=[self.membro_a.pk]))
 
@@ -199,6 +216,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
         self.membro_a.save(update_fields=["usuario"])
 
         self.client.force_login(self.usuario_secretaria)
+        self._ativar_contexto(self.usuario_secretaria, 'secretario-local', self.igreja_a)
 
         response = self.client.get(reverse("secretaria:lista_membros"))
 
@@ -210,6 +228,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
 
     def test_financeiro_lista_receitas_retorna_apenas_igreja_permitida(self):
         self.client.force_login(self.usuario_financeiro)
+        self._ativar_contexto(self.usuario_financeiro, 'tesoureiro', self.igreja_a)
 
         response = self.client.get(reverse("financeiro:lista_receitas"))
 
@@ -219,6 +238,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
 
     def test_financeiro_lista_contas_bancarias_retorna_apenas_igreja_permitida(self):
         self.client.force_login(self.usuario_financeiro)
+        self._ativar_contexto(self.usuario_financeiro, 'tesoureiro', self.igreja_a)
 
         response = self.client.get(reverse("financeiro:lista_contas_bancarias"))
 
@@ -228,6 +248,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
 
     def test_financeiro_lista_receitas_ordena_por_valor_asc(self):
         self.client.force_login(self.usuario_financeiro)
+        self._ativar_contexto(self.usuario_financeiro, 'tesoureiro', self.igreja_a)
 
         response = self.client.get(reverse("financeiro:lista_receitas"), {"sort": "valor"})
 
@@ -237,6 +258,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
 
     def test_financeiro_lista_despesas_ordena_por_valor_desc(self):
         self.client.force_login(self.usuario_financeiro)
+        self._ativar_contexto(self.usuario_financeiro, 'tesoureiro', self.igreja_a)
 
         response = self.client.get(reverse("financeiro:lista_despesas"), {"sort": "-valor"})
 

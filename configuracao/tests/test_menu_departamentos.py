@@ -8,6 +8,8 @@ from django.test import RequestFactory, TestCase
 from django.urls import reverse
 
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from contas.contexto_atuacao_sessao import ativar_contexto_atuacao
 from configuracao.models import Departamento, DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario
 from secretaria.models import Pessoa, StatusPessoa, TipoPessoa
 
@@ -26,7 +28,7 @@ class MenuDepartamentosTests(TestCase):
             nome_igreja='Igreja Menu Departamentos',
         )
 
-    def _renderizar_menu(self, grupo=None):
+    def _renderizar_menu(self, grupo=None, *, tipo_contexto=None):
         user = get_user_model().objects.create_user(username=f'usuario-menu-{grupo or "sem-grupo"}')
         perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.add(self.igreja)
@@ -37,6 +39,19 @@ class MenuDepartamentosTests(TestCase):
         request = self.factory.get('/')
         SessionMiddleware(lambda request: None).process_request(request)
         request.user = user
+        if tipo_contexto is not None:
+            request.igreja_ativa = self.igreja
+            request.session['igreja_ativa_id'] = self.igreja.pk
+            contextos = [
+                contexto for contexto in resolver_contextos_atuacao(user)
+                if contexto.tipo == tipo_contexto
+                and contexto.ministerio_id == self.ministerio.pk
+                and (contexto.escopo_tipo == 'ministerio' or contexto.igreja_id == self.igreja.pk)
+            ]
+            self.assertEqual(len(contextos), 1, f'Atuação {tipo_contexto} não elegível para {grupo}')
+            self.assertEqual(ativar_contexto_atuacao(request, contextos[0].chave), contextos[0])
+            self.assertEqual(request.session['contexto_atuacao'], contextos[0].chave)
+            self.assertEqual(request.user.pk, user.pk)
         return render_to_string('menu.html', request=request)
 
     def _criar_pessoa(self, user, nome):
@@ -64,9 +79,13 @@ class MenuDepartamentosTests(TestCase):
     def test_exibe_gestao_local_somente_para_grupos_autorizados(self):
         url_local = f'href="{reverse("configuracao:gestao_departamentos")}"'
 
-        for grupo in (ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL):
+        for grupo, tipo_contexto in (
+            (ADMIN_MINISTERIO, 'admin-ministerio'),
+            (PASTOR_LOCAL, 'pastor-local'),
+            (SECRETARIO_LOCAL, 'secretario-local'),
+        ):
             with self.subTest(grupo=grupo):
-                self.assertIn(url_local, self._renderizar_menu(grupo))
+                self.assertIn(url_local, self._renderizar_menu(grupo, tipo_contexto=tipo_contexto))
 
         self.assertNotIn(url_local, self._renderizar_menu())
 

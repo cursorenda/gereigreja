@@ -11,6 +11,7 @@ from configuracao.models import Igreja, Ministerio, ProgramacaoPadraoIgreja
 from escola_biblica.models import AnoLetivo, Classe, Licao, PeriodoEBD, Turma
 from eventos.models import Evento
 from eventos.services_mutations import delete_event, delete_events
+from contas.contexto_atuacao import resolver_contextos_atuacao
 
 
 class EventDeleteServiceTests(TestCase):
@@ -182,6 +183,15 @@ class EventDeleteServiceTests(TestCase):
         self.client.force_login(manager)
         self.assertEqual(self.client.get(url).status_code, 302)
         self.assertTrue(Evento.objects.filter(pk=target.pk).exists())
+        contextos = [
+            contexto for contexto in resolver_contextos_atuacao(manager)
+            if contexto.tipo == 'admin-ministerio' and contexto.ministerio_id == church.ministerio_id
+        ]
+        self.assertEqual(len(contextos), 1, 'program_manager não elegível para Administração Ministerial')
+        activation = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(activation.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+        self.assertEqual(self.client.session['_auth_user_id'], str(manager.pk))
         response = self.client.post(url)
         self.assertRedirects(
             response, reverse("configuracao:editar_igreja_config", args=[church.pk]) + "?aba=programacoes",

@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from contas.constants import SECRETARIO_LOCAL
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from secretaria.models import Membro, StatusHistorico, StatusPessoa, TimelineEvent, TipoPessoa
 
 
@@ -67,6 +68,19 @@ class SecretariaHistoricoTipoStatusTests(TestCase):
         self.status_ativo = StatusPessoa.objects.create(nome="Ativo")
         self.status_inativo = StatusPessoa.objects.create(nome="Inativo")
 
+    def _ativar_secretario_local(self):
+        contextos = [
+            contexto for contexto in resolver_contextos_atuacao(self.user)
+            if contexto.tipo == 'secretario-local' and contexto.igreja_id == self.igreja.pk
+        ]
+        self.assertEqual(len(contextos), 1, 'Secretário não elegível na igreja do histórico')
+        self.assertEqual(self.client.session['_auth_user_id'], str(self.user.pk))
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja.pk)
+        self.assertEqual(self.client.session['_auth_user_id'], str(self.user.pk))
+
     def _criar_membro(self):
         return Membro.objects.create(
             nome="Joao da Silva",
@@ -102,11 +116,12 @@ class SecretariaHistoricoTipoStatusTests(TestCase):
         membro.save(user=self.user)
 
         self.client.force_login(self.user)
+        self._ativar_secretario_local()
         response = self.client.get(reverse("secretaria:detalhe_membro", args=[membro.pk]))
         html = response.content.decode("utf-8")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("Histórico de Alterações de Tipo e Status", html)
+        self.assertIn("Historico de Tipo e Status", html)
         self.assertIn("Membro", html)
         self.assertIn("Congregado", html)
         self.assertIn("Ativo", html)
@@ -186,10 +201,15 @@ class SecretariaHistoricoTipoStatusTests(TestCase):
         )
 
     def test_linha_do_tempo_com_datas_nao_quebra_e_respeita_escopo(self):
+        data_transicao = timezone.localtime(timezone.now()).replace(microsecond=0)
         membro_escopo = self._criar_membro()
         membro_escopo.tipo_pessoa = self.tipo_congregado
         membro_escopo.status_pessoa = self.status_inativo
-        membro_escopo.save(user=self.user)
+        membro_escopo.save(
+            user=self.user,
+            data_mudanca_tipo=data_transicao,
+            data_mudanca_status=data_transicao,
+        )
 
         igreja_fora_escopo = Igreja.objects.create(
             ministerio=self.ministerio,
@@ -215,14 +235,24 @@ class SecretariaHistoricoTipoStatusTests(TestCase):
         )
         membro_fora_escopo.tipo_pessoa = self.tipo_congregado
         membro_fora_escopo.status_pessoa = self.status_inativo
-        membro_fora_escopo.save(user=self.user)
+        membro_fora_escopo.save(
+            user=self.user,
+            data_mudanca_tipo=data_transicao,
+            data_mudanca_status=data_transicao,
+        )
+
+        for membro in (membro_escopo, membro_fora_escopo):
+            self.assertTrue(StatusHistorico.objects.filter(
+                membro=membro, data_transicao=data_transicao,
+            ).exists())
+            self.assertTrue(TimelineEvent.objects.filter(
+                membro=membro, tipo_evento='mudanca_tipo', data=data_transicao,
+            ).exists())
 
         self.client.force_login(self.user)
-        session = self.client.session
-        session["igreja_ativa_id"] = self.igreja.pk
-        session.save()
+        self._ativar_secretario_local()
 
-        ano = timezone.now().year
+        ano = data_transicao.year
         response = self.client.get(
             reverse("secretaria:linha_do_tempo"),
             {
