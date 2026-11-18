@@ -14,6 +14,7 @@ from contas.constants import (
     PASTOR_REGIONAL,
     TESOUREIRO,
 )
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from escola_biblica.models import Aluno, AnoLetivo, CadastroAluno, Classe, Frequencia, PeriodoEBD, Turma
 from financeiro.models import CategoriaDespesa, ContaBancaria, Despesas, Receitas
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
@@ -228,6 +229,20 @@ class EscopoPerfisIntegracaoTest(TestCase):
             fechado=False,
         )
 
+    def _ativar_contexto_tesoureiro_regional(self):
+        contextos = [
+            contexto for contexto in resolver_contextos_atuacao(self.usuario_regional)
+            if contexto.tipo == 'tesoureiro' and contexto.igreja_id == self.regional.pk
+        ]
+        self.assertEqual(len(contextos), 1, 'Tesoureiro não elegível na igreja Regional')
+        response = self.client.post(
+            reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave},
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.regional.pk)
+        self.assertEqual(self.client.session['_auth_user_id'], str(self.usuario_regional.pk))
+
     def test_lista_receitas_escopo_ministerial_retorna_apenas_igreja_explicita(self):
         self.client.force_login(self.usuario_ministerial)
 
@@ -242,6 +257,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_lista_receitas_escopo_regional_retorna_apenas_igreja_explicita(self):
         self.client.force_login(self.usuario_regional)
+        self._ativar_contexto_tesoureiro_regional()
 
         response = self.client.get(reverse("financeiro:lista_receitas"))
 
@@ -266,6 +282,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_lista_contas_bancarias_escopo_regional_retorna_apenas_igreja_explicita(self):
         self.client.force_login(self.usuario_regional)
+        self._ativar_contexto_tesoureiro_regional()
 
         response = self.client.get(reverse("financeiro:lista_contas_bancarias"))
 
@@ -278,6 +295,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_cadastrar_receita_escopo_regional_bloqueia_igreja_subordinada(self):
         self.client.force_login(self.usuario_regional)
+        self._ativar_contexto_tesoureiro_regional()
 
         payload = {
             "igreja": str(self.congregacao.pk),
@@ -339,6 +357,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_cadastrar_despesa_escopo_regional_bloqueia_igreja_subordinada(self):
         self.client.force_login(self.usuario_regional)
+        self._ativar_contexto_tesoureiro_regional()
 
         payload = {
             "igreja": str(self.congregacao.pk),
@@ -410,6 +429,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_editar_receita_escopo_regional_bloqueia_objeto_subordinado(self):
         self.client.force_login(self.usuario_regional)
+        self._ativar_contexto_tesoureiro_regional()
 
         response = self.client.get(reverse("financeiro:editar_receita", args=[self.receita_congregacao.pk]))
 
@@ -426,6 +446,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_editar_despesa_escopo_regional_bloqueia_objeto_subordinado(self):
         self.client.force_login(self.usuario_regional)
+        self._ativar_contexto_tesoureiro_regional()
         descricao_original = self.despesa_congregacao.descricao
 
         response = self.client.get(
