@@ -218,7 +218,10 @@ class PessoaCoordinatorTests(TestCase):
             person.save()
         selects = [q["sql"] for q in queries if q["sql"].lstrip().upper().startswith("SELECT ")]
         updates = [q["sql"] for q in queries if q["sql"].lstrip().startswith('UPDATE "secretaria_pessoa"')]
-        self.assertEqual(selects, [])
+        # G2 precisa validar/bloquear a projeção, sem carregar a referência de foto.
+        self.assertEqual(len(selects), 1)
+        self.assertIn('"usuario_id"', selects[0])
+        self.assertNotIn('"foto"', selects[0])
         self.assertEqual(len(updates), 1)
         person.refresh_from_db()
         self.assertEqual(person.nome, "Nome alterado")

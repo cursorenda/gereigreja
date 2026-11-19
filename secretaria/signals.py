@@ -3,6 +3,15 @@ from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 from .models import MembroCargo
 from core.group_sync import recalcular_grupos_efetivos_usuario
+from .models import Pessoa, Membro
+from .pessoa_usuario_guards import EscritaDiretaPessoaUsuario
+
+
+@receiver(pre_save, sender=Pessoa, dispatch_uid='secretaria.pessoa.raw_usuario_block')
+@receiver(pre_save, sender=Membro, dispatch_uid='secretaria.membro.raw_usuario_block')
+def bloquear_carga_raw_pessoa_usuario(sender, raw=False, **kwargs):
+    if raw:
+        raise EscritaDiretaPessoaUsuario('Carga raw de Pessoa/Membro bloqueada; restore exige procedimento dedicado.')
 
 
 def _sincronizar_grupo_usuario_por_cargo(membro):

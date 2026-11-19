@@ -2,12 +2,13 @@ from django.contrib import admin
 from django.contrib.auth.models import User
 
 from core.admin_mixins import ReadOnlyAdminMixin, DateHierarchyMixin
+from core.admin_user_delete import ProtectedUserDeleteMixin
 from .models import AccessDeniedLog, AuditPageView, AuditSession, PermissionChangeLog
 
 
 # NOTE: Estas classes são usadas por auditoria_admin_site (admin_site.py).
 # Não são registradas no admin.site global — User é registrado em configuracao/admin.py.
-class UserAuditAdmin(admin.ModelAdmin):
+class UserAuditAdmin(ProtectedUserDeleteMixin, admin.ModelAdmin):
     list_display = ('username', 'is_staff', 'is_superuser', 'list_groups')
     search_fields = ('username',)
     list_filter = ('is_staff', 'is_superuser')

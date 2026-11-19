@@ -11,6 +11,7 @@ import uuid # Para nomes de arquivo únicos
 import os   # Para manipulação de caminhos
 from configuracao.models import Igreja
 from .pessoa_photo_storage import prepare_pessoa_photo
+from .pessoa_usuario_guards import PessoaQuerySet, proteger_usuario_no_save
 
 # --- MODELO GLOBAL DE TAG ---
 class Tag(models.Model):
@@ -151,10 +152,15 @@ class _PessoaSaveEntryState:
 
 
 class Pessoa(models.Model):
+    objects = PessoaQuerySet.as_manager()
+
+    class Meta:
+        base_manager_name = 'objects'
+
     # Relacionamento com o usuário do sistema (caso exista)
     usuario = models.OneToOneField(
         settings.AUTH_USER_MODEL,
-        on_delete=models.SET_NULL,
+        on_delete=models.PROTECT,
         null=True,
         blank=True,
         related_name='membro_secretaria',
@@ -483,13 +489,20 @@ class Pessoa(models.Model):
                 *args, method_name='save', force_insert=force_insert,
                 force_update=force_update, using=using, update_fields=update_fields,
             )
-        plan = self._build_mutation_plan(using, update_fields)
-        if plan is None:
-            return
-        self._save_with_plan(
-            plan, force_insert, force_update, kwargs,
-            current_user, data_mudanca_tipo, data_mudanca_status, motivo_transicao,
-        )
+        using = using or router.db_for_write(type(self), instance=self)
+        if update_fields is not None:
+            update_fields = frozenset(update_fields)
+        with proteger_usuario_no_save(
+            self, using=using, update_fields=update_fields, force_insert=force_insert,
+            force_update=force_update,
+        ) as inserir:
+            plan = self._build_mutation_plan(using, update_fields)
+            if plan is None:
+                return
+            self._save_with_plan(
+                plan, force_insert or inserir, force_update, kwargs,
+                current_user, data_mudanca_tipo, data_mudanca_status, motivo_transicao,
+            )
 
     def _save_with_plan(self, plan, force_insert, force_update, kwargs,
                         current_user, data_mudanca_tipo, data_mudanca_status, motivo_transicao):

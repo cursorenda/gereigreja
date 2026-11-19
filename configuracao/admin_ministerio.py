@@ -8,6 +8,7 @@ from django.template.loader import render_to_string
 from django.templatetags.static import static
 from django.utils.html import format_html
 from django.urls import path, reverse
+from core.admin_user_delete import ProtectedUserDeleteMixin
 
 from .models import ConfiguracaoSistema, Departamento, Igreja, Ministerio, PerfilUsuario, ModeloCartaRecomendacao
 
@@ -233,7 +234,7 @@ class PerfilUsuarioInline(admin.StackedInline):
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
 
-class UserAdmin(BaseUserAdmin):
+class UserAdmin(ProtectedUserDeleteMixin, BaseUserAdmin):
     inlines = (PerfilUsuarioInline,)
     list_display = ('username', 'email', 'first_name', 'last_name', 'is_staff', 'get_ministerio')
     list_select_related = ('perfil', 'perfil__ministerio')

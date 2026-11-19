@@ -256,5 +256,5 @@ class PessoaUsuarioVinculoTests(PastoralTransitionFixture, TestCase):
         with self.assertRaises(ValidationError):
             first.save()
 
-    def test_pessoa_delete_contract_field_remains_set_null(self):
-        self.assertIs(Pessoa._meta.get_field('usuario').remote_field.on_delete, models.SET_NULL)
+    def test_pessoa_delete_contract_field_is_protect(self):
+        self.assertIs(Pessoa._meta.get_field('usuario').remote_field.on_delete, models.PROTECT)

@@ -10,6 +10,7 @@ from django.db import IntegrityError, router, transaction
 from django.utils import timezone
 
 from .models import OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo
+from .pessoa_usuario_guards import ConflitoProjecaoPessoaUsuario
 
 
 class ConflitoAssociacaoUsuario(ValidationError):
@@ -41,8 +42,13 @@ def _alias_operacao(pessoa):
 
 def _atualizar_projecao(pessoa, usuario_id, instante):
     # Atualização estreita, sem replay de outros campos ou signals de Pessoa.save.
-    if Pessoa.objects.using(pessoa._state.db).filter(pk=pessoa.pk).update(usuario_id=usuario_id, atualizado_em=instante) != 1:
-        raise ConflitoAssociacaoUsuario('Pessoa não encontrada durante a atualização.')
+    try:
+        Pessoa.objects.using(pessoa._state.db)._update_usuario_projection(
+            pessoa_pk=pessoa.pk, expected_usuario_id=pessoa.usuario_id,
+            novo_usuario_id=usuario_id, instante=instante,
+        )
+    except ConflitoProjecaoPessoaUsuario as exc:
+        raise ConflitoAssociacaoUsuario('Pessoa ou projeção mudou durante a atualização.') from exc
     pessoa.usuario_id = usuario_id
     pessoa.atualizado_em = instante
 

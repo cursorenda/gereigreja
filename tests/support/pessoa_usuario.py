@@ -1,7 +1,7 @@
 """Fixtures coerentes, legado e corrupção deliberada; somente para testes."""
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import models, router, transaction
+from django.db import connections, router, transaction
 
 from secretaria.models import OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo
 from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa, desvincular_usuario_da_pessoa
@@ -78,8 +78,14 @@ def _forcar_projecao_para_teste(pessoa, usuario=None):
         raise ValidationError('Fixture especial exige Pessoa persistida.')
     _validar_objetos_no_alias(alias, usuario=usuario)
     usuario_id = usuario.pk if usuario is not None else None
-    # Primitiva base deliberada e confinada a este módulo test-only.
-    models.QuerySet.update(Pessoa.objects.using(alias).filter(pk=pessoa.pk), usuario_id=usuario_id)
+    # SQL parametrizado deliberado, isolado neste suporte test-only. Não há
+    # qualquer flag ou método produtivo para desativar os guards.
+    quote = connections[alias].ops.quote_name
+    table = quote(Pessoa._meta.db_table)
+    column = quote(Pessoa._meta.get_field('usuario').column)
+    pk_column = quote(Pessoa._meta.pk.column)
+    with connections[alias].cursor() as cursor:
+        cursor.execute(f'UPDATE {table} SET {column} = %s WHERE {pk_column} = %s', [usuario_id, pessoa.pk])
     pessoa.refresh_from_db(using=alias, fields=['usuario', 'atualizado_em'])
 
 

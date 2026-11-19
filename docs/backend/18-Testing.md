@@ -541,9 +541,17 @@ Os testes multi-db usam `core.settings_test_multidb`; identidade não é transpo
 entre aliases por PK. Testes históricos continuam usando models renderizados por
 `apps.get_model`, sem aplicar retroativamente os métodos do model atual.
 
-Esta preparação não ativa guards de save/queryset/bulk/raw nem altera `SET_NULL`.
-O contrato futuro de carga e restore está em
-[Usuários](../apps/09-Usuarios.md#carga-raw-e-restore-pessoausuário--contrato-futuro).
+Na G2, guards de save/queryset/bulk e a barreira raw estão ativos. O suporte
+especial usa SQL parametrizado no alias do teste, sem bypass produtivo. O teste
+arquitetural permite a primitiva privada apenas ao serviço central e não libera
+toda a pasta de testes; tentativas negativas precisam estar em asserts explícitos
+de rejeição. Análise AST não resolve todo SQL/fluxo dinâmico nem substitui runtime.
+No fechamento G2/G3, o base manager também é protegido e `Pessoa.usuario` usa
+PROTECT. Os testes distinguem User ligado atualmente, histórico após desvinculação,
+User livre e desativação; cobrem a orientação nos dois Admins e a remoção do lote.
+A migration altera opções/estado sem backfill e é ensaiada em banco temporário.
+O contrato de carga e restore está em
+[Usuários](../apps/09-Usuarios.md#carga-raw-e-restore-pessoausuário).
 
 # 27. Princípios Finais
 

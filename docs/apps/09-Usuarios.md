@@ -395,18 +395,59 @@ em operação separada; nenhuma ferramenta deve criá-lo automaticamente. Esta
 aposentadoria não aplica baseline real nem ativa guards globais. Não foi criada
 CLI substituta.
 
-### Carga raw e restore Pessoa/Usuário — contrato futuro
+### Proteções de escrita Pessoa/Usuário (G2/G3)
 
-A política escolhida para a próxima fase é `BLOCK_PERSON_USER_RAW`: carga raw
-operacional comum de registros Pessoa ou Membro não será aceita, inclusive quando
+Mudanças suportadas de `Pessoa.usuario` passam exclusivamente pelo serviço
+central. O QuerySet de Pessoa e do proxy Membro bloqueia update/bulk_update da
+associação, bulk_create com User e upsert que inclua o campo. Pessoa.save rejeita
+inserção com User e mudança real da projeção, inclusive regravação por instância
+stale. Edição comum com associação igual, inclusive legado sem histórico, continua
+permitida; update_fields que não grava usuario e campos deferred seguem o Django.
+
+O save guard bloqueia apenas a Pessoa, conservando comparação e gravação na mesma
+transação/alias, antes de efeitos de foto. Não adquire locks explícitos de User;
+não introduz aquisição explícita de User após Pessoa. O serviço mantém a ordem
+Users por PK → Pessoa → vínculo. Para PK explícita
+ausente, inserção usa INSERT, sem fallback que possa sobrescrever linha concorrente.
+Isso não constitui prova de locking/deadlocks PostgreSQL: faltam testes nesse backend.
+
+A primitiva privada do QuerySet faz compare-and-set por PK e usuario_id esperado,
+em alias/transação explícitos, e exige uma linha alterada. Somente o serviço a
+chama. O teste arquitetural reconhece writers e referências indevidas à primitiva;
+complementa os guards, sem resolver todo fluxo dinâmico/SQL ou criar sandbox Python.
+SQL direto e internals privados do ORM não são APIs suportadas de associação.
+
+Os managers `objects`, `_default_manager` e `_base_manager` de Pessoa e Membro
+usam o mesmo QuerySet protegido, sem filtrar registros nas leituras.
+`Pessoa.usuario` usa `on_delete=PROTECT`: User atualmente associado não pode ser
+fisicamente excluído, inclusive no legado sem histórico. O Collector rejeita a
+exclusão com `ProtectedError`, sem tentar desfazer a associação por SET_NULL.
+Desativar a conta continua permitido e não equivale a desvincular a Pessoa.
+
+A desvinculação usa o serviço central e preserva o histórico. Ela não garante
+hard delete posterior: vínculos históricos, autoria e outras FKs PROTECT podem
+continuar impedindo a exclusão. User sem referências protegidas pode ser excluído.
+Nos Admins global e de auditoria, exclusão individual protegida apresenta orientação
+para desativação e para o fluxo próprio de desvinculação. A ação `delete_selected`
+de User foi removida desses dois Admins para evitar exclusões parciais em lote.
+
+A migration de opções/base manager e PROTECT não faz baseline ou backfill.
+PROTECT é contrato do ORM/Collector, não uma constraint SQL chamada ON DELETE
+PROTECT. Baseline real, anonimização/retenção LGPD, restore dedicado e cutover
+pastoral permanecem pendentes.
+
+### Carga raw e restore Pessoa/Usuário
+
+A política ativa é `BLOCK_PERSON_USER_RAW`: carga raw
+operacional comum de registros Pessoa ou Membro é bloqueada, inclusive quando
 `usuario` vier nulo, pois sobrescrever uma Pessoa existente poderia desfazer uma
 associação. Novas Pessoas e alterações de associação usam os fluxos suportados e
-o serviço central. Esta barreira ainda **não está implementada** na G1.
+o serviço central. A barreira suplementar está implementada na G2.
 
 O deserializador Django chama `Model.save_base(..., raw=True)` diretamente e
 contorna `Pessoa.save`. O signal conserva como sender o modelo de origem:
-`Pessoa` ou o proxy `Membro`. A futura barreira suplementar de `pre_save(raw=True)`
-deverá cobrir ambos; não será a defesa principal contra update/bulk/Collector.
+`Pessoa` ou o proxy `Membro`. A barreira suplementar de `pre_save(raw=True)`
+cobre ambos; não é a defesa principal contra update/bulk/Collector.
 Models históricos renderizados por migrations não são os modelos atuais e não
 devem receber retroativamente essa política.
 
@@ -417,14 +458,15 @@ histórico, autoria e tenants antes da reabertura. Exige ensaio de recuperação
 ambiente isolado. Não é `loaddata` comum nem uma flag global de bypass. O futuro
 procedimento dedicado deverá definir também como tratar snapshots anteriores ao
 histórico, sem fabricar revisões ou baseline automaticamente. Nenhum procedimento
-de restore novo é implementado nesta fase.
+de restore novo é implementado na G2.
 
 `converter_dump` converte campos de JSON, consulta/cria TipoPessoa e StatusPessoa,
 preserva os demais campos (incluindo `usuario`) e recomenda `loaddata`; não executa
 a carga. Sua saída não prova coerência Pessoa/User. Backups JSON existentes usam
 serialização/dumpdata e também não são, por si só, um procedimento validado de
 restore integral. Recomendações antigas de `loaddata` não autorizam contornar o
-contrato futuro; deverão ser adequadas antes de ativar a barreira. Na auditoria G1
+contrato ativo; a saída contendo Pessoa/Membro não deve ser carregada por loaddata
+operacional. Na auditoria G1
 não foram encontradas fixtures serializadas versionadas Pessoa/Membro com User.
 
 ### Preparação reutilizável de vínculos de showcase/QA
