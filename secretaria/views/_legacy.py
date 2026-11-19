@@ -1611,10 +1611,6 @@ def gerenciar_ocupantes(request, cargo_id):
         # Gera formulários auxiliares para cada membro paginado (ex: associação de usuário)
         for membro in membros_page:
             form = AssociarUsuarioMembroForm(request.POST if request.method == 'POST' else None, prefix=str(membro.pk), membro=membro)
-            if request.method == 'POST' and form.is_valid():
-                usuario = form.cleaned_data['usuario']
-                membro.usuario = usuario
-                membro.save()
             sugestao_id = form.fields['sugestao_usuario_id'].initial
             sugestoes[membro.pk] = int(sugestao_id) if sugestao_id else None
             forms_list.append(form)

@@ -6,7 +6,7 @@ Writers legados permanecem existentes: divergências são rejeitadas, não repar
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, router, transaction
 from django.utils import timezone
 
 from .models import OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo
@@ -23,9 +23,25 @@ def _pk(valor, nome):
     return pk
 
 
+def _validar_alias(valor, nome, alias):
+    state = getattr(valor, '_state', None)
+    if state is not None and (state.adding or state.db != alias):
+        raise ValidationError({nome: 'Informe um objeto persistido no mesmo banco da Pessoa.'})
+
+
+def _alias_operacao(pessoa):
+    state = getattr(pessoa, '_state', None)
+    if state is not None:
+        if state.adding or not state.db:
+            raise ValidationError({'pessoa': 'Informe uma Pessoa persistida com banco definido.'})
+        return state.db
+    # IDs explícitos conservam a API existente e pertencem ao banco do router.
+    return router.db_for_write(Pessoa)
+
+
 def _atualizar_projecao(pessoa, usuario_id, instante):
     # Atualização estreita, sem replay de outros campos ou signals de Pessoa.save.
-    if Pessoa.objects.filter(pk=pessoa.pk).update(usuario_id=usuario_id, atualizado_em=instante) != 1:
+    if Pessoa.objects.using(pessoa._state.db).filter(pk=pessoa.pk).update(usuario_id=usuario_id, atualizado_em=instante) != 1:
         raise ConflitoAssociacaoUsuario('Pessoa não encontrada durante a atualização.')
     pessoa.usuario_id = usuario_id
     pessoa.atualizado_em = instante
@@ -36,25 +52,29 @@ def _alterar(pessoa, usuario, operador, motivo, vinculo_esperado, origem):
     usuario_id = None if usuario is None else _pk(usuario, 'usuario')
     operador_id = _pk(operador, 'operador')
     esperado_id = None if vinculo_esperado is None else _pk(vinculo_esperado, 'vinculo_esperado')
+    alias = _alias_operacao(pessoa)
+    for valor, nome in ((pessoa, 'pessoa'), (usuario, 'usuario'),
+                        (operador, 'operador'), (vinculo_esperado, 'vinculo_esperado')):
+        _validar_alias(valor, nome, alias)
     if not isinstance(motivo, str) or not motivo.strip():
         raise ValidationError({'motivo': 'Informe o motivo da operação.'})
     if origem not in OrigemPessoaUsuarioVinculo.values:
         raise ValidationError({'origem': 'Origem inválida.'})
     try:
-        with transaction.atomic():
-            observado = Pessoa.objects.values_list('usuario_id', flat=True).get(pk=pessoa_id)
+        with transaction.atomic(using=alias):
+            observado = Pessoa.objects.using(alias).values_list('usuario_id', flat=True).get(pk=pessoa_id)
             ids = sorted({pk for pk in (observado, usuario_id, operador_id) if pk is not None})
             # Ordem única: Users por PK -> Pessoa -> vínculo. Releitura abaixo
             # impede adquirir um User adicional fora dessa ordem após uma corrida.
-            usuarios = {u.pk: u for u in get_user_model().objects.select_for_update().filter(pk__in=ids).order_by('pk')}
+            usuarios = {u.pk: u for u in get_user_model().objects.using(alias).select_for_update().filter(pk__in=ids).order_by('pk')}
             if len(usuarios) != len(ids):
                 raise ValidationError('User inexistente.')
             if not usuarios[operador_id].is_active:
                 raise ValidationError('O operador deve estar ativo.')
-            atual_pessoa = Pessoa.objects.select_for_update().get(pk=pessoa_id)
+            atual_pessoa = Pessoa.objects.using(alias).select_for_update().get(pk=pessoa_id)
             if atual_pessoa.usuario_id != observado:
                 raise ConflitoAssociacaoUsuario('A projeção mudou durante a operação; releia o estado.')
-            historico = PessoaUsuarioVinculo.objects.filter(pessoa_id=pessoa_id)
+            historico = PessoaUsuarioVinculo.objects.using(alias).filter(pessoa_id=pessoa_id)
             atual = historico.select_for_update().filter(fim__isnull=True).first()
             if atual is None:
                 if historico.exists() or observado is not None:
@@ -68,16 +88,16 @@ def _alterar(pessoa, usuario, operador, motivo, vinculo_esperado, origem):
             if atual is not None and esperado_id is None:
                 raise ConflitoAssociacaoUsuario('Informe o vínculo corrente esperado para alterar a associação.')
             if usuario_id is not None and (
-                Pessoa.objects.filter(usuario_id=usuario_id).exclude(pk=pessoa_id).exists()
-                or PessoaUsuarioVinculo.objects.filter(usuario_id=usuario_id, fim__isnull=True).exclude(pessoa_id=pessoa_id).exists()
+                Pessoa.objects.using(alias).filter(usuario_id=usuario_id).exclude(pk=pessoa_id).exists()
+                or PessoaUsuarioVinculo.objects.using(alias).filter(usuario_id=usuario_id, fim__isnull=True).exclude(pessoa_id=pessoa_id).exists()
             ):
                 raise ConflitoAssociacaoUsuario('User já associado a outra Pessoa.')
             instante = timezone.now()
             if atual is not None:
                 atual.fim = instante
                 atual.encerrado_por_id = operador_id
-                atual.save(update_fields=['fim', 'encerrado_por', 'updated_at'])
-            novo = PessoaUsuarioVinculo.objects.create(
+                atual.save(using=alias, update_fields=['fim', 'encerrado_por', 'updated_at'])
+            novo = PessoaUsuarioVinculo.objects.db_manager(alias).create(
                 pessoa=atual_pessoa, usuario_id=usuario_id, revisao=1 if atual is None else atual.revisao + 1,
                 inicio=instante, criado_por_id=operador_id, motivo=motivo, origem=origem,
             )
