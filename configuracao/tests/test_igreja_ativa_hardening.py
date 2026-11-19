@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -190,15 +194,7 @@ class IgrejaAtivaHardeningTests(TestCase):
     def test_departamento_vinculo_nao_concede_selecao_de_igreja(self):
         tipo = TipoPessoa.objects.create(nome='Membro Contexto')
         status = StatusPessoa.objects.create(nome='Ativo Contexto')
-        pessoa = Pessoa.objects.bulk_create([
-            Pessoa(
-                usuario=self.sem_escopo,
-                igreja=self.local,
-                nome='Pessoa Sem Escopo Geral',
-                tipo_pessoa=tipo,
-                status_pessoa=status,
-            )
-        ])[0]
+        pessoa = [criar_pessoa_com_usuario_coerente(usuario=self.sem_escopo, igreja=self.local, nome='Pessoa Sem Escopo Geral', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.local)._state.db))][0]
         departamento = Departamento.objects.filter(igreja=self.local).first()
         DepartamentoVinculo.objects.create(
             departamento=departamento,

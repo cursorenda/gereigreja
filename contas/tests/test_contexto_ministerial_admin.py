@@ -1,4 +1,5 @@
 """Regressões B5A: a atuação restringe a autorização administrativa existente."""
+from tests.support.pessoa_usuario import (associar_pessoa_usuario_coerente, criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from unittest.mock import patch
 
@@ -25,8 +26,7 @@ class ContextoMinisterialAdminTests(TestCase):
         transversal.TransversalSecurityTests.setUpTestData.__func__(cls)
         for role in (SECRETARIO_LOCAL, TESOUREIRO, LIDERANCA_SECRETARIA, LIDERANCA_FINANCEIRA):
             cls.user.groups.add(Group.objects.get_or_create(name=role)[0])
-        cls.person.usuario = cls.user
-        cls.person.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(cls.person, cls.user, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.person)._state.db))
         cls.target = get_user_model().objects.create_user(username='b5a-target', email='target@example.test')
         PerfilUsuario.objects.create(user=cls.target, ministerio=cls.ministerio)
 
@@ -331,11 +331,7 @@ class MinisterialBlockerFixTests(TestCase):
     def make_person(self, **kwargs):
         from secretaria.models import Membro
 
-        return Membro.objects.create(
-            igreja=kwargs.get('church', self.church), usuario=kwargs.get('user'),
-            email=kwargs.get('email', 'lgpd-safe@example.test'), nome='LGPD SAFE PERSON',
-            tipo_pessoa=self.person.tipo_pessoa, status_pessoa=self.person.status_pessoa,
-        )
+        return criar_pessoa_com_usuario_coerente(igreja=kwargs.get('church', self.church), usuario=kwargs.get('user'), email=kwargs.get('email', 'lgpd-safe@example.test'), nome='LGPD SAFE PERSON', tipo_pessoa=self.person.tipo_pessoa, status_pessoa=self.person.status_pessoa, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(kwargs.get('church', self.church))._state.db))
 
     def test_lgpd_prefers_direct_same_tenant_identity(self):
         direct = self.make_person(user=self.target, email='different@example.test')

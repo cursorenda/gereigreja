@@ -6,6 +6,7 @@ Cobre a especificacao:
 - Admin Ministerio: permitido apenas com igreja ativa Sede ou Independente valida
 - Admin Ministerio: negado para Regional, Congregacao, None, ou igreja fora do escopo
 """
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -213,15 +214,7 @@ class PodeAcessarFinanceiroTests(TestCase):
         )
         tipo_pessoa = TipoPessoa.objects.create(nome='Tipo Pessoa Sem Perfil')
         status_pessoa = StatusPessoa.objects.create(nome='Status Pessoa Sem Perfil')
-        Pessoa.objects.bulk_create([
-            Pessoa(
-                usuario=user,
-                igreja=igreja,
-                nome='Pessoa Vinculada Sem Perfil',
-                tipo_pessoa=tipo_pessoa,
-                status_pessoa=status_pessoa,
-            )
-        ])
+        [criar_pessoa_com_usuario_coerente(usuario=user, igreja=igreja, nome='Pessoa Vinculada Sem Perfil', tipo_pessoa=tipo_pessoa, status_pessoa=status_pessoa, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(igreja)._state.db))]
         pessoa = Pessoa.objects.get(usuario=user)
         user.refresh_from_db()
 

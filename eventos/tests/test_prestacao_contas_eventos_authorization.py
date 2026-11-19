@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -56,10 +60,7 @@ class PrestacaoContasEventosAuthorizationTests(TestCase):
         for grupo in grupos:
             user.groups.add(Group.objects.get_or_create(name=grupo)[0])
         if membro_em:
-            Membro.objects.create(
-                nome=f'Membro {username}', igreja=membro_em, usuario=user,
-                tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo,
-            )
+            criar_pessoa_com_usuario_coerente(nome=f'Membro {username}', igreja=membro_em, usuario=user, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(membro_em)._state.db))
         return user
 
     def _criar_lancamentos(self, igreja):

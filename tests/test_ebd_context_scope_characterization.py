@@ -2,6 +2,7 @@
 
 Não são criados tipos de Contexto de Atuação nem substituídas as policies.
 """
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from datetime import date, timedelta
 
@@ -80,7 +81,7 @@ class EBDContextScopeCharacterizationTests(TestCase):
         kind = TipoPessoa.objects.create(nome='CHAR MEMBER')
         status = StatusPessoa.objects.create(nome='CHAR ACTIVE')
         cls.cargo = Cargo.objects.create(nome='Professor EBD', is_ebd=True)
-        cls.teacher_person = Membro.objects.create(nome='CHAR TEACHER A', usuario=cls.teacher, igreja=cls.church_a, tipo_pessoa=kind, status_pessoa=status)
+        cls.teacher_person = criar_pessoa_com_usuario_coerente(nome='CHAR TEACHER A', usuario=cls.teacher, igreja=cls.church_a, tipo_pessoa=kind, status_pessoa=status, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.church_a)._state.db))
         cls.teacher_b_person = Membro.objects.create(nome='CHAR TEACHER B', igreja=cls.church_b, tipo_pessoa=kind, status_pessoa=status)
         cls.foreign_teacher_person = Membro.objects.create(nome='FOREIGN TEACHER', igreja=cls.foreign_church, tipo_pessoa=kind, status_pessoa=status)
         for person in (cls.teacher_person, cls.teacher_b_person, cls.foreign_teacher_person):

@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date
 
 from django.contrib.auth import get_user_model
@@ -27,20 +31,8 @@ class UsuarioTemDepartamentoAtivoTagTests(TestCase):
         )
         tipo = TipoPessoa.objects.create(nome='Membro Tag Departamento')
         status = StatusPessoa.objects.create(nome='Ativo Tag Departamento')
-        self.pessoa = Pessoa.objects.create(
-            usuario=self.user,
-            igreja=self.igreja,
-            nome='Pessoa Tag Departamento',
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
-        self.outra_pessoa = Pessoa.objects.create(
-            usuario=self.outro_user,
-            igreja=self.igreja,
-            nome='Outra Pessoa Tag Departamento',
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
+        self.pessoa = criar_pessoa_com_usuario_coerente(usuario=self.user, igreja=self.igreja, nome='Pessoa Tag Departamento', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
+        self.outra_pessoa = criar_pessoa_com_usuario_coerente(usuario=self.outro_user, igreja=self.igreja, nome='Outra Pessoa Tag Departamento', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
         self.departamento = Departamento.objects.get(igreja=self.igreja, codigo_interno='MISSOES')
         self.outro_departamento = Departamento.objects.get(igreja=self.igreja, codigo_interno='ASSISTENCIA')
 

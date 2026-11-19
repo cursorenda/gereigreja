@@ -1,3 +1,6 @@
+from tests.support.pessoa_usuario import (
+    forcar_divergencia_pessoa_usuario_para_teste,
+)
 import json
 from io import StringIO
 
@@ -13,6 +16,7 @@ from secretaria.services_baseline_pessoa_usuario import registrar_baseline_pesso
 
 
 class BaselinePessoaUsuarioCommandTests(PastoralTransitionFixture, TestCase):
+    person = PastoralTransitionFixture.person_legacy
     def run_command(self, *args):
         output = StringIO()
         call_command('baseline_pessoa_usuario', *args, stdout=output)
@@ -50,7 +54,7 @@ class BaselinePessoaUsuarioCommandTests(PastoralTransitionFixture, TestCase):
 
     def test_projection_conflict_reported(self):
         registrar_baseline_pessoa_usuario(self.pessoa, self.owner, 'Inicial')
-        Pessoa.objects.filter(pk=self.pessoa.pk).update(usuario=None)
+        forcar_divergencia_pessoa_usuario_para_teste(Pessoa.objects.get(pk=self.pessoa.pk), usuario=None)
         output = self.run_command('--pessoa-id', str(self.pessoa.pk))
         self.assertIn('PROJECTION_CONFLICT', output)
 
@@ -117,6 +121,7 @@ class BaselinePessoaUsuarioCommandTests(PastoralTransitionFixture, TestCase):
 
 
 class BaselineOutputP2Tests(PastoralTransitionFixture, TestCase):
+    person = PastoralTransitionFixture.person_legacy
     def dry_run(self, *, operator=False, fmt='json'):
         models = (Pessoa, PessoaUsuarioVinculo, get_user_model(), get_user_model().groups.through,
                   PerfilUsuario, PerfilUsuario.igrejas_permitidas.through)

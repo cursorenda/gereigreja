@@ -1,3 +1,8 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    criar_pessoa_legada_sem_historico_para_teste,
+    forcar_divergencia_pessoa_usuario_para_teste,
+)
 from io import StringIO
 from unittest.mock import patch
 
@@ -32,8 +37,8 @@ class BuilderW2Tests(TestCase):
         return preparar_vinculos_contextos(**args)
 
     def person(self, user=None):
-        return Pessoa.objects.create(nome='Pessoa explicitamente indicada', igreja=self.church,
-                                     usuario=user, tipo_pessoa=self.person_type, status_pessoa=self.person_status)
+        """Fixture deliberadamente sem histórico para validar caminhos W2."""
+        return criar_pessoa_legada_sem_historico_para_teste(nome='Pessoa explicitamente indicada', igreja=self.church, usuario=user, tipo_pessoa=self.person_type, status_pessoa=self.person_status, modelo=Pessoa)
 
     def snapshot(self):
         models = (Pessoa, PessoaUsuarioVinculo, PerfilUsuario, PerfilUsuario.igrejas_permitidas.through,
@@ -75,7 +80,7 @@ class BuilderW2Tests(TestCase):
         self.build()
         person = Pessoa.objects.get(usuario=self.user)
         other = get_user_model().objects.create_user(username='w2-divergent-projection')
-        Pessoa.objects.filter(pk=person.pk).update(usuario=other)
+        forcar_divergencia_pessoa_usuario_para_teste(Pessoa.objects.get(pk=person.pk), usuario=other)
         before = self.snapshot()
         with self.assertRaises(ValidationError):
             self.build(usuario=other, pessoa=person)
@@ -174,11 +179,7 @@ class ControlledEnvironmentsW2Tests(TestCase):
         ministry = Ministerio.objects.create(nome_fantasia=MINISTERIO_NOME, administrador_principal=owner, ativo=True)
         user = get_user_model().objects.create_user(username='membro_local_teste')
         from secretaria.models import TipoPessoa, StatusPessoa
-        person = Pessoa.objects.create(
-            usuario=user, nome='Fixture legada', igreja=Igreja.objects.get(ministerio=ministry),
-            tipo_pessoa=TipoPessoa.objects.create(nome='Legacy W2'),
-            status_pessoa=StatusPessoa.objects.create(nome='Legacy W2'),
-        )
+        person = criar_pessoa_legada_sem_historico_para_teste(usuario=user, nome='Fixture legada', igreja=Igreja.objects.get(ministerio=ministry), tipo_pessoa=TipoPessoa.objects.create(nome='Legacy W2'), status_pessoa=StatusPessoa.objects.create(nome='Legacy W2'), modelo=Pessoa)
         before_user = person.usuario_id
         before = list(Pessoa.objects.values())
         with self.assertRaisesMessage(CommandError, 'baseline controlado necessário'):
@@ -195,13 +196,13 @@ class ControlledEnvironmentsW2Tests(TestCase):
         user = get_user_model().objects.create_user(username='membro_local_teste')
         other = get_user_model().objects.create_user(username='w2-corrupt-history-user')
         from secretaria.models import TipoPessoa, StatusPessoa
-        person = Pessoa.objects.create(
-            usuario=user, nome='Fixture divergente', igreja=Igreja.objects.get(ministerio=ministry),
+        person = criar_pessoa_com_usuario_coerente(
+            usuario=other, operador=owner, nome='Fixture divergente',
+            igreja=Igreja.objects.get(ministerio=ministry),
             tipo_pessoa=TipoPessoa.objects.create(nome='Divergent W2'),
             status_pessoa=StatusPessoa.objects.create(nome='Divergent W2'),
         )
-        PessoaUsuarioVinculo.objects.create(pessoa=person, usuario=other, revisao=1,
-                                            criado_por=owner, motivo='Fixture de divergência')
+        forcar_divergencia_pessoa_usuario_para_teste(person, user)
         people = list(Pessoa.objects.values())
         history = list(PessoaUsuarioVinculo.objects.values())
         with self.assertRaisesMessage(CommandError, 'Projeção e vínculo corrente divergem'):

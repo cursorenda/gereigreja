@@ -515,6 +515,36 @@ A arquitetura foi preparada para suportar:
 
 ---
 
+## Fixtures Pessoa/User e estados deliberados
+
+O suporte canônico está em `tests/support/pessoa_usuario.py`, exclusivamente para
+testes. Fixtures normais usam `criar_pessoa_com_usuario_coerente`: criam Pessoa
+sem conta e associam pelo serviço central, com operador explícito, histórico real
+e origem `MAINTENANCE`. Não existe origem `TEST` no domínio. O ator técnico de
+fixture tem senha inutilizável e nenhum grupo, permissão ou perfil; não é o
+beneficiário escolhido implicitamente como autor.
+
+Transições posteriores usam `associar_pessoa_usuario_coerente`. Pessoa sem User
+pode continuar sem histórico até a primeira operação deliberada. Bulk sem User
+permanece permitido; fixtures normais não usam bulk para criar associações.
+
+Testes de baseline/fail-closed usam o helper explicitamente legado, sem histórico.
+Testes de projeção divergente usam o helper de corrupção, que exige histórico
+prévio. Esses bypasses ficam confinados ao suporte test-only e não podem ser
+importados pelo produto. Não há flag global `TESTING` ou contexto para desligar
+segurança. Os testes de internals do serviço podem construir histórico inválido
+deliberadamente, com a finalidade explícita no teste.
+
+Os helpers respeitam o alias da Pessoa e exigem objetos User/operador compatíveis.
+Também os helpers especiais recebem User por objeto, nunca por ID isolado.
+Os testes multi-db usam `core.settings_test_multidb`; identidade não é transportada
+entre aliases por PK. Testes históricos continuam usando models renderizados por
+`apps.get_model`, sem aplicar retroativamente os métodos do model atual.
+
+Esta preparação não ativa guards de save/queryset/bulk/raw nem altera `SET_NULL`.
+O contrato futuro de carga e restore está em
+[Usuários](../apps/09-Usuarios.md#carga-raw-e-restore-pessoausuário--contrato-futuro).
+
 # 27. Princípios Finais
 
 A qualidade do GereIgreja depende da confiabilidade de sua suíte de testes.

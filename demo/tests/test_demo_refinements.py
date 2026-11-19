@@ -1,4 +1,5 @@
 """Fase 2C: atuação visível, ações docentes e dados comerciais determinísticos."""
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from io import StringIO
 import re
@@ -222,8 +223,6 @@ class DemoRefinementTests(TestCase):
         collaborator = get_user_model().objects.create_user(username='neutral-collaborator')
         profile = PerfilUsuario.objects.create(user=collaborator, ministerio=self.church.ministerio)
         profile.igrejas_permitidas.add(self.church)
-        person = Pessoa.objects.create(usuario=collaborator, igreja=self.church, nome='Colaborador',
-                                       tipo_pessoa=self.user.membro_secretaria.tipo_pessoa,
-                                       status_pessoa=self.user.membro_secretaria.status_pessoa)
+        person = criar_pessoa_com_usuario_coerente(usuario=collaborator, igreja=self.church, nome='Colaborador', tipo_pessoa=self.user.membro_secretaria.tipo_pessoa, status_pessoa=self.user.membro_secretaria.status_pessoa, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.church)._state.db))
         self.own.membros.add(person.pk)
         self.assertNotIn('professor-ebd', {ctx.tipo for ctx in resolver_contextos_atuacao(collaborator)})

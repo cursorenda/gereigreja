@@ -395,6 +395,38 @@ em operação separada; nenhuma ferramenta deve criá-lo automaticamente. Esta
 aposentadoria não aplica baseline real nem ativa guards globais. Não foi criada
 CLI substituta.
 
+### Carga raw e restore Pessoa/Usuário — contrato futuro
+
+A política escolhida para a próxima fase é `BLOCK_PERSON_USER_RAW`: carga raw
+operacional comum de registros Pessoa ou Membro não será aceita, inclusive quando
+`usuario` vier nulo, pois sobrescrever uma Pessoa existente poderia desfazer uma
+associação. Novas Pessoas e alterações de associação usam os fluxos suportados e
+o serviço central. Esta barreira ainda **não está implementada** na G1.
+
+O deserializador Django chama `Model.save_base(..., raw=True)` diretamente e
+contorna `Pessoa.save`. O signal conserva como sender o modelo de origem:
+`Pessoa` ou o proxy `Membro`. A futura barreira suplementar de `pre_save(raw=True)`
+deverá cobrir ambos; não será a defesa principal contra update/bulk/Collector.
+Models históricos renderizados por migrations não são os modelos atuais e não
+devem receber retroativamente essa política.
+
+Restore integral confiável é operação distinta, com autorização e alvo explícitos,
+backup com procedência/integridade verificadas, schema e versão compatíveis,
+janela isolada sem writers concorrentes e validação conjunta de User, Pessoa,
+histórico, autoria e tenants antes da reabertura. Exige ensaio de recuperação em
+ambiente isolado. Não é `loaddata` comum nem uma flag global de bypass. O futuro
+procedimento dedicado deverá definir também como tratar snapshots anteriores ao
+histórico, sem fabricar revisões ou baseline automaticamente. Nenhum procedimento
+de restore novo é implementado nesta fase.
+
+`converter_dump` converte campos de JSON, consulta/cria TipoPessoa e StatusPessoa,
+preserva os demais campos (incluindo `usuario`) e recomenda `loaddata`; não executa
+a carga. Sua saída não prova coerência Pessoa/User. Backups JSON existentes usam
+serialização/dumpdata e também não são, por si só, um procedimento validado de
+restore integral. Recomendações antigas de `loaddata` não autorizam contornar o
+contrato futuro; deverão ser adequadas antes de ativar a barreira. Na auditoria G1
+não foram encontradas fixtures serializadas versionadas Pessoa/Membro com User.
+
 ### Preparação reutilizável de vínculos de showcase/QA
 
 `contas.services_contextos.preparar_vinculos_contextos` prepara fontes canônicas

@@ -1,4 +1,5 @@
 """Caracteriza o escopo legado do helper financeiro sem alterar sua semântica."""
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from unittest.mock import patch
 
@@ -41,13 +42,7 @@ class FinanceScopeCharacterizationTests(TestCase):
     def _criar_usuario_com_membro(self, username, grupo=None):
         user = User.objects.create_user(username=username, password='senha123')
         PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
-        Membro.objects.create(
-            nome=f'Membro {username}',
-            igreja=self.igreja_a,
-            usuario=user,
-            tipo_pessoa=self.tipo_membro,
-            status_pessoa=self.status_ativo,
-        )
+        criar_pessoa_com_usuario_coerente(nome=f'Membro {username}', igreja=self.igreja_a, usuario=user, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja_a)._state.db))
         if grupo:
             user.groups.add(Group.objects.get_or_create(name=grupo)[0])
         return user

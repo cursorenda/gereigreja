@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import timedelta
 from collections import Counter
 import re
@@ -236,10 +240,7 @@ class ChamadaPresencaFluxoTest(TestCase):
         tipo, _ = TipoPessoa.objects.get_or_create(nome='Membro')
         status, _ = StatusPessoa.objects.get_or_create(nome='Ativo')
         with patch('secretaria.models.StatusHistorico.objects.create'):
-            membro = Membro.objects.create(
-                nome='Professor EBD', igreja=self.igreja, usuario=professor_user,
-                tipo_pessoa=tipo, status_pessoa=status,
-            )
+            membro = criar_pessoa_com_usuario_coerente(nome='Professor EBD', igreja=self.igreja, usuario=professor_user, tipo_pessoa=tipo, status_pessoa=status, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
         cargo = Cargo.objects.create(nome='Professor EBD', is_ebd=True)
         MembroCargo.objects.create(membro=membro, cargo=cargo, data_inicio=timezone.localdate())
         turma_do_professor.membros.add(membro)

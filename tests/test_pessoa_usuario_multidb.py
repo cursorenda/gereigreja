@@ -1,3 +1,6 @@
+from tests.support.pessoa_usuario import (
+    forcar_divergencia_pessoa_usuario_para_teste,
+)
 from unittest import skipUnless
 from unittest.mock import patch
 
@@ -146,7 +149,7 @@ class PessoaUsuarioMultiDBTests(TestCase):
 
     def test_secondary_divergent_projection_fails_closed(self):
         self.associate()
-        Pessoa.objects.using('secondary').filter(pk=self.person.pk).update(usuario=self.other)
+        forcar_divergencia_pessoa_usuario_para_teste(Pessoa.objects.using('secondary').get(pk=self.person.pk), usuario=self.other)
         before = self.snapshot()
         with self.assertRaises(ConflitoAssociacaoUsuario):
             self.associate()

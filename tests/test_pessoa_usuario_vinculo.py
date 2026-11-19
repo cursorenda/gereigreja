@@ -1,3 +1,6 @@
+from tests.support.pessoa_usuario import (
+    forcar_divergencia_pessoa_usuario_para_teste,
+)
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -16,6 +19,7 @@ from secretaria.services_pessoa_usuario import (
 
 
 class PessoaUsuarioVinculoTests(PastoralTransitionFixture, TestCase):
+    person = PastoralTransitionFixture.person_legacy
     def setUp(self):
         super().setUp()
         self.persona = self.person()
@@ -204,7 +208,7 @@ class PessoaUsuarioVinculoTests(PastoralTransitionFixture, TestCase):
 
     def test_projection_drift_is_not_repaired(self):
         first = self.associate()
-        Pessoa.objects.filter(pk=self.persona.pk).update(usuario=None)
+        forcar_divergencia_pessoa_usuario_para_teste(Pessoa.objects.get(pk=self.persona.pk), usuario=None)
         with self.assertRaises(ConflitoAssociacaoUsuario):
             self.associate(self.u2, first)
         first.refresh_from_db()

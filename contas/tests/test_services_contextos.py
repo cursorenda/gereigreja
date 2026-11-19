@@ -1,4 +1,5 @@
 """Vínculos de showcase alimentam o resolver e o seletor reais, sem bypass."""
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from datetime import timedelta
 
@@ -133,8 +134,7 @@ class ContextShowcaseBuilderTests(TestCase):
         self.assertEqual(profile.ministerio_id, foreign.pk)
         profile.ministerio = self.ministry
         profile.save(update_fields=['ministerio'])
-        person = Pessoa.objects.create(usuario=self.user, igreja=foreign_church, nome='Foreign identity',
-                                       tipo_pessoa=self.person_type, status_pessoa=self.person_status)
+        person = criar_pessoa_com_usuario_coerente(usuario=self.user, igreja=foreign_church, nome='Foreign identity', tipo_pessoa=self.person_type, status_pessoa=self.person_status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(foreign_church)._state.db))
         with self.assertRaises(ValidationError):
             self.build()
         person.refresh_from_db()

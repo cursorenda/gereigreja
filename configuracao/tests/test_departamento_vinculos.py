@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from threading import Barrier
@@ -360,8 +364,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
         self.assertEqual(DepartamentoVinculo.objects.count(), 1)
 
     def test_pastor_com_pessoa_em_igreja_nao_permitida_opera_apenas_igreja_do_perfil(self):
-        self.membro_b.usuario = self.pastor
-        self.membro_b.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.membro_b, self.pastor, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_b)._state.db))
         self.secretario.perfil.igrejas_permitidas.add(self.igreja_b)
         DepartamentoVinculoService.adicionar(
             departamento=self.departamento_b,
@@ -387,8 +390,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
 
     def test_secretario_sem_igreja_permitida_nao_opera_igreja_da_pessoa(self):
         self.secretario.perfil.igrejas_permitidas.clear()
-        self.membro_b.usuario = self.secretario
-        self.membro_b.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.membro_b, self.secretario, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_b)._state.db))
 
         _login_com_contexto(self.client, self.secretario)
 
@@ -398,8 +400,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
         self.assertFalse(DepartamentoVinculo.objects.filter(departamento=self.departamento_b).exists())
 
     def test_igreja_da_pessoa_e_vinculo_nao_ampliam_escopo_quando_igreja_b_nao_e_permitida(self):
-        self.membro_b.usuario = self.pastor
-        self.membro_b.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.membro_b, self.pastor, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_b)._state.db))
         self.secretario.perfil.igrejas_permitidas.add(self.igreja_b)
         DepartamentoVinculoService.adicionar(
             departamento=self.departamento_b,
@@ -415,8 +416,7 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
 
     def test_pastor_com_igreja_b_expressamente_permitida_pode_operar_nela(self):
         self.pastor.perfil.igrejas_permitidas.add(self.igreja_b)
-        self.membro_b.usuario = self.pastor
-        self.membro_b.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.membro_b, self.pastor, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_b)._state.db))
 
         _login_com_contexto(self.client, self.pastor, igreja=self.igreja_b)
         response = self.client.get(self.url, {'igreja_id': self.igreja_b.pk})

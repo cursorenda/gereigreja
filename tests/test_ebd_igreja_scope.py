@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date, timedelta
 
 from django.contrib.auth.models import Group, User
@@ -78,20 +82,8 @@ class EBDIgrejaScopeTestCase(TestCase):
         cls.professor_central_user = User.objects.create_user(username='prof_central', password='senha123')
         cls.professor_setor_user = User.objects.create_user(username='prof_setor', password='senha123')
 
-        cls.professor_central = Membro.objects.create(
-            nome='Professor Central',
-            igreja=cls.igreja_central,
-            tipo_pessoa=cls.tipo_membro,
-            status_pessoa=cls.status_ativo,
-            usuario=cls.professor_central_user,
-        )
-        cls.professor_setor = Membro.objects.create(
-            nome='Professor Setor',
-            igreja=cls.igreja_setor,
-            tipo_pessoa=cls.tipo_membro,
-            status_pessoa=cls.status_ativo,
-            usuario=cls.professor_setor_user,
-        )
+        cls.professor_central = criar_pessoa_com_usuario_coerente(nome='Professor Central', igreja=cls.igreja_central, tipo_pessoa=cls.tipo_membro, status_pessoa=cls.status_ativo, usuario=cls.professor_central_user, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.igreja_central)._state.db))
+        cls.professor_setor = criar_pessoa_com_usuario_coerente(nome='Professor Setor', igreja=cls.igreja_setor, tipo_pessoa=cls.tipo_membro, status_pessoa=cls.status_ativo, usuario=cls.professor_setor_user, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.igreja_setor)._state.db))
         MembroCargo.objects.create(
             membro=cls.professor_central,
             cargo=cls.cargo_professor,
@@ -362,13 +354,7 @@ class EBDIgrejaScopeTestCase(TestCase):
             email='aluno_hub@teste.com',
         )
         PerfilUsuario.objects.create(user=usuario_aluno, ministerio=self.ministerio)
-        membro_aluno = Membro.objects.create(
-            nome='Aluno Hub',
-            igreja=self.igreja_central,
-            tipo_pessoa=self.tipo_membro,
-            status_pessoa=self.status_ativo,
-            usuario=usuario_aluno,
-        )
+        membro_aluno = criar_pessoa_com_usuario_coerente(nome='Aluno Hub', igreja=self.igreja_central, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo, usuario=usuario_aluno, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja_central)._state.db))
         cadastro = CadastroAluno.objects.create(
             pessoa=membro_aluno,
             igreja=self.igreja_central,

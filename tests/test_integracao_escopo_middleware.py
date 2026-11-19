@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.http import HttpResponse
@@ -81,13 +85,7 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
             user=self.usuario_responsavel_a,
             ministerio=self.ministerio,
         )
-        Membro.objects.create(
-            nome="Responsavel Igreja A",
-            igreja=self.igreja_a,
-            tipo_pessoa=self.tipo_membro,
-            status_pessoa=self.status_ativo,
-            usuario=self.usuario_responsavel_a,
-        )
+        criar_pessoa_com_usuario_coerente(nome="Responsavel Igreja A", igreja=self.igreja_a, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo, usuario=self.usuario_responsavel_a, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja_a)._state.db))
 
         agora = timezone.now()
         self.evento_a = Evento.objects.create(

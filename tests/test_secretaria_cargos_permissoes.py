@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date
 
 from django.contrib.auth import get_user_model
@@ -25,13 +29,7 @@ class CargoPermissaoSignalsTest(TestCase):
         self.tipo = TipoPessoa.objects.create(nome='Membro')
         self.status = StatusPessoa.objects.create(nome='Ativo')
         self.grupo = Group.objects.create(name='Grupo Cargo Teste')
-        self.membro = Membro.objects.create(
-            nome='Membro Teste',
-            igreja=self.igreja,
-            tipo_pessoa=self.tipo,
-            status_pessoa=self.status,
-            usuario=self.usuario,
-        )
+        self.membro = criar_pessoa_com_usuario_coerente(nome='Membro Teste', igreja=self.igreja, tipo_pessoa=self.tipo, status_pessoa=self.status, usuario=self.usuario, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
 
     def test_adiciona_grupo_quando_cargo_ativo_e_criado(self):
         cargo = Cargo.objects.create(nome='Cargo Ativo', grupo_permissao=self.grupo)

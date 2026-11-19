@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 import os
 import tempfile
 from types import SimpleNamespace
@@ -86,10 +90,7 @@ class ImportacaoPessoasTest(TestCase):
 
     def test_importacao_atualiza_existente(self):
         usuario_vinculado = User.objects.create_user(username='membro-vinculado')
-        Pessoa.objects.create(
-            cpf="123.456.789-09", nome="Antigo", igreja=self.igreja,
-            status_pessoa=self.status, tipo_pessoa=self.tipo, usuario=usuario_vinculado,
-        )
+        criar_pessoa_com_usuario_coerente(cpf="123.456.789-09", nome="Antigo", igreja=self.igreja, status_pessoa=self.status, tipo_pessoa=self.tipo, usuario=usuario_vinculado, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
         dados = [
             ["123.456.789-09", "Novo Nome", "Pai", "Mãe", "01/01/1990", "M", "Central", "Ativo", "Membro",
              "Rua B", "200", "BairroY", "CidadeY", "SP", "(11) 98888-8888", "novo@teste.com"]

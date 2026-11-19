@@ -1,4 +1,5 @@
 """5C2: Departamento é atuação pessoal de leitura, nunca uma concessão."""
+from tests.support.pessoa_usuario import (associar_pessoa_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from datetime import timedelta
 
@@ -152,7 +153,7 @@ class ContextoDepartamentoTests(TestCase):
 
     def test_user_person_unlink_invalidates_session(self):
         self.activate()
-        Pessoa.objects.filter(pk=self.person_a.pk).update(usuario=None)
+        associar_pessoa_usuario_coerente(Pessoa.objects.get(pk=self.person_a.pk), None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Pessoa.objects.get(pk=self.person_a.pk))._state.db))
         self.assertEqual(self.client.get(self.hub()).status_code, 404)
         self.assertNotIn('contexto_atuacao', self.client.session)
 

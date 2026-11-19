@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import timedelta
 
 from django.core.exceptions import ValidationError
@@ -67,7 +71,7 @@ class ReconciliacaoPastoralTests(PastoralTransitionFixture, TestCase):
 
     def test_snapshot_does_not_follow_user_reassignment(self):
         record = self.identidade(usuario_confirmado=self.user)
-        Pessoa.objects.filter(pk=self.pessoa.pk).update(usuario=None)
+        associar_pessoa_usuario_coerente(Pessoa.objects.get(pk=self.pessoa.pk), None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Pessoa.objects.get(pk=self.pessoa.pk))._state.db))
         record.refresh_from_db()
         self.assertEqual(record.usuario_confirmado_id, self.user.pk)
         self.assertIsNone(record.pessoa.usuario_id)

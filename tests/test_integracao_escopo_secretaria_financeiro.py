@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -188,8 +192,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
             user=usuario_alvo,
             ministerio=self.ministerio,
         )
-        self.membro_a.usuario = usuario_alvo
-        self.membro_a.save(update_fields=["usuario"])
+        associar_pessoa_usuario_coerente(self.membro_a, usuario_alvo, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_a)._state.db))
 
         self.client.force_login(self.usuario_secretaria)
         self._ativar_contexto(self.usuario_secretaria, 'secretario-local', self.igreja_a)
@@ -212,8 +215,7 @@ class EscopoSecretariaFinanceiroIntegracaoTest(TestCase):
             user=usuario_alvo,
             ministerio=self.ministerio,
         )
-        self.membro_a.usuario = usuario_alvo
-        self.membro_a.save(update_fields=["usuario"])
+        associar_pessoa_usuario_coerente(self.membro_a, usuario_alvo, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_a)._state.db))
 
         self.client.force_login(self.usuario_secretaria)
         self._ativar_contexto(self.usuario_secretaria, 'secretario-local', self.igreja_a)

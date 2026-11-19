@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
@@ -148,13 +152,7 @@ class FinanceAuthorizationScopeTest(TestCase):
         user = self._create_user_with_profile('member-without-scope-finance-auth')
         tipo_pessoa = TipoPessoa.objects.create(nome='Membro Finance Authorization')
         status_pessoa = StatusPessoa.objects.create(nome='Ativo Finance Authorization')
-        Membro.objects.create(
-            nome='Membro sem escopo financeiro',
-            usuario=user,
-            igreja=self.sede_a,
-            tipo_pessoa=tipo_pessoa,
-            status_pessoa=status_pessoa,
-        )
+        criar_pessoa_com_usuario_coerente(nome='Membro sem escopo financeiro', usuario=user, igreja=self.sede_a, tipo_pessoa=tipo_pessoa, status_pessoa=status_pessoa, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.sede_a)._state.db))
 
         self._assert_read_and_write_scope(user, self.ministerio_m1, [])
 

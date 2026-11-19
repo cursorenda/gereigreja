@@ -1,3 +1,8 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import timedelta
 from decimal import Decimal
 import re
@@ -67,14 +72,7 @@ class PortalMembroContextoTests(TestCase):
         self.ativar_contexto_membro(igreja_ativa=self.igreja_b)
 
     def criar_pessoa(self, nome, *, igreja, usuario=None, email=None):
-        return Membro.objects.create(
-            nome=nome,
-            igreja=igreja,
-            tipo_pessoa=self.tipo_pessoa,
-            status_pessoa=self.status_pessoa,
-            usuario=usuario,
-            email=email,
-        )
+        return criar_pessoa_com_usuario_coerente(nome=nome, igreja=igreja, tipo_pessoa=self.tipo_pessoa, status_pessoa=self.status_pessoa, usuario=usuario, email=email, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(igreja)._state.db))
 
     def ativar_contexto_membro(self, *, igreja_ativa=None):
         session = self.client.session
@@ -188,8 +186,7 @@ class PortalMembroContextoTests(TestCase):
     def test_fallback_unico_e_limitado_ao_ministerio_do_contexto(self):
         self.user.email = 'fallback@example.test'
         self.user.save(update_fields=['email'])
-        self.pessoa.usuario = None
-        self.pessoa.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.pessoa, None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.pessoa)._state.db))
         pessoa_fallback = self.criar_pessoa(
             'Pessoa importada',
             igreja=self.igreja_a,
@@ -209,8 +206,7 @@ class PortalMembroContextoTests(TestCase):
     def test_fallback_ambiguo_ou_em_outro_ministerio_mostra_portal_reduzido(self):
         self.user.email = 'fallback@example.test'
         self.user.save(update_fields=['email'])
-        self.pessoa.usuario = None
-        self.pessoa.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.pessoa, None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.pessoa)._state.db))
         self.criar_pessoa('Pessoa importada A', igreja=self.igreja_a, email=self.user.email)
         self.criar_pessoa('Pessoa importada B', igreja=self.igreja_b, email=self.user.email)
 
@@ -259,8 +255,7 @@ class PortalMembroContextoTests(TestCase):
             {'source': 'linked', 'pessoa_id': self.pessoa.pk},
         )
 
-        self.pessoa.usuario = None
-        self.pessoa.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.pessoa, None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.pessoa)._state.db))
         self.user.email = self.pessoa.email
         self.user.save(update_fields=['email'])
 

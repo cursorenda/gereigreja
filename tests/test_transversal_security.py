@@ -1,4 +1,5 @@
 """Regressões dos blockers D1–D5, sem ampliar o catálogo de atuações."""
+from tests.support.pessoa_usuario import (associar_pessoa_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from unittest.mock import patch
 
@@ -252,8 +253,7 @@ class TransversalSecurityTests(TestCase):
         target = get_user_model().objects.create_user(username='security-conflicting')
         PerfilUsuario.objects.create(user=target, ministerio=self.ministerio)
         pessoa = Membro.objects.get(pk=self.foreign_person.pk)
-        pessoa.usuario = target
-        pessoa.save()
+        associar_pessoa_usuario_coerente(pessoa, target, operador=operador_tecnico_pessoa_usuario_para_teste(using=(pessoa)._state.db))
         group = Group.objects.get(name=ADMIN_MINISTERIO)
         for url in (
             reverse('configuracao:perfil_usuario', args=[target.pk]),

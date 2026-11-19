@@ -1,4 +1,5 @@
 """Propriedade estrutural, visita pública e histórico são identidades distintas."""
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 from io import StringIO
 from unittest.mock import patch
 
@@ -161,8 +162,7 @@ class TechnicalDemoOwnerTests(TestCase):
             self.populate()
         profile.delete()
         person = Pessoa.objects.get(usuario=self.public)
-        Pessoa.objects.create(usuario=self.owner, igreja=person.igreja, nome='Identidade incompatível',
-                              tipo_pessoa=person.tipo_pessoa, status_pessoa=person.status_pessoa)
+        criar_pessoa_com_usuario_coerente(usuario=self.owner, igreja=person.igreja, nome='Identidade incompatível', tipo_pessoa=person.tipo_pessoa, status_pessoa=person.status_pessoa, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(person.igreja)._state.db))
         with self.assertRaises(ValidationError):
             self.populate()
 

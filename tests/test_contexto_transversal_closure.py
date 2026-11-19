@@ -1,4 +1,5 @@
 """5C1: regressões de escapes entre atuações, escopo e identidade pessoal."""
+from tests.support.pessoa_usuario import (associar_pessoa_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from unittest.mock import patch
 
@@ -374,7 +375,8 @@ class ContextoTransversalClosureTests(TestCase):
         self.assertNotContains(response, self.foreign_person.nome)
 
     def unlink_and_set_email(self):
-        Membro.objects.filter(pk=self.person_a.pk).update(usuario=None, email='')
+        associar_pessoa_usuario_coerente(Membro.objects.get(pk=self.person_a.pk), None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Membro.objects.get(pk=self.person_a.pk))._state.db))
+        Membro.objects.filter(pk=self.person_a.pk).update(email='')
         self.user.email = 'audit-fallback@example.invalid'
         self.user.save(update_fields=['email'])
 
@@ -396,12 +398,12 @@ class ContextoTransversalClosureTests(TestCase):
         self.assertIsNone(self.client.get(reverse('contas:exportar_dados_json')).json()['membro'])
         Membro.objects.filter(pk=self.person_a.pk).update(email='')
         other = get_user_model().objects.create_user(username='audit-other-person')
-        Membro.objects.filter(pk=self.person_b.pk).update(usuario=other)
+        associar_pessoa_usuario_coerente(Membro.objects.get(pk=self.person_b.pk), other, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Membro.objects.get(pk=self.person_b.pk))._state.db))
         self.assertIsNone(self.client.get(reverse('contas:exportar_dados_json')).json()['membro'])
 
     def test_lgpd_foreign_direct_link_blocks_same_tenant_email_fallback(self):
         self.unlink_and_set_email()
-        Membro.objects.filter(pk=self.foreign_person.pk).update(usuario=self.user)
+        associar_pessoa_usuario_coerente(Membro.objects.get(pk=self.foreign_person.pk), self.user, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Membro.objects.get(pk=self.foreign_person.pk))._state.db))
         Membro.objects.filter(pk=self.person_b.pk).update(email=self.user.email)
         self.assertIsNone(self.client.get(reverse('contas:exportar_dados_json')).json()['membro'])
 

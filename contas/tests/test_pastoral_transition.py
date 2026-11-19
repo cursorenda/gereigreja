@@ -1,3 +1,9 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    criar_pessoa_com_usuario_coerente,
+    criar_pessoa_legada_sem_historico_para_teste,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from dataclasses import FrozenInstanceError, asdict
 from datetime import date
 from unittest.mock import patch
@@ -35,7 +41,11 @@ class PastoralTransitionFixture:
         self.module = self.enterContext(patch('contas.page_permissions.usuario_pode_usar_modulo', return_value=True))
 
     def person(self, user=None, church=None):
-        return Pessoa.objects.create(
+        return criar_pessoa_com_usuario_coerente(usuario=user, igreja=church or self.a, nome='Nome privado não imprimir', tipo_pessoa=self.tipo, status_pessoa=self.status, modelo=Pessoa, operador=self.owner)
+
+    def person_legacy(self, user=None, church=None):
+        """Estado sem histórico necessário aos testes de baseline/serviço/W1."""
+        return criar_pessoa_legada_sem_historico_para_teste(
             usuario=user, igreja=church or self.a, nome='Nome privado não imprimir',
             tipo_pessoa=self.tipo, status_pessoa=self.status,
         )
@@ -174,8 +184,7 @@ class PastoralTransitionComparatorTests(PastoralTransitionFixture, TestCase):
         self.assertEqual(self.compare().legacy_church_ids, ())
 
     def test_president_does_not_expand_descendants(self):
-        self.pessoa.usuario = self.owner
-        self.pessoa.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.pessoa, self.owner, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.pessoa)._state.db))
         self.owner.groups.add(Group.objects.get_or_create(name=ADMIN_MINISTERIO)[0])
         PerfilUsuario.objects.create(user=self.owner, ministerio=self.ministerio)
         self.designate()
@@ -195,7 +204,7 @@ class PastoralTransitionComparatorTests(PastoralTransitionFixture, TestCase):
         self.designate()
         self.compare()  # Populate any caller-side relations before rebinding.
         new = get_user_model().objects.create_user(username='new-pastoral-login')
-        Pessoa.objects.filter(pk=self.pessoa.pk).update(usuario=new)
+        associar_pessoa_usuario_coerente(Pessoa.objects.get(pk=self.pessoa.pk), new, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Pessoa.objects.get(pk=self.pessoa.pk))._state.db))
         self.assertEqual(self.compare().classification, 'NO_PERSON')
         self.assertEqual(self.compare(new).explicit_active_church_ids, (self.a.pk,))
 

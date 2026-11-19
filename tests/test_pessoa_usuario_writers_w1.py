@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    forcar_divergencia_pessoa_usuario_para_teste,
+    forcar_estado_legado_pessoa_usuario_para_teste,
+)
 from unittest.mock import patch
 
 from django.contrib import admin
@@ -19,6 +23,7 @@ from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa, desvin
 
 
 class WritersW1Tests(PastoralTransitionFixture, TestCase):
+    person = PastoralTransitionFixture.person_legacy
     def setUp(self):
         super().setUp()
         self.owner.is_staff = self.owner.is_superuser = True
@@ -333,7 +338,7 @@ class WritersW1Tests(PastoralTransitionFixture, TestCase):
 
     def test_p1_projection_history_divergence_rejects_form_without_repair(self):
         first = self.associate()
-        Pessoa.objects.filter(pk=self.target.pk).update(usuario_id=self.u2.pk)
+        forcar_divergencia_pessoa_usuario_para_teste(Pessoa.objects.get(pk=self.target.pk), usuario=self.u2)
         before = Pessoa.objects.values().get(pk=self.target.pk)
         with self.assertRaisesMessage(PermissionDenied, 'Projeção e histórico de associação divergem'):
             self.form_class(instance=Membro.objects.get(pk=self.target.pk))
@@ -344,7 +349,7 @@ class WritersW1Tests(PastoralTransitionFixture, TestCase):
 
     def test_p1_actual_admin_get_denies_divergent_snapshot(self):
         self.associate()
-        Pessoa.objects.filter(pk=self.target.pk).update(usuario_id=self.u2.pk)
+        forcar_divergencia_pessoa_usuario_para_teste(Pessoa.objects.get(pk=self.target.pk), usuario=self.u2)
         response = self.client.get(reverse('admin:secretaria_membro_change', args=[self.target.pk]))
         self.assertEqual(response.status_code, 403)
         self.assertEqual(PessoaUsuarioVinculo.objects.count(), 1)
@@ -353,7 +358,7 @@ class WritersW1Tests(PastoralTransitionFixture, TestCase):
         stale = Membro.objects.get(pk=self.target.pk)
         self.assertIsNone(stale.usuario_id)
         # Simula writer legado ainda não migrado, sem fabricar histórico.
-        Pessoa.objects.filter(pk=self.target.pk).update(usuario_id=self.u1.pk)
+        forcar_estado_legado_pessoa_usuario_para_teste(Pessoa.objects.get(pk=self.target.pk), usuario=self.u1)
         displayed = self.form_class(instance=stale)
         payload = signing.loads(displayed.initial['vinculo_usuario_esperado'], salt=MembroAdminForm.token_salt)
         self.assertEqual(displayed.initial['usuario'], self.u1.pk)

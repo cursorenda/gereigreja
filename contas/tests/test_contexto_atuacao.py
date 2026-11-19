@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from dataclasses import FrozenInstanceError
 from unittest.mock import patch
 
@@ -53,10 +57,7 @@ class ContextoAtuacaoTests(TestCase):
         return tuple(ctx.chave for ctx in resolver_contextos_atuacao(user or self.user))
 
     def criar_pessoa(self, igreja=None):
-        return Pessoa.objects.bulk_create([Pessoa(
-            usuario=self.user, igreja=igreja or self.igreja_a, nome='Pessoa Contexto',
-            tipo_pessoa=self.tipo, status_pessoa=self.status,
-        )])[0]
+        return [criar_pessoa_com_usuario_coerente(usuario=self.user, igreja=igreja or self.igreja_a, nome='Pessoa Contexto', tipo_pessoa=self.tipo, status_pessoa=self.status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(igreja or self.igreja_a)._state.db))][0]
 
     def criar_docente(self):
         pessoa = self.criar_pessoa()

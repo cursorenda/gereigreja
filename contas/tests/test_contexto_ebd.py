@@ -1,4 +1,5 @@
 """B5B1: derivação real, sessão e interseção de atuação nas superfícies EBD."""
+from tests.support.pessoa_usuario import (associar_pessoa_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from datetime import date
 from unittest.mock import patch
@@ -161,8 +162,7 @@ class ContextoEBDTests(TestCase):
         self.assertIsNone(obter_contexto_atuacao_ativo(self.request(self.manager, secretary_key)))
 
     def test_person_relation_revocation_invalidates_professor(self):
-        self.teacher_person.usuario = None
-        self.teacher_person.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.teacher_person, None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.teacher_person)._state.db))
         self.assertEqual(self.keys(self.teacher), [])
 
     def test_disabled_user_ministry_or_policy_revokes_context(self):

@@ -1,3 +1,6 @@
+from tests.support.pessoa_usuario import (
+    forcar_divergencia_pessoa_usuario_para_teste,
+)
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -16,6 +19,7 @@ from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa, desvin
 
 
 class BaselinePessoaUsuarioTests(PastoralTransitionFixture, TestCase):
+    person = PastoralTransitionFixture.person_legacy
     def register(self, person=None, operator=None, reason='Estado observado na transição'):
         return registrar_baseline_pessoa_usuario(person or self.pessoa, operator or self.owner, reason)
 
@@ -55,7 +59,7 @@ class BaselinePessoaUsuarioTests(PastoralTransitionFixture, TestCase):
 
     def test_projection_conflict_rejected_without_repair(self):
         link = self.register()
-        Pessoa.objects.filter(pk=self.pessoa.pk).update(usuario=None)
+        forcar_divergencia_pessoa_usuario_para_teste(Pessoa.objects.get(pk=self.pessoa.pk), usuario=None)
         self.assertEqual(analisar_baseline_pessoa_usuario(self.pessoa).estado, 'PROJECTION_CONFLICT')
         with self.assertRaisesMessage(ValidationError, 'PROJECTION_CONFLICT'):
             self.register()
@@ -173,6 +177,7 @@ class BaselinePessoaUsuarioTests(PastoralTransitionFixture, TestCase):
 
 
 class BaselineOperatorP1Tests(PastoralTransitionFixture, TestCase):
+    person = PastoralTransitionFixture.person_legacy
     def foreign_owner_with_target_profile(self):
         operator = get_user_model().objects.create_user(username='baseline-foreign-owner')
         Ministerio.objects.create(nome_fantasia='Ministério B', administrador_principal=operator, ativo=True)

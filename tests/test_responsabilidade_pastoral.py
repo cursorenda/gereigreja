@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date
 
 from django.contrib.auth import get_user_model
@@ -221,10 +225,8 @@ class ResponsabilidadePastoralTests(TestCase):
         usuarios = [get_user_model().objects.create_user(username=f'pastoral-login-{n}') for n in range(2)]
         for user in usuarios:
             PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
-        self.pessoa.usuario = usuarios[0]
-        self.pessoa.save(update_fields=['usuario'])
-        self.pessoa.usuario = usuarios[1]
-        self.pessoa.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(self.pessoa, usuarios[0], operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.pessoa)._state.db))
+        associar_pessoa_usuario_coerente(self.pessoa, usuarios[1], operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.pessoa)._state.db))
         antes.refresh_from_db()
         self.assertEqual(antes.pessoa_id, self.pessoa.pk)
         self.assertEqual(antes.pessoa.usuario_id, usuarios[1].pk)

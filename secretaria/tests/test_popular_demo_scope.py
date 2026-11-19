@@ -1,4 +1,5 @@
 """População única, vínculos reais e preservação das identidades históricas."""
+from tests.support.pessoa_usuario import (associar_pessoa_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 from io import StringIO
 
 from django.contrib.auth import get_user_model
@@ -139,8 +140,7 @@ class PopularDemoScopeTests(TestCase):
         legacy = User.objects.create_user(username='demo_membro', is_active=True, is_staff=True)
         perfil = PerfilUsuario.objects.create(user=legacy, ministerio=self.ministerio)
         person = Pessoa.objects.filter(usuario__isnull=True, igreja__ministerio=self.ministerio).first()
-        person.usuario = legacy
-        person.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(person, legacy, operador=operador_tecnico_pessoa_usuario_para_teste(using=(person)._state.db))
         before = (legacy.is_active, legacy.is_staff, legacy.is_superuser, perfil.pk, person.pk)
         self.populate()
         legacy.refresh_from_db()

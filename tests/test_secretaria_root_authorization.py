@@ -1,4 +1,5 @@
 """Regressões de autorização backend para a raiz da Secretaria."""
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from datetime import timedelta
 
@@ -111,13 +112,7 @@ class SecretariaRootAuthorizationTests(TestCase):
         multi = self._user('multi-secretaria-root', TESOUREIRO, churches=[self.sede])
         tipo = TipoPessoa.objects.create(nome='Membro Multi Secretaria Root')
         status = StatusPessoa.objects.create(nome='Ativo Multi Secretaria Root')
-        pessoa = Pessoa.objects.create(
-            usuario=multi,
-            igreja=self.sede,
-            nome='Pessoa Multi Secretaria Root',
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
+        pessoa = criar_pessoa_com_usuario_coerente(usuario=multi, igreja=self.sede, nome='Pessoa Multi Secretaria Root', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.sede)._state.db))
         departamento = Departamento.objects.get(igreja=self.sede, codigo_interno='MISSOES')
         DepartamentoVinculo.objects.create(departamento=departamento, membro=pessoa, criado_por=self.owner)
         self.assertEqual(self._get_secretaria(multi, self.sede).status_code, 403)
@@ -150,13 +145,7 @@ class SecretariaRootAuthorizationTests(TestCase):
         departamento_vinculo = self._user('departamento-secretaria-root', churches=[self.sede])
         tipo = TipoPessoa.objects.create(nome='Membro Departamento Secretaria Root')
         status = StatusPessoa.objects.create(nome='Ativo Departamento Secretaria Root')
-        pessoa = Pessoa.objects.create(
-            usuario=departamento_vinculo,
-            igreja=self.sede,
-            nome='Pessoa Departamento Secretaria Root',
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
+        pessoa = criar_pessoa_com_usuario_coerente(usuario=departamento_vinculo, igreja=self.sede, nome='Pessoa Departamento Secretaria Root', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.sede)._state.db))
         departamento = Departamento.objects.get(igreja=self.sede, codigo_interno='MISSOES')
         DepartamentoVinculo.objects.create(departamento=departamento, membro=pessoa, criado_por=self.owner)
         response = self._get_secretaria(departamento_vinculo, self.sede)

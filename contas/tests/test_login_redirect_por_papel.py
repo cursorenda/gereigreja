@@ -1,4 +1,5 @@
 """Fluxo HTTP de login e seleção de contexto de atuação."""
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from dataclasses import replace
 from unittest.mock import patch
@@ -116,13 +117,7 @@ class LoginRedirectPorPapelTests(TestCase):
         multi = self._user('multi-login-redirect', TESOUREIRO, churches=[self.igreja])
         tipo = TipoPessoa.objects.create(nome='Membro Multi Login Redirect')
         status = StatusPessoa.objects.create(nome='Ativo Multi Login Redirect')
-        pessoa = Pessoa.objects.create(
-            usuario=multi,
-            igreja=self.igreja,
-            nome='Pessoa Multi Login Redirect',
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
+        pessoa = criar_pessoa_com_usuario_coerente(usuario=multi, igreja=self.igreja, nome='Pessoa Multi Login Redirect', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
         departamento = Departamento.objects.get(igreja=self.igreja, codigo_interno='MISSOES')
         DepartamentoVinculo.objects.create(departamento=departamento, membro=pessoa, criado_por=self.owner)
 

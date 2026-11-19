@@ -1,4 +1,5 @@
 """5D1: regressões dos seis probes de equipes, identidade pessoal e avisos."""
+from tests.support.pessoa_usuario import (associar_pessoa_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from unittest.mock import patch
 
@@ -56,7 +57,8 @@ class FinalContextEnforcementTests(TestCase):
         self.assertEqual(self.client.session['igreja_ativa_id'], self.church_a.pk)
 
     def foreign_identity(self, kind):
-        Pessoa.objects.filter(pk=self.person_a.pk).update(usuario=None, email='')
+        associar_pessoa_usuario_coerente(Pessoa.objects.get(pk=self.person_a.pk), None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Pessoa.objects.get(pk=self.person_a.pk))._state.db))
+        Pessoa.objects.filter(pk=self.person_a.pk).update(email='')
         self.user.first_name = 'FOREIGN CHANGE ATTEMPT'
         self.user.email = 'identity-cross-ministry@example.invalid'
         self.user.save(update_fields=['first_name', 'email'])
@@ -176,7 +178,8 @@ class FinalContextEnforcementTests(TestCase):
         self.assertEqual(Pessoa.objects.filter(pk=self.foreign_person.pk).values().get(), before_foreign)
 
     def fallback_identity(self):
-        Pessoa.objects.filter(pk=self.person_a.pk).update(usuario=None, email='')
+        associar_pessoa_usuario_coerente(Pessoa.objects.get(pk=self.person_a.pk), None, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Pessoa.objects.get(pk=self.person_a.pk))._state.db))
+        Pessoa.objects.filter(pk=self.person_a.pk).update(email='')
         self.user.email = 'fallback-identity@example.invalid'
         self.user.first_name = 'Unique owned identity'
         self.user.save(update_fields=['email', 'first_name'])
@@ -201,7 +204,7 @@ class FinalContextEnforcementTests(TestCase):
         self.assertEqual(list(Pessoa.objects.values()), before)
         other_user = get_user_model().objects.create_user(username='other-identity-owner')
         Pessoa.objects.filter(pk=self.person_a.pk).update(email='')
-        Pessoa.objects.filter(pk=self.person_b.pk).update(usuario=other_user)
+        associar_pessoa_usuario_coerente(Pessoa.objects.get(pk=self.person_b.pk), other_user, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Pessoa.objects.get(pk=self.person_b.pk))._state.db))
         before = list(Pessoa.objects.values())
         self.assertIsNone(self.client.get(reverse('contas:editar_meu_perfil')).context['membro'])
         self.client.post(reverse('contas:sincronizar_dados_membro'))
@@ -209,7 +212,7 @@ class FinalContextEnforcementTests(TestCase):
 
     def test_personal_foreign_direct_link_does_not_fallback_to_local_email(self):
         self.fallback_identity()
-        Pessoa.objects.filter(pk=self.foreign_person.pk).update(usuario=self.user)
+        associar_pessoa_usuario_coerente(Pessoa.objects.get(pk=self.foreign_person.pk), self.user, operador=operador_tecnico_pessoa_usuario_para_teste(using=(Pessoa.objects.get(pk=self.foreign_person.pk))._state.db))
         Pessoa.objects.filter(pk=self.person_b.pk).update(email=self.user.email)
         before = list(Pessoa.objects.values())
         self.assertIsNone(self.client.get(reverse('contas:editar_meu_perfil')).context['membro'])

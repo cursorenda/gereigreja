@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from django.test import TestCase
 from django.urls import reverse
 from django.contrib.auth.models import User, Group
@@ -66,20 +70,8 @@ class EBDFlowTest(TestCase):
         status_ativo, _ = StatusPessoa.objects.get_or_create(nome='Ativo', defaults={'descricao': 'Ativo'})
 
         # Cria Pessoa e vincula ao usuário super_user e à igreja
-        self.pessoa_super = Pessoa.objects.create(
-            usuario=self.super_user,
-            igreja=self.igreja,
-            nome='Superintendente Teste',
-            tipo_pessoa=tipo_membro,
-            status_pessoa=status_ativo,
-        )
-        self.pessoa_secretaria = Pessoa.objects.create(
-            usuario=self.secretaria_user,
-            igreja=self.igreja,
-            nome='Secretaria Teste',
-            tipo_pessoa=tipo_membro,
-            status_pessoa=status_ativo,
-        )
+        self.pessoa_super = criar_pessoa_com_usuario_coerente(usuario=self.super_user, igreja=self.igreja, nome='Superintendente Teste', tipo_pessoa=tipo_membro, status_pessoa=status_ativo, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
+        self.pessoa_secretaria = criar_pessoa_com_usuario_coerente(usuario=self.secretaria_user, igreja=self.igreja, nome='Secretaria Teste', tipo_pessoa=tipo_membro, status_pessoa=status_ativo, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
         for user in (self.super_user, self.secretaria_user):
             perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
             perfil.igrejas_permitidas.add(self.igreja)

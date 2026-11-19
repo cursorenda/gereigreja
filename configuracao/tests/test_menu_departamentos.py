@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date
 
 from django.contrib.auth import get_user_model
@@ -57,13 +61,7 @@ class MenuDepartamentosTests(TestCase):
     def _criar_pessoa(self, user, nome):
         tipo, _ = TipoPessoa.objects.get_or_create(nome='Membro Menu Departamentos')
         status, _ = StatusPessoa.objects.get_or_create(nome='Ativo Menu Departamentos')
-        return Pessoa.objects.create(
-            usuario=user,
-            igreja=self.igreja,
-            nome=nome,
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
+        return criar_pessoa_com_usuario_coerente(usuario=user, igreja=self.igreja, nome=nome, tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja)._state.db))
 
     def _renderizar_menu_para_usuario(self, user):
         perfil, _ = PerfilUsuario.objects.get_or_create(

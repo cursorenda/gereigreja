@@ -1,4 +1,5 @@
 """B5B2: atuação local de Eventos sem concessão de autorização canônica."""
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -50,7 +51,7 @@ class ContextoEventosTests(TestCase):
             user.groups.add(Group.objects.get_or_create(name=role)[0])
         kind = TipoPessoa.objects.get_or_create(nome='Membro')[0]
         status = StatusPessoa.objects.get_or_create(nome='Ativo')[0]
-        cls.person_a = Membro.objects.create(nome='Event Person A', igreja=cls.church_a, usuario=cls.user, tipo_pessoa=kind, status_pessoa=status)
+        cls.person_a = criar_pessoa_com_usuario_coerente(nome='Event Person A', igreja=cls.church_a, usuario=cls.user, tipo_pessoa=kind, status_pessoa=status, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.church_a)._state.db))
         cls.person_b = Membro.objects.create(nome='Event Person B', igreja=cls.church_b, tipo_pessoa=kind, status_pessoa=status)
         cls.foreign_person = Membro.objects.create(nome='Foreign Event Person', igreja=cls.foreign_church, tipo_pessoa=kind, status_pessoa=status)
         cls.event_a = Evento.objects.create(igreja=cls.church_a, titulo='Only Event A', tipo='festa', local='Hall A', data_inicio=timezone.now())

@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date
 from unittest.mock import patch
 
@@ -51,24 +55,7 @@ class HubDepartamentoTests(TestCase):
         self.sem_pessoa.groups.add(grupo)
         tipo = TipoPessoa.objects.create(nome='Membro Hub Departamento')
         status = StatusPessoa.objects.create(nome='Ativo Hub Departamento')
-        self.pessoa, self.outra_pessoa = Pessoa.objects.bulk_create(
-            [
-                Pessoa(
-                    usuario=self.user,
-                    igreja=self.igreja_a,
-                    nome='Pessoa Hub',
-                    tipo_pessoa=tipo,
-                    status_pessoa=status,
-                ),
-                Pessoa(
-                    usuario=self.outro_user,
-                    igreja=self.igreja_b,
-                    nome='Outra Pessoa Hub',
-                    tipo_pessoa=tipo,
-                    status_pessoa=status,
-                ),
-            ]
-        )
+        self.pessoa, self.outra_pessoa = [criar_pessoa_com_usuario_coerente(usuario=self.user, igreja=self.igreja_a, nome='Pessoa Hub', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja_a)._state.db)), criar_pessoa_com_usuario_coerente(usuario=self.outro_user, igreja=self.igreja_b, nome='Outra Pessoa Hub', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.igreja_b)._state.db))]
         self.departamento = Departamento.objects.get(igreja=self.igreja_a, codigo_interno='MISSOES')
         self.departamento_b = Departamento.objects.get(igreja=self.igreja_b, codigo_interno='MISSOES')
         self.departamento_c = Departamento.objects.get(igreja=self.igreja_c, codigo_interno='MISSOES')
@@ -321,13 +308,7 @@ class HubDepartamentoTests(TestCase):
             tipo_igreja='congregacao',
             igreja_superior=regional,
         )
-        pessoa_admin = Pessoa.objects.create(
-            usuario=admin,
-            igreja=sede,
-            nome='Pessoa Admin Hub',
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
+        pessoa_admin = criar_pessoa_com_usuario_coerente(usuario=admin, igreja=sede, nome='Pessoa Admin Hub', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(sede)._state.db))
         departamentos = {
             igreja.tipo_igreja: Departamento.objects.get(igreja=igreja, codigo_interno='MISSOES')
             for igreja in (sede, independente, regional, congregacao)
@@ -390,13 +371,7 @@ class HubDepartamentoTests(TestCase):
             tipo_igreja='congregacao',
             igreja_superior=regional,
         )
-        pessoa_admin = Pessoa.objects.create(
-            usuario=admin,
-            igreja=sede,
-            nome='Pessoa Troca Contexto Hub',
-            tipo_pessoa=tipo,
-            status_pessoa=status,
-        )
+        pessoa_admin = criar_pessoa_com_usuario_coerente(usuario=admin, igreja=sede, nome='Pessoa Troca Contexto Hub', tipo_pessoa=tipo, status_pessoa=status, modelo=Pessoa, operador=operador_tecnico_pessoa_usuario_para_teste(using=(sede)._state.db))
         departamentos = {
             igreja.tipo_igreja: Departamento.objects.get(igreja=igreja, codigo_interno='MISSOES')
             for igreja in (sede, regional, congregacao)

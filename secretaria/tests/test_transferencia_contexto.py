@@ -1,3 +1,8 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    criar_pessoa_com_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -76,14 +81,7 @@ class TransferenciaContextoTests(TestCase):
         self.addCleanup(self.modulo_patch.stop)
 
     def criar_pessoa(self, nome, igreja, usuario=None, email=''):
-        return Membro.objects.create(
-            nome=nome,
-            igreja=igreja,
-            tipo_pessoa=self.tipo_pessoa,
-            status_pessoa=self.status_pessoa,
-            usuario=usuario,
-            email=email,
-        )
+        return criar_pessoa_com_usuario_coerente(nome=nome, igreja=igreja, tipo_pessoa=self.tipo_pessoa, status_pessoa=self.status_pessoa, usuario=usuario, email=email, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(igreja)._state.db))
 
     def criar_transferencia(self, pessoa, origem, destino, solicitante=None, status=None):
         return TransferenciaMembro.objects.create(
@@ -363,8 +361,7 @@ class TransferenciaContextoTests(TestCase):
         membro_user.groups.add(self.member_group)
         perfil = PerfilUsuario.objects.create(user=membro_user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.add(self.igreja_a, self.igreja_b)
-        pessoa.usuario = membro_user
-        pessoa.save(update_fields=['usuario'])
+        associar_pessoa_usuario_coerente(pessoa, membro_user, operador=operador_tecnico_pessoa_usuario_para_teste(using=(pessoa)._state.db))
         portal_client = Client()
         portal_client.force_login(membro_user)
         session = portal_client.session

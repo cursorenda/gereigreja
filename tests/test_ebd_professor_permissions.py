@@ -13,6 +13,7 @@ Mas NÃO podem:
 - Criar/editar/excluir turmas (exclusivo secretaria)
 - Transferir alunos (exclusivo secretaria)
 """
+from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from django.test import TestCase, Client, override_settings
 from django.urls import reverse
@@ -168,14 +169,7 @@ class ProfessorPermissionsTestCase(TestCase):
             ministerio=cls.ministerio
         )
         cls.user_professor_a.groups.add(Group.objects.get_or_create(name=PROFESSOR_EBD)[0])
-        cls.membro_professor_a = Membro.objects.create(
-            nome='Professor A',
-            email='prof_a@teste.com',
-            igreja=cls.igreja,
-            tipo_pessoa=cls.tipo_membro,
-            status_pessoa=cls.status_ativo,
-            usuario=cls.user_professor_a  # Vincula User ao Membro (relacionamento correto)
-        )
+        cls.membro_professor_a = criar_pessoa_com_usuario_coerente(nome='Professor A', email='prof_a@teste.com', igreja=cls.igreja, tipo_pessoa=cls.tipo_membro, status_pessoa=cls.status_ativo, usuario=cls.user_professor_a, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.igreja)._state.db))
         # Nota: PerfilUsuario não tem campo 'membro', remover essa linha
         # cls.perfil_professor_a.membro = cls.membro_professor_a
         # cls.perfil_professor_a.save()
@@ -199,14 +193,7 @@ class ProfessorPermissionsTestCase(TestCase):
             ministerio=cls.ministerio
         )
         cls.user_professor_b.groups.add(Group.objects.get_or_create(name=PROFESSOR_EBD)[0])
-        cls.membro_professor_b = Membro.objects.create(
-            nome='Professor B',
-            email='prof_b@teste.com',
-            igreja=cls.igreja,
-            tipo_pessoa=cls.tipo_membro,
-            status_pessoa=cls.status_ativo,
-            usuario=cls.user_professor_b  # Vincula User ao Membro
-        )
+        cls.membro_professor_b = criar_pessoa_com_usuario_coerente(nome='Professor B', email='prof_b@teste.com', igreja=cls.igreja, tipo_pessoa=cls.tipo_membro, status_pessoa=cls.status_ativo, usuario=cls.user_professor_b, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.igreja)._state.db))
         # Nota: PerfilUsuario não tem campo 'membro', remover essa linha
         # cls.perfil_professor_b.membro = cls.membro_professor_b
         # cls.perfil_professor_b.save()
@@ -577,13 +564,7 @@ class ProfessorCRUDRestrictionsTestCase(TestCase):
             user=cls.user_professor,
             ministerio=cls.ministerio
         )
-        cls.membro = Membro.objects.create(
-            nome='Professor Teste',
-            igreja=cls.igreja,
-            tipo_pessoa=cls.tipo_membro,
-            status_pessoa=cls.status_ativo,
-            usuario=cls.user_professor  # Vincula User ao Membro
-        )
+        cls.membro = criar_pessoa_com_usuario_coerente(nome='Professor Teste', igreja=cls.igreja, tipo_pessoa=cls.tipo_membro, status_pessoa=cls.status_ativo, usuario=cls.user_professor, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.igreja)._state.db))
         # Nota: PerfilUsuario não tem campo 'membro', remover essa linha
         # cls.perfil.membro = cls.membro
         # cls.perfil.save()

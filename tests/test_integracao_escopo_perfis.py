@@ -1,3 +1,7 @@
+from tests.support.pessoa_usuario import (
+    associar_pessoa_usuario_coerente,
+    operador_tecnico_pessoa_usuario_para_teste,
+)
 from datetime import date
 from decimal import Decimal
 
@@ -554,8 +558,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
         self.assertEqual(response.context["allowed_churches_count"], 3)
 
     def test_meu_perfil_exibe_aba_aluno_ebd_com_links_consolidados(self):
-        self.membro_congregacao.usuario = self.usuario_local
-        self.membro_congregacao.save(update_fields=["usuario"])
+        associar_pessoa_usuario_coerente(self.membro_congregacao, self.usuario_local, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_congregacao)._state.db))
 
         ano_letivo = AnoLetivo.objects.create(ano=2026, ativo=True)
         PeriodoEBD.objects.create(
@@ -612,8 +615,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
         self.assertEqual(response.context["matricula_referencia_ebd"], matricula)
 
     def test_perfil_usuario_exibe_hub_com_aba_ebd_do_usuario_alvo(self):
-        self.membro_congregacao.usuario = self.usuario_local
-        self.membro_congregacao.save(update_fields=["usuario"])
+        associar_pessoa_usuario_coerente(self.membro_congregacao, self.usuario_local, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_congregacao)._state.db))
 
         ano_letivo = AnoLetivo.objects.create(ano=2027, ativo=True)
         classe = Classe.objects.create(
@@ -662,11 +664,11 @@ class EscopoPerfisIntegracaoTest(TestCase):
         self.assertEqual(response.context["matricula_referencia_ebd"], matricula)
 
     def test_meu_perfil_exibe_aba_secretaria_com_dados_do_membro_vinculado(self):
-        self.membro_congregacao.usuario = self.usuario_local
+        associar_pessoa_usuario_coerente(self.membro_congregacao, self.usuario_local, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_congregacao)._state.db))
         self.membro_congregacao.telefone = "1111-1111"
         self.membro_congregacao.celular = "99999-1111"
         self.membro_congregacao.email = "membro_congregacao@example.com"
-        self.membro_congregacao.save(update_fields=["usuario", "telefone", "celular", "email"])
+        self.membro_congregacao.save(update_fields=['telefone', 'celular', 'email'])
 
         self.client.force_login(self.usuario_local)
 
@@ -684,8 +686,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_meu_perfil_resumo_exibe_hierarquia_pessoa_usuario_cadastroebd(self):
         """Testa que o Resumo exibe a hierarquia visual Pessoa → Usuário → Cadastro(s) EBD"""
-        self.membro_congregacao.usuario = self.usuario_local
-        self.membro_congregacao.save(update_fields=["usuario"])
+        associar_pessoa_usuario_coerente(self.membro_congregacao, self.usuario_local, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_congregacao)._state.db))
 
         ano_letivo = AnoLetivo.objects.create(ano=2026, ativo=True)
         classe = Classe.objects.create(
