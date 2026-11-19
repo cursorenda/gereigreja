@@ -19,6 +19,7 @@ from contas.contexto_atuacao_sessao import _TIPOS_INTEGRADOS
 from contas.services_contextos import preparar_vinculos_contextos
 from escola_biblica.models import AnoLetivo, Classe, Turma
 from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
+from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
 
 
 class ContextShowcaseBuilderTests(TestCase):
@@ -47,6 +48,7 @@ class ContextShowcaseBuilderTests(TestCase):
 
     def build(self, **overrides):
         arguments = dict(usuario=self.user, igreja=self.church, tipos=_TIPOS_INTEGRADOS,
+                         operador=self.owner,
                          departamento=self.department, operador_equipes=self.operator)
         arguments.update(overrides)
         return preparar_vinculos_contextos(**arguments)
@@ -167,8 +169,10 @@ class ContextShowcaseBuilderTests(TestCase):
         self.assertEqual(self.counts(), before)
 
     def test_ambiguous_active_teaching_bindings_fail_closed(self):
-        person = Pessoa.objects.create(usuario=self.user, igreja=self.church, nome='Teacher',
+        person = Pessoa.objects.create(igreja=self.church, nome='Teacher',
                                        tipo_pessoa=self.person_type, status_pessoa=self.person_status)
+        associar_usuario_a_pessoa(person, self.user, self.owner, 'Fixture docente com associação controlada')
+        person.refresh_from_db(fields=['usuario'])
         cargo = Cargo.objects.create(nome='Professor EBD', is_ebd=True)
         for _ in range(2):
             MembroCargo.objects.create(membro=person, cargo=cargo, data_inicio=timezone.localdate())

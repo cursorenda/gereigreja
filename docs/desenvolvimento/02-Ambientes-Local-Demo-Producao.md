@@ -138,6 +138,13 @@ python manage.py changepassword qa_contextos_local --settings=core.settings_loca
 O builder compartilhado é `contas.services_contextos.preparar_vinculos_contextos`.
 Ele não modifica planos/assinaturas: os módulos e as policies reais devem permitir
 os contextos solicitados. Erros de escopo ou cobertura revertem a transação.
+As associações Pessoa/User passam pelo serviço central, com autoria explícita:
+`gereigreja_demo_owner` na Demo, `pastor_local_teste` no QA e
+`admin_ministerio_local` em todo o seed local. As origens são respectivamente
+`DEMO`, `QA` e `LOCAL_SEED`. Legado já associado sem histórico interrompe a
+preparação; esses comandos não executam baseline nem fabricam continuidade.
+O baseline real permanece uma operação futura controlada, após migração dos
+writers, preparação dos guards e definição da janela operacional.
 O comando exige exatamente os 12 contextos, derivados pelo resolver oficial.
 O login normal leva ao seletor e ao template reais, sem interface exclusiva de QA.
 

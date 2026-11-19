@@ -25,7 +25,8 @@ from configuracao.models import (
     PerfilUsuario,
 )
 from configuracao.services_departamentos import DepartamentoVinculoService
-from secretaria.models import Pessoa, StatusPessoa, TipoPessoa
+from secretaria.models import OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo, StatusPessoa, TipoPessoa
+from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
 
 
 SETTINGS_LOCAL = 'core.settings_local'
@@ -115,6 +116,15 @@ def preparar_ambiente_local(*, password=None, reset_passwords=False, permitir_se
             usuarios[username] = usuario
             usuarios_criados[username] = criado
 
+        # Todos os Users do lote são conhecidos: bloqueá-los por PK antes de
+        # qualquer Pessoa evita inversão da ordem usada pelo serviço central.
+        bloqueados = {u.pk: u for u in get_user_model().objects.select_for_update().filter(
+            pk__in=[u.pk for u in usuarios.values()],
+        ).order_by('pk')}
+        if len(bloqueados) != len(usuarios):
+            raise CommandError('Identidades locais mudaram durante a preparação.')
+        usuarios = {nome: bloqueados[u.pk] for nome, u in usuarios.items()}
+
         admin_ministerio = usuarios['admin_ministerio_local']
         ministerio, _ = Ministerio.objects.get_or_create(
             nome_fantasia=MINISTERIO_NOME,
@@ -198,16 +208,30 @@ def preparar_ambiente_local(*, password=None, reset_passwords=False, permitir_se
                 perfil.save(update_fields=['ministerio'])
             perfil.igrejas_permitidas.set([igrejas_por_escopo[escopo]])
 
-            pessoa, _ = Pessoa.objects.update_or_create(
-                usuario=usuario,
-                defaults={
-                    'igreja': igrejas_por_escopo[escopo],
-                    'nome': nome,
-                    'email': f'{username}@local.test',
-                    'tipo_pessoa': tipo_pessoa,
-                    'status_pessoa': status_pessoa,
-                },
+            dados_pessoa = {
+                'igreja': igrejas_por_escopo[escopo],
+                'nome': nome,
+                'email': f'{username}@local.test',
+                'tipo_pessoa': tipo_pessoa,
+                'status_pessoa': status_pessoa,
+            }
+            try:
+                pessoa = Pessoa.objects.select_for_update().get(usuario=usuario)
+            except Pessoa.DoesNotExist:
+                pessoa = Pessoa.objects.create(**dados_pessoa)
+            if pessoa.usuario_id is not None and not PessoaUsuarioVinculo.objects.filter(pessoa=pessoa).exists():
+                raise CommandError('Associação legada sem histórico: baseline controlado necessário, em operação separada.')
+            atual = PessoaUsuarioVinculo.objects.filter(pessoa=pessoa, fim__isnull=True).first()
+            if atual is not None and atual.usuario_id != pessoa.usuario_id:
+                raise CommandError('Projeção e vínculo corrente divergem; preparação abortada sem reparo.')
+            vinculo = associar_usuario_a_pessoa(
+                pessoa, usuario, admin_ministerio, 'Preparação controlada do ambiente local',
+                vinculo_esperado=atual.pk if atual else None, origem=OrigemPessoaUsuarioVinculo.LOCAL_SEED,
             )
+            pessoa = vinculo.pessoa
+            for campo, valor in dados_pessoa.items():
+                setattr(pessoa, campo, valor)
+            pessoa.save(update_fields=[*dados_pessoa, 'atualizado_em'])
             pessoas[username] = pessoa
 
         definicao, _ = DepartamentoMinisterial.objects.get_or_create(

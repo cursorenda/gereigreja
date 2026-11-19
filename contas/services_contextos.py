@@ -10,7 +10,8 @@ from configuracao.models import DepartamentoVinculo, Igreja, Ministerio, PerfilU
 from configuracao.services_departamentos import DepartamentoVinculoService
 from escola_biblica.models import AnoLetivo, Classe, Turma
 from escola_biblica.services_escopo import resolver_igreja_turma
-from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
+from secretaria.models import Cargo, MembroCargo, OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo, StatusPessoa, TipoPessoa
+from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
 
 from . import constants as roles
 from .contexto_atuacao import cargo_e_funcao_docente_ebd, resolver_contextos_atuacao
@@ -67,19 +68,39 @@ def _preparar_docencia(*, pessoa, igreja, turma=None):
 
 
 @transaction.atomic
-def preparar_vinculos_contextos(*, usuario, igreja, tipos, departamento=None, operador_equipes=None, turma_docente=None):
+def preparar_vinculos_contextos(*, usuario, igreja, tipos, operador,
+                               origem=OrigemPessoaUsuarioVinculo.BUILDER, pessoa=None,
+                               departamento=None, operador_equipes=None, turma_docente=None):
     """Prepara somente fontes dos tipos pedidos e retorna o resolver real.
 
     Uso administrativo explícito em identidades fictícias dedicadas, nunca por
     view/API. O chamador fornece tenant/igreja elegíveis e o operador canônico de
-    equipes. Não modifica planos, assinatura, guards, credenciais ou identidade.
+    equipes, além do operador explícito da associação. Pessoa opcional é uma
+    referência explícita por PK, nunca identificada por nome ou e-mail.
+    Não modifica planos, assinatura, guards ou credenciais.
     Vínculos/papéis existentes são preservados; subconjuntos podem coexistir com
     atuações anteriores. Prérequisito global de acesso continua sendo canônico.
     """
     desejados = frozenset(tipos)
     if not desejados or desejados - _TIPOS_INTEGRADOS:
         raise ValidationError('Informe tipos canônicos de contexto, sem tipos artificiais.')
-    usuario = get_user_model().objects.select_for_update().get(pk=usuario.pk)
+    motivos = {
+        OrigemPessoaUsuarioVinculo.BUILDER: 'Preparação controlada de vínculos de contexto',
+        OrigemPessoaUsuarioVinculo.DEMO: 'Preparação controlada do contexto Demo',
+        OrigemPessoaUsuarioVinculo.QA: 'Preparação controlada do contexto QA',
+        OrigemPessoaUsuarioVinculo.LOCAL_SEED: 'Preparação controlada do ambiente local',
+    }
+    if origem not in motivos:
+        raise ValidationError('Origem incompatível com a preparação controlada de contexto.')
+    if not getattr(usuario, 'pk', None):
+        raise ValidationError('Informe a identidade persistida explicitamente.')
+    if not getattr(operador, 'pk', None):
+        raise ValidationError('Informe o operador explícito da preparação.')
+    ids = sorted({usuario.pk, operador.pk})
+    usuarios = {u.pk: u for u in get_user_model().objects.select_for_update().filter(pk__in=ids).order_by('pk')}
+    if len(usuarios) != len(ids) or not usuarios[operador.pk].is_active:
+        raise ValidationError('O operador deve existir e estar ativo.')
+    usuario, operador = usuarios[usuario.pk], usuarios[operador.pk]
     igreja = Igreja.objects.select_related('ministerio').get(pk=igreja.pk)
     ministerio = igreja.ministerio
     if usuario.is_staff or usuario.is_superuser or not usuario.is_active:
@@ -110,18 +131,31 @@ def preparar_vinculos_contextos(*, usuario, igreja, tipos, departamento=None, op
                              'tesouraria-ministerial', 'membro', 'departamento'}
         if locais:
             perfil.igrejas_permitidas.add(igreja)
-        pessoa = None
         if desejados & _CONTEXTOS_COM_PESSOA:
-            try:
-                pessoa = Pessoa.objects.get(usuario=usuario)
-            except Pessoa.DoesNotExist:
-                tipo, _ = TipoPessoa.objects.get_or_create(nome='Membro')
-                status, _ = StatusPessoa.objects.get_or_create(nome='Ativo')
-                pessoa = Pessoa.objects.create(
-                    usuario=usuario, igreja=igreja,
-                    nome=usuario.get_full_name() or usuario.get_username(),
-                    tipo_pessoa=tipo, status_pessoa=status,
-                )
+            if pessoa is not None:
+                pessoa = Pessoa.objects.select_for_update().get(pk=pessoa.pk)
+                if pessoa.igreja_id != igreja.pk or pessoa.usuario_id not in (None, usuario.pk):
+                    raise ValidationError('A Pessoa explícita pertence a outra igreja ou identidade.')
+            else:
+                try:
+                    pessoa = Pessoa.objects.select_for_update().get(usuario=usuario)
+                except Pessoa.DoesNotExist:
+                    tipo, _ = TipoPessoa.objects.get_or_create(nome='Membro')
+                    status, _ = StatusPessoa.objects.get_or_create(nome='Ativo')
+                    pessoa = Pessoa.objects.create(
+                        igreja=igreja, nome=usuario.get_full_name() or usuario.get_username(),
+                        tipo_pessoa=tipo, status_pessoa=status,
+                    )
+            if pessoa.usuario_id is not None and not PessoaUsuarioVinculo.objects.filter(pessoa=pessoa).exists():
+                raise ValidationError('Associação legada sem histórico: baseline controlado necessário, em operação separada.')
+            atual = PessoaUsuarioVinculo.objects.filter(pessoa=pessoa, fim__isnull=True).first()
+            if atual is not None and atual.usuario_id != pessoa.usuario_id:
+                raise ValidationError('Projeção e vínculo corrente divergem; preparação abortada sem reparo.')
+            vinculo = associar_usuario_a_pessoa(
+                pessoa, usuario, operador, motivos[origem],
+                vinculo_esperado=atual.pk if atual else None, origem=origem,
+            )
+            pessoa = vinculo.pessoa
         if 'professor-ebd' in desejados:
             _preparar_docencia(pessoa=pessoa, igreja=igreja, turma=turma_docente)
         if 'departamento' in desejados and not DepartamentoVinculo.objects.filter(

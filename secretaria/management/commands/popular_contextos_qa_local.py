@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from secretaria.models import OrigemPessoaUsuarioVinculo
 
 from configuracao.models import Departamento, Igreja
 from contas.contexto_atuacao_sessao import _TIPOS_INTEGRADOS
@@ -43,6 +44,7 @@ def _preparar_qa_local(*, password):
     contextos = preparar_vinculos_contextos(
         usuario=usuario, igreja=igreja, tipos=_TIPOS_INTEGRADOS,
         departamento=departamento, operador_equipes=operador,
+        operador=operador, origem=OrigemPessoaUsuarioVinculo.QA,
     )
     if len(contextos) != 12 or {ctx.tipo for ctx in contextos} != _TIPOS_INTEGRADOS:
         raise CommandError('A identidade QA contém vínculos adicionais ou cobertura diferente dos 12 tipos.')

@@ -387,21 +387,29 @@ Pessoa. `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False` até o gate final da fase.
 ### Preparação reutilizável de vínculos de showcase/QA
 
 `contas.services_contextos.preparar_vinculos_contextos` prepara fontes canônicas
-para tipos explicitamente solicitados. Recebe User, Igreja e, quando necessário,
-Departamento e operador de equipes autorizado. É infraestrutura de população
+para tipos explicitamente solicitados. Recebe User, Igreja, operador explícito da
+associação e origem (`BUILDER`, `DEMO`, `QA` ou `LOCAL_SEED`); quando necessário,
+recebe também Departamento e operador de equipes autorizado. É infraestrutura de população
 administrativa para identidades fictícias dedicadas; não é exposta por view/API.
 
 O serviço não cria cards, não altera resolver/policies, não configura assinatura
 ou plano e não depende de nome/prefixo de usuário. Rejeita staff/superuser,
 identidade Pessoa em outra igreja, perfil em outro tenant e objetos incompatíveis.
-Pessoa é resolvida pelo vínculo único ao User, nunca por e-mail ou `.first()`.
+Pessoa é resolvida pelo vínculo único ao User ou indicada explicitamente por PK,
+nunca por nome, e-mail ou `.first()`. Uma Pessoa nova nasce sem User e a associação
+passa pelo serviço central, com revisão 1 e autoria. Pessoa explicitamente indicada
+sem conta pode receber uma nova associação; isso não infere histórico anterior.
+Legado já associado sem histórico exige baseline controlado separado e interrompe
+a preparação. Histórico divergente também é rejeitado, sem reparo. Reexecução com
+projeção e vínculo corrente coerentes não cria outra revisão. Nenhum desses
+registros se torna nova fonte de autorização ou reconciliação pastoral.
 Docência usa cargo EBD reconhecido, MembroCargo ativo e Turma com fontes coerentes
 na mesma igreja. Uma Turma explícita pode ser reutilizada quando pertence à mesma
 igreja e ano atual; isso permite rótulos comerciais sem duplicar a docência.
 Departamento usa `DepartamentoVinculoService` com operador
 canônico explícito, sem conceder permissões através do vínculo.
 
-A operação é atômica, serializada pelo User, e idempotente por chaves de domínio.
+A operação é atômica, bloqueia os Users relevantes por PK e é idempotente por chaves de domínio.
 Duplicidade ambígua é erro; histórico encerrado é preservado. Papéis/vínculos
 anteriores não são removidos; preparar subconjunto pode manter outras atuações.
 O resolver real valida a cobertura ao final e qualquer contexto pedido ausente

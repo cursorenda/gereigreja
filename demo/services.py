@@ -6,7 +6,7 @@ from django.db import transaction
 from django.utils import timezone
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from escola_biblica.models import Turma
-from secretaria.models import Pessoa
+from secretaria.models import OrigemPessoaUsuarioVinculo, Pessoa
 
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.services_contextos import preparar_vinculos_contextos
@@ -102,6 +102,7 @@ def preparar_identidade_demonstracao(*, ministerio, igreja):
         raise ValidationError('Há múltiplas turmas da identidade Demo; nenhuma foi escolhida arbitrariamente.') from exc
     contextos = preparar_vinculos_contextos(
         usuario=usuario, igreja=igreja, tipos=DEMO_CONTEXT_TYPES, turma_docente=turma,
+        operador=ministerio.administrador_principal, origem=OrigemPessoaUsuarioVinculo.DEMO,
     )
     turma = Turma.objects.select_related('classe').get(
         igreja=igreja, ano_letivo__ano=timezone.localdate().year, membros__usuario=usuario,
