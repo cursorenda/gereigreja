@@ -972,6 +972,101 @@ class ReconciliacaoPastoralIgreja(_ReconciliacaoPastoralBase):
                 raise ValidationError('Igreja e Ministério revisado devem ser coerentes.')
 
 
+class OrigemPessoaUsuarioVinculo(models.TextChoices):
+    ADMIN = 'ADMIN', 'Administração'
+    MEMBRO = 'MEMBRO', 'Membro'
+    BUILDER = 'BUILDER', 'Builder'
+    DEMO = 'DEMO', 'Demo'
+    QA = 'QA', 'QA local'
+    LOCAL_SEED = 'LOCAL_SEED', 'Seed local'
+    MAINTENANCE = 'MAINTENANCE', 'Manutenção'
+
+
+class PessoaUsuarioVinculoQuerySet(models.QuerySet):
+    def delete(self):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('O histórico de associação não pode ser apagado.')
+
+    def update(self, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('O histórico de associação não admite atualização em lote.')
+
+    def bulk_create(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('Grave cada associação com validação.')
+
+    def bulk_update(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('O histórico de associação não admite atualização em lote.')
+
+
+class PessoaUsuarioVinculo(models.Model):
+    """Geração explícita de identidade/login; não é uma concessão de acesso."""
+
+    pessoa = models.ForeignKey(Pessoa, on_delete=models.PROTECT, related_name='vinculos_usuario')
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='vinculos_pessoa')
+    revisao = models.PositiveIntegerField()
+    inicio = models.DateTimeField(default=timezone.now)
+    fim = models.DateTimeField(null=True, blank=True)
+    criado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='associacoes_pessoa_criadas')
+    encerrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name='associacoes_pessoa_encerradas')
+    motivo = models.TextField()
+    origem = models.CharField(max_length=12, choices=OrigemPessoaUsuarioVinculo.choices, default=OrigemPessoaUsuarioVinculo.MAINTENANCE)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    objects = PessoaUsuarioVinculoQuerySet.as_manager()
+
+    class Meta:
+        ordering = ['pessoa_id', 'revisao']
+        constraints = [
+            models.UniqueConstraint(fields=['pessoa'], condition=models.Q(fim__isnull=True), name='uniq_puv_pessoa_corrente'),
+            models.UniqueConstraint(fields=['usuario'], condition=models.Q(fim__isnull=True, usuario__isnull=False), name='uniq_puv_usuario_corrente'),
+            models.UniqueConstraint(fields=['pessoa', 'revisao'], name='uniq_puv_pessoa_revisao'),
+            models.CheckConstraint(condition=models.Q(revisao__gt=0), name='puv_revisao_positiva'),
+            models.CheckConstraint(condition=models.Q(fim__isnull=True) | models.Q(fim__gte=models.F('inicio')), name='puv_datas_validas'),
+            models.CheckConstraint(condition=models.Q(fim__isnull=True, encerrado_por__isnull=True) | models.Q(fim__isnull=False, encerrado_por__isnull=False), name='puv_encerramento_com_autoria'),
+            models.CheckConstraint(condition=models.Q(origem__in=OrigemPessoaUsuarioVinculo.values), name='puv_origem_valida'),
+        ]
+
+    def clean(self):
+        from datetime import datetime
+        from django.core.exceptions import ValidationError
+
+        super().clean()
+        if not isinstance(self.motivo, str) or not self.motivo.strip():
+            raise ValidationError({'motivo': 'Informe o motivo da associação.'})
+        for campo in ('inicio', 'fim'):
+            valor = getattr(self, campo)
+            if isinstance(valor, datetime) and timezone.is_naive(valor):
+                raise ValidationError({campo: 'Use um timestamp com timezone.'})
+        if self.pk and not self._state.adding:
+            anterior = type(self).objects.using(self._state.db).get(pk=self.pk)
+            if anterior.fim is not None:
+                raise ValidationError('Uma associação encerrada é imutável.')
+            imutaveis = ('pessoa_id', 'usuario_id', 'revisao', 'inicio', 'criado_por_id', 'motivo', 'origem', 'created_at')
+            if any(getattr(self, campo) != getattr(anterior, campo) for campo in imutaveis):
+                raise ValidationError('Somente o encerramento da associação corrente é permitido.')
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+
+        using = kwargs.get('using') or router.db_for_write(type(self), instance=self)
+        with transaction.atomic(using=using):
+            if self.pk and self._state.adding and type(self).objects.using(using).filter(pk=self.pk).exists():
+                raise ValidationError('Não reutilize uma identidade de vínculo existente.')
+            if self.pk and not self._state.adding:
+                type(self).objects.using(using).select_for_update().get(pk=self.pk)
+            self.full_clean()
+            if self._state.adding:
+                kwargs['force_insert'] = True
+            return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        raise ValidationError('O histórico de associação não pode ser apagado.')
+
+
 class Cargo(models.Model):
 
     nome = models.CharField(max_length=100, unique=True)
