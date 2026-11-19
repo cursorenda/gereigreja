@@ -1,6 +1,7 @@
 ﻿from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import transaction
+from django.core.exceptions import ValidationError
 from django.shortcuts import redirect
 from django.db.models import Count
 @staff_member_required
@@ -635,16 +636,30 @@ def desvincular_usuario_membro(request):
         return JsonResponse({'success': False, 'msg': 'ID do membro não informado.'}, status=400)
     try:
         igrejas = igrejas_da_atuacao_secretaria(request, get_allowed_churches_for_membros(request.user))
-        membro = Membro.objects.select_for_update(of=('self', 'pessoa_ptr')).get(
-            pk=membro_id, igreja__in=igrejas,
-        )
-        if not membro.usuario:
+        from django.contrib.auth import get_user_model
+        from secretaria.models import OrigemPessoaUsuarioVinculo, PessoaUsuarioVinculo
+        from secretaria.services_pessoa_usuario import desvincular_usuario_da_pessoa
+
+        observado = Membro.objects.get(pk=membro_id, igreja__in=igrejas).usuario_id
+        ids = sorted({pk for pk in (observado, request.user.pk) if pk is not None})
+        list(get_user_model().objects.select_for_update().filter(pk__in=ids).order_by('pk'))
+        membro = Membro.objects.select_for_update().get(pk=membro_id, igreja__in=igrejas)
+        if membro.usuario_id != observado:
+            raise ValidationError('Associação alterada durante a operação.')
+        if not membro.usuario_id:
             return JsonResponse({'success': False, 'msg': 'Este membro não possui usuário vinculado.'}, status=400)
-        membro.usuario = None
-        membro.save()
+        atual = PessoaUsuarioVinculo.objects.filter(pessoa_id=membro.pk, fim__isnull=True).first()
+        if atual is None:
+            raise ValidationError('Associação sem histórico.')
+        desvincular_usuario_da_pessoa(
+            membro, request.user, 'Desvinculação de usuário pela gestão de membro',
+            vinculo_esperado=atual.pk, origem=OrigemPessoaUsuarioVinculo.MEMBRO,
+        )
         return JsonResponse({'success': True, 'msg': 'Usuário desvinculado com sucesso.'})
     except Membro.DoesNotExist:
         return JsonResponse({'success': False, 'msg': 'Membro não encontrado.'}, status=404)
+    except ValidationError:
+        return JsonResponse({'success': False, 'msg': 'Associação não alterada. Recarregue os dados; vínculo legado sem histórico requer baseline administrativo separado.'}, status=409)
     except (ValueError, TypeError):
         return JsonResponse({'success': False, 'msg': 'ID do membro inválido.'}, status=400)
 

@@ -9,6 +9,7 @@ from django.urls import reverse
 
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from secretaria.models import AcompanhamentoVisita, GrupoCasa, Membro, StatusPessoa, TipoPessoa
+from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
 
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, TESOUREIRO
 from contas.contexto_atuacao import resolver_contextos_atuacao
@@ -57,10 +58,14 @@ class ContextoAtuacaoEnforcementTests(TestCase):
             Membro.objects.create(
                 nome=f'Participante exclusivo {igreja.pk}', igreja=igreja,
                 grupo_casa=grupo_a, tipo_pessoa=tipo, status_pessoa=status,
-                usuario=get_user_model().objects.create_user(username=f'participante-{igreja.pk}'),
             )
             for igreja in (self.igreja_a, self.igreja_b)
         ]
+        for pessoa in (pessoa_a, pessoa_b):
+            associar_usuario_a_pessoa(
+                pessoa, get_user_model().objects.create_user(username=f'participante-{pessoa.igreja_id}'),
+                self.user, 'Fixture de associação controlada',
+            )
         acompanhamento_a, acompanhamento_b = [
             AcompanhamentoVisita.objects.create(membro=pessoa, responsavel=self.user)
             for pessoa in (pessoa_a, pessoa_b)
@@ -144,7 +149,10 @@ class ContextoAtuacaoEnforcementTests(TestCase):
         pessoa = Membro.objects.create(
             nome='Pessoa CSRF', igreja=self.igreja_a, tipo_pessoa=tipo,
             status_pessoa=status,
-            usuario=get_user_model().objects.create_user(username='pessoa-csrf'),
+        )
+        associar_usuario_a_pessoa(
+            pessoa, get_user_model().objects.create_user(username='pessoa-csrf'),
+            self.user, 'Fixture de associação controlada',
         )
         acompanhamento = AcompanhamentoVisita.objects.create(
             membro=pessoa, responsavel=self.user,
