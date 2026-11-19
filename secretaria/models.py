@@ -973,6 +973,7 @@ class ReconciliacaoPastoralIgreja(_ReconciliacaoPastoralBase):
 
 
 class OrigemPessoaUsuarioVinculo(models.TextChoices):
+    BASELINE = 'BASELINE', 'Estado legado observado'
     ADMIN = 'ADMIN', 'Administração'
     MEMBRO = 'MEMBRO', 'Membro'
     BUILDER = 'BUILDER', 'Builder'
