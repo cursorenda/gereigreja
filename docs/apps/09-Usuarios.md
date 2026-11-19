@@ -384,6 +384,17 @@ Os contratos completos permanecem em [Departamentos](05-Departamentos.md) e
 Os 12 tipos, sessão e destinations são preservados, sem mudanças estruturais de
 Pessoa. `FULL_CONTEXT_ENFORCEMENT_IMPLEMENTED=False` até o gate final da fase.
 
+### Aposentadoria dos scripts de associação automática
+
+Os quatro scripts legados de associação automática Pessoa/User foram aposentados
+e removidos do checkout; o histórico permanece no Git. E-mail, nome e primeiro
+resultado de consulta não constituem prova de identidade para associar contas.
+Alterações normais passam pelo fluxo administrativo do Admin e pelo serviço
+central Pessoa/User. Legado já associado sem histórico exige baseline controlado
+em operação separada; nenhuma ferramenta deve criá-lo automaticamente. Esta
+aposentadoria não aplica baseline real nem ativa guards globais. Não foi criada
+CLI substituta.
+
 ### Preparação reutilizável de vínculos de showcase/QA
 
 `contas.services_contextos.preparar_vinculos_contextos` prepara fontes canônicas
