@@ -15,6 +15,9 @@ from demo.services import (
 from eventos.models import Evento
 from notificacoes.models import Notificacao
 from secretaria.models import Pessoa
+from secretaria.models import ResponsabilidadePastoral
+from secretaria.services_responsabilidade_pastoral import designar_responsavel_pastoral, encerrar_responsabilidade_pastoral
+from django.core.exceptions import ValidationError
 
 User = get_user_model()
 
@@ -63,6 +66,32 @@ class PopularDemoScopeTests(TestCase):
         contexts = resolver_contextos_atuacao(self.user)
         self.assertEqual(len(contexts), 8)
         self.assertEqual({ctx.tipo for ctx in contexts}, DEMO_CONTEXT_TYPES)
+
+    def test_synthetic_pastoral_truth_is_idempotent_and_matches_comparator(self):
+        from contas.services_pastoral_transition import comparar_fontes_pastorais
+        person = Pessoa.objects.get(usuario=self.user)
+        responsibility = ResponsabilidadePastoral.objects.get(igreja=person.igreja, data_fim__isnull=True)
+        self.assertEqual(responsibility.pessoa_id, person.pk)
+        self.assertEqual(responsibility.criado_por_id, self.ministerio.administrador_principal_id)
+        self.assertIn('sintética', responsibility.motivo)
+        before = list(ResponsabilidadePastoral.objects.values())
+        self.populate()
+        self.assertEqual(list(ResponsabilidadePastoral.objects.values()), before)
+        self.assertEqual(comparar_fontes_pastorais(self.user, self.ministerio).classification, 'MATCH')
+        self.assertEqual(len(resolver_contextos_atuacao(self.user)), 8)
+
+    def test_different_active_pastor_is_preserved_and_population_rolls_back(self):
+        person = Pessoa.objects.get(usuario=self.user)
+        owner = self.ministerio.administrador_principal
+        current = ResponsabilidadePastoral.objects.get(igreja=person.igreja, data_fim__isnull=True)
+        encerrar_responsabilidade_pastoral(responsabilidade=current, usuario=owner)
+        other = Pessoa.objects.create(igreja=person.igreja, nome='Synthetic alternative',
+                                      tipo_pessoa=person.tipo_pessoa, status_pessoa=person.status_pessoa)
+        designar_responsavel_pastoral(pessoa=other, igreja=person.igreja, usuario=owner, motivo='Fixture conflict')
+        before = list(ResponsabilidadePastoral.objects.values())
+        with self.assertRaises((ValidationError, CommandError)):
+            self.populate()
+        self.assertEqual(list(ResponsabilidadePastoral.objects.values()), before)
 
     def test_local_contexts_share_single_real_church(self):
         contexts = resolver_contextos_atuacao(self.user)

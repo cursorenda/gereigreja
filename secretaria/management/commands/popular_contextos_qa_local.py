@@ -4,11 +4,11 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
-from secretaria.models import OrigemPessoaUsuarioVinculo
+from secretaria.models import OrigemPessoaUsuarioVinculo, ResponsabilidadePastoral
 
 from configuracao.models import Departamento, Igreja
 from contas.contexto_atuacao_sessao import _TIPOS_INTEGRADOS
-from contas.services_contextos import preparar_vinculos_contextos
+from contas.services_contextos import GRUPOS_POR_CONTEXTO, preparar_vinculos_contextos
 from .popular_ambiente_local import (
     CONGREGACAO_NOME, DEPARTAMENTO_CODIGO, MINISTERIO_NOME,
     _solicitar_senha_local, validar_ambiente_local,
@@ -16,6 +16,7 @@ from .popular_ambiente_local import (
 
 
 QA_USERNAME = 'qa_contextos_local'
+QA_CONTEXT_TYPES = _TIPOS_INTEGRADOS - {'pastor-local'}
 
 
 def preparar_qa_local(*, password=None, permitir_settings_test=False):
@@ -41,18 +42,26 @@ def _preparar_qa_local(*, password):
             raise CommandError('Informe uma senha exclusivamente local para criar a identidade QA.')
         usuario.set_password(password)
         usuario.save(update_fields=['password'])
+    usuario = User.objects.select_for_update().get(pk=usuario.pk)
+    if ResponsabilidadePastoral.objects.filter(pessoa__usuario=usuario, data_fim__isnull=True).exists():
+        raise CommandError('A identidade agregadora QA possui responsabilidade pastoral; exige revisão explícita.')
+    # Somente esta identidade gerenciada converge os grupos do catálogo conhecido.
+    # Grupos externos são preservados; o builder genérico continua sendo aditivo.
+    grupos_desejados = {GRUPOS_POR_CONTEXTO[t] for t in QA_CONTEXT_TYPES if t in GRUPOS_POR_CONTEXTO}
+    grupos_obsoletos = set(GRUPOS_POR_CONTEXTO.values()) - grupos_desejados
+    usuario.groups.remove(*usuario.groups.filter(name__in=grupos_obsoletos))
     contextos = preparar_vinculos_contextos(
-        usuario=usuario, igreja=igreja, tipos=_TIPOS_INTEGRADOS,
+        usuario=usuario, igreja=igreja, tipos=QA_CONTEXT_TYPES,
         departamento=departamento, operador_equipes=operador,
         operador=operador, origem=OrigemPessoaUsuarioVinculo.QA,
     )
-    if len(contextos) != 12 or {ctx.tipo for ctx in contextos} != _TIPOS_INTEGRADOS:
-        raise CommandError('A identidade QA contém vínculos adicionais ou cobertura diferente dos 12 tipos.')
+    if len(contextos) != 11 or {ctx.tipo for ctx in contextos} != QA_CONTEXT_TYPES:
+        raise CommandError('A identidade QA contém vínculos adicionais ou cobertura diferente dos 11 tipos.')
     return usuario, contextos
 
 
 class Command(BaseCommand):
-    help = 'Prepara os 12 contextos reais de qa_contextos_local no SQLite local já provisionado.'
+    help = 'Prepara os 11 contextos agregados de qa_contextos_local; Pastor Local usa a identidade dedicada.'
 
     def handle(self, *args, **options):
         validar_ambiente_local()

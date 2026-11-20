@@ -497,12 +497,25 @@ canônico explícito, sem conceder permissões através do vínculo.
 A operação é atômica, bloqueia os Users relevantes por PK e é idempotente por chaves de domínio.
 Duplicidade ambígua é erro; histórico encerrado é preservado. Papéis/vínculos
 anteriores não são removidos; preparar subconjunto pode manter outras atuações.
+O comando dedicado `popular_contextos_qa_local` converge somente sua identidade
+gerenciada para 11 tipos: remove grupos obsoletos do mapeamento canônico e preserva
+grupos externos. Não inclui `pastor-local` nem cria responsabilidade pastoral para
+o agregador; responsabilidade ativa existente exige revisão explícita.
 O resolver real valida a cobertura ao final e qualquer contexto pedido ausente
 reverte a preparação. Plano/módulo/policy inadequado é reportado, não contornado.
 
 O comando local e o procedimento de credencial estão em
 [Ambientes Local, Demo e Produção](../desenvolvimento/02-Ambientes-Local-Demo-Producao.md).
 A preparação QA não modifica a Demo pública; sua integração é descrita abaixo.
+
+Na P2A, os builders Demo e local também preparam `ResponsabilidadePastoral`
+sintética pelo serviço canônico: Pessoa pública Demo na igreja da vitrine,
+com autoria do proprietário técnico, e `pastor_local_teste` na congregação local,
+com autoria de `admin_ministerio_local`. A mesma Pessoa vigente resulta em no-op;
+outra Pessoa vigente aborta a preparação, sem encerramento ou substituição.
+O agregador QA não recebe responsabilidade pastoral. São fatos do dataset
+fictício, não evidência pastoral operacional. Resolver, policies e fallback
+permanecem inalterados; aplicação persistente e reconciliações são etapas separadas.
 
 ### Demo unificada: mesma atuação, mesmo User
 
@@ -538,7 +551,8 @@ Secretaria/Tesouraria ministeriais e Secretaria EBD ficam fora desta apresentaç
 por sobreposição de perspectivas; não foram removidas do catálogo. O Hub pessoal
 de Departamento, somente leitura, permanece no QA; a vitrine mostra a estrutura
 departamental pela gestão ministerial. Regional, Recepção e Mídia não são inventados
-como contextos. O usuário QA continua cobrindo os 12 tipos.
+como contextos. O agregador QA cobre 11 tipos; `pastor_local_teste` cobre
+`pastor-local`, mantendo 12 tipos na união do ambiente.
 
 Modo Demo é identificado por `ministerio.is_demo`, com restrições adicionais,
 sem dispensar contexto ou policy. Neutralizações de e-mail/WhatsApp permanecem;

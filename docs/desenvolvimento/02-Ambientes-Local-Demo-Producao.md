@@ -114,7 +114,7 @@ O ambiente Local deve possuir sinalização visual explícita, por exemplo:
 🧪 LOCAL — dados fictícios
 ```
 
-### QA local dos 12 contextos reais
+### QA local: 11 contextos agregados e Pastor Local dedicado
 
 Após preparar o cenário local, execute no checkout principal:
 
@@ -145,7 +145,12 @@ As associações Pessoa/User passam pelo serviço central, com autoria explícit
 preparação; esses comandos não executam baseline nem fabricam continuidade.
 O baseline real permanece uma operação futura controlada, após migração dos
 writers, preparação dos guards e definição da janela operacional.
-O comando exige exatamente os 12 contextos, derivados pelo resolver oficial.
+O comando exige exatamente 11 contextos agregados, derivados pelo resolver oficial,
+sem `pastor-local`. O papel pastoral é exercitado por `pastor_local_teste`;
+a união das duas identidades cobre os 12 tipos do ambiente. O rerun do QA remove
+o grupo pastoral obsoleto apenas da identidade gerenciada, preservando grupos
+externos ao mapeamento canônico. Responsabilidade pastoral ativa no agregador
+interrompe a preparação para revisão; não é encerrada automaticamente.
 O login normal leva ao seletor e ao template reais, sem interface exclusiva de QA.
 
 A identidade tem uma única Pessoa/Igreja; docência cross-church não é simulada.
@@ -153,6 +158,16 @@ Este usuário complementa os usuários mínimos dos testes de autorização, sem
 substituí-los. O integrador Demo reutiliza o builder com outro User,
 tenant e subconjunto solicitado, sem compartilhar credenciais ou registro físico.
 O fluxo público da Demo não é alterado por esta preparação local.
+
+Os builders Demo e local preparam responsabilidade pastoral sintética pelo serviço
+canônico: Pessoa da identidade pública na igreja Demo e Pessoa de
+`pastor_local_teste` na congregação local, respectivamente. A autoria é do
+proprietário técnico Demo ou de `admin_ministerio_local`. Sem responsabilidade
+vigente, criam; mesma Pessoa vigente resulta em no-op; outra Pessoa vigente
+interrompe toda a preparação, sem substituir ou encerrar a decisão existente.
+Esses registros descrevem dados fictícios, não responsabilidade operacional real.
+A P2A altera somente preparação e testes; não aplica esses builders ao banco
+persistente, não reconcilia identidades/igrejas e não altera autorização ou fallback.
 
 ## 4. DEMO
 

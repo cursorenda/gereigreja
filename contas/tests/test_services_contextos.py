@@ -206,18 +206,83 @@ class ContextShowcaseBuilderTests(TestCase):
 
 
 class LocalContextShowcaseCommandTests(TestCase):
+    def test_synthetic_pastoral_preparation_rejects_cross_tenant_person(self):
+        from contas.services_contextos import preparar_responsabilidade_pastoral_sintetica
+        from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
+        from secretaria.models import ResponsabilidadePastoral
+
+        preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        original = ResponsabilidadePastoral.objects.get(data_fim__isnull=True)
+        outsider = get_user_model().objects.create_user(username='other-fixture-owner')
+        ministry = Ministerio.objects.create(nome_fantasia='OTHER SYNTHETIC', administrador_principal=outsider)
+        church = Igreja.objects.get(ministerio=ministry)
+        before = list(ResponsabilidadePastoral.objects.values())
+        with self.assertRaises(ValidationError):
+            preparar_responsabilidade_pastoral_sintetica(
+                pessoa=original.pessoa, igreja=church, operador=outsider, motivo='Rejected fixture',
+            )
+        self.assertEqual(list(ResponsabilidadePastoral.objects.values()), before)
+
     def test_local_command_preparation_is_idempotent_in_isolated_test_database(self):
         from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
         from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
 
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
         user, contexts = preparar_qa_local(password='isolated-qa-test-only', permitir_settings_test=True)
-        self.assertEqual(len(contexts), 12)
+        self.assertEqual(len(contexts), 11)
+        self.assertEqual({c.tipo for c in contexts}, set(_TIPOS_INTEGRADOS) - {'pastor-local'})
         count = Pessoa.objects.count()
         again, repeated = preparar_qa_local(permitir_settings_test=True)
         self.assertEqual(user.pk, again.pk)
         self.assertEqual(contexts, repeated)
         self.assertEqual(Pessoa.objects.count(), count)
+        from secretaria.models import ResponsabilidadePastoral
+        self.assertFalse(ResponsabilidadePastoral.objects.filter(pessoa__usuario=user).exists())
+
+    def test_qa_does_not_end_existing_pastoral_decision(self):
+        from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
+        from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
+        from secretaria.services_responsabilidade_pastoral import designar_responsavel_pastoral, encerrar_responsabilidade_pastoral
+        from secretaria.models import ResponsabilidadePastoral
+        from django.core.management.base import CommandError
+
+        preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        user, _ = preparar_qa_local(password='isolated-qa-test-only', permitir_settings_test=True)
+        current = ResponsabilidadePastoral.objects.get(data_fim__isnull=True)
+        owner = current.igreja.ministerio.administrador_principal
+        encerrar_responsabilidade_pastoral(responsabilidade=current, usuario=owner)
+        designar_responsavel_pastoral(pessoa=Pessoa.objects.get(usuario=user), igreja=current.igreja,
+                                     usuario=owner, motivo='Unexpected QA fixture decision')
+        before = list(ResponsabilidadePastoral.objects.values())
+        with self.assertRaises(CommandError):
+            preparar_qa_local(permitir_settings_test=True)
+        self.assertEqual(list(ResponsabilidadePastoral.objects.values()), before)
+
+    def test_upgrade_removes_only_managed_stale_role_and_preserves_global_coverage(self):
+        from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
+        from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
+        from secretaria.models import ResponsabilidadePastoral
+        from contas.services_pastoral_transition import comparar_fontes_pastorais
+
+        preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        user, _ = preparar_qa_local(password='isolated-qa-test-only', permitir_settings_test=True)
+        pastor = get_user_model().objects.get(username='pastor_local_teste')
+        church = Pessoa.objects.get(usuario=pastor).igreja
+        # Reconstrói o contrato anterior, não apenas um grupo sem contexto efetivo.
+        user.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
+        external = Group.objects.create(name='External QA annotation')
+        user.groups.add(external)
+        self.assertEqual({c.tipo for c in resolver_contextos_atuacao(user)}, set(_TIPOS_INTEGRADOS))
+        user, contexts = preparar_qa_local(permitir_settings_test=True)
+        self.assertEqual(len(contexts), 11)
+        self.assertNotIn('pastor-local', {c.tipo for c in contexts})
+        self.assertTrue(user.groups.filter(pk=external.pk).exists())
+        self.assertEqual({c.tipo for c in contexts} | {c.tipo for c in resolver_contextos_atuacao(pastor)},
+                         set(_TIPOS_INTEGRADOS))
+        self.assertFalse(ResponsabilidadePastoral.objects.filter(pessoa__usuario=user).exists())
+        self.assertEqual(ResponsabilidadePastoral.objects.get(data_fim__isnull=True).pessoa.usuario_id, pastor.pk)
+        self.assertEqual(comparar_fontes_pastorais(user, church.ministerio).classification, 'EMPTY')
+        self.assertEqual(comparar_fontes_pastorais(pastor, church.ministerio).classification, 'MATCH')
 
     @override_settings(SETTINGS_MODULE='core.settings')
     def test_local_command_rejects_nonlocal_settings_before_writes(self):

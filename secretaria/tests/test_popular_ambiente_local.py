@@ -20,6 +20,9 @@ from secretaria.management.commands.popular_ambiente_local import (
     validar_ambiente_local,
 )
 from secretaria.models import Pessoa
+from secretaria.models import ResponsabilidadePastoral
+from secretaria.services_responsabilidade_pastoral import designar_responsavel_pastoral, encerrar_responsabilidade_pastoral
+from django.core.exceptions import ValidationError
 
 
 class PopularAmbienteLocalTests(TestCase):
@@ -31,6 +34,32 @@ class PopularAmbienteLocalTests(TestCase):
     def test_comando_operacional_bloqueia_settings_de_teste(self):
         with self.assertRaises(CommandError):
             validar_ambiente_local()
+
+    def test_pastoral_seed_is_idempotent_and_matches_comparator(self):
+        from contas.services_pastoral_transition import comparar_fontes_pastorais
+        self.preparar()
+        pastor = get_user_model().objects.get(username='pastor_local_teste')
+        person = Pessoa.objects.get(usuario=pastor)
+        responsibility = ResponsabilidadePastoral.objects.get(data_fim__isnull=True)
+        self.assertEqual((responsibility.pessoa_id, responsibility.igreja_id), (person.pk, person.igreja_id))
+        self.assertEqual(responsibility.criado_por.username, 'admin_ministerio_local')
+        before = list(ResponsabilidadePastoral.objects.values())
+        self.preparar()
+        self.assertEqual(list(ResponsabilidadePastoral.objects.values()), before)
+        self.assertEqual(comparar_fontes_pastorais(pastor, person.igreja.ministerio).classification, 'MATCH')
+
+    def test_different_active_pastor_is_never_replaced(self):
+        self.preparar()
+        current = ResponsabilidadePastoral.objects.get(data_fim__isnull=True)
+        owner = current.igreja.ministerio.administrador_principal
+        encerrar_responsabilidade_pastoral(responsabilidade=current, usuario=owner)
+        other = Pessoa.objects.create(igreja=current.igreja, nome='Synthetic alternative',
+                                      tipo_pessoa=current.pessoa.tipo_pessoa, status_pessoa=current.pessoa.status_pessoa)
+        designar_responsavel_pastoral(pessoa=other, igreja=current.igreja, usuario=owner, motivo='Fixture conflict')
+        before = list(ResponsabilidadePastoral.objects.values())
+        with self.assertRaises(ValidationError):
+            self.preparar()
+        self.assertEqual(list(ResponsabilidadePastoral.objects.values()), before)
 
     @override_settings(DATABASES={'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': 'nao-usar'}})
     def test_guard_rejeita_engine_nao_sqlite(self):

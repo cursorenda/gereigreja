@@ -27,6 +27,7 @@ from configuracao.models import (
 from configuracao.services_departamentos import DepartamentoVinculoService
 from secretaria.models import OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo, StatusPessoa, TipoPessoa
 from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
+from contas.services_contextos import preparar_responsabilidade_pastoral_sintetica
 
 
 SETTINGS_LOCAL = 'core.settings_local'
@@ -233,6 +234,11 @@ def preparar_ambiente_local(*, password=None, reset_passwords=False, permitir_se
                 setattr(pessoa, campo, valor)
             pessoa.save(update_fields=[*dados_pessoa, 'atualizado_em'])
             pessoas[username] = pessoa
+
+        preparar_responsabilidade_pastoral_sintetica(
+            pessoa=pessoas['pastor_local_teste'], igreja=congregacao, operador=admin_ministerio,
+            motivo='Responsabilidade pastoral sintética do ambiente local de desenvolvimento, vinculada à identidade dedicada pastor_local_teste para exercitar o papel Pastor Local pela arquitetura real.',
+        )
 
         definicao, _ = DepartamentoMinisterial.objects.get_or_create(
             ministerio=ministerio,

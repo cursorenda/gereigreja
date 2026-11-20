@@ -12,6 +12,8 @@ from escola_biblica.models import AnoLetivo, Classe, Turma
 from escola_biblica.services_escopo import resolver_igreja_turma
 from secretaria.models import Cargo, MembroCargo, OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo, StatusPessoa, TipoPessoa
 from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
+from secretaria.models import ResponsabilidadePastoral
+from secretaria.services_responsabilidade_pastoral import designar_responsavel_pastoral
 
 from . import constants as roles
 from .contexto_atuacao import cargo_e_funcao_docente_ebd, resolver_contextos_atuacao
@@ -32,6 +34,23 @@ GRUPOS_POR_CONTEXTO = {
     'membro': roles.MEMBRO_COMUM,
 }
 _CONTEXTOS_COM_PESSOA = {'membro', 'professor-ebd', 'departamento'}
+
+
+@transaction.atomic
+def preparar_responsabilidade_pastoral_sintetica(*, pessoa, igreja, operador, motivo):
+    """Converge uma fixture explícita sem substituir decisões pastorais existentes."""
+    igreja = Igreja.objects.select_for_update().get(pk=igreja.pk)
+    pessoa = Pessoa.objects.select_for_update().select_related('igreja').get(pk=pessoa.pk)
+    if pessoa.igreja_id != igreja.pk:
+        raise ValidationError('A Pessoa sintética deve pertencer à igreja preparada.')
+    atual = ResponsabilidadePastoral.objects.filter(igreja=igreja, data_fim__isnull=True).first()
+    if atual is not None:
+        if atual.pessoa_id != pessoa.pk:
+            raise ValidationError('A igreja já possui outro responsável; a fixture não pode substituí-lo.')
+        return atual
+    return designar_responsavel_pastoral(
+        pessoa=pessoa, igreja=igreja, usuario=operador, motivo=motivo,
+    )
 
 
 def _preparar_docencia(*, pessoa, igreja, turma=None):

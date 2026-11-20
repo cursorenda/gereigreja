@@ -229,15 +229,16 @@ class ControlledEnvironmentsW2Tests(TestCase):
         self.populate_demo()
         self.assertEqual(list(PessoaUsuarioVinculo.objects.values()), history)
 
-    def test_qa_exact_twelve_and_history_idempotent(self):
+    def test_qa_exact_eleven_and_history_idempotent(self):
         self.seed()
         user, contexts = preparar_qa_local(password='isolated-qa-w2', permitir_settings_test=True)
         person = Pessoa.objects.get(usuario=user)
         link = PessoaUsuarioVinculo.objects.get(pessoa=person, fim__isnull=True)
         operator = get_user_model().objects.get(username='pastor_local_teste')
         self.assertEqual((link.origem, link.criado_por_id, link.revisao), ('QA', operator.pk, 1))
-        self.assertEqual(len(contexts), 12)
-        self.assertEqual({ctx.tipo for ctx in contexts}, _TIPOS_INTEGRADOS)
+        self.assertEqual(len(contexts), 11)
+        self.assertNotIn('pastor-local', {context.tipo for context in contexts})
+        self.assertEqual({ctx.tipo for ctx in contexts}, _TIPOS_INTEGRADOS - {'pastor-local'})
         again, repeated = preparar_qa_local(permitir_settings_test=True)
         self.assertEqual(again.pk, user.pk)
         self.assertEqual(contexts, repeated)

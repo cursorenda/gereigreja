@@ -9,7 +9,7 @@ from escola_biblica.models import Turma
 from secretaria.models import OrigemPessoaUsuarioVinculo, Pessoa
 
 from contas.contexto_atuacao import resolver_contextos_atuacao
-from contas.services_contextos import preparar_vinculos_contextos
+from contas.services_contextos import preparar_vinculos_contextos, preparar_responsabilidade_pastoral_sintetica
 
 
 DEMO_USERNAME = 'acesso_demonstracao'
@@ -118,6 +118,14 @@ def preparar_identidade_demonstracao(*, ministerio, igreja):
         turma.save(update_fields=['nome', 'updated_at'])
     if len(contextos) != len(DEMO_CONTEXT_TYPES) or {ctx.tipo for ctx in contextos} != DEMO_CONTEXT_TYPES:
         raise ValidationError('A identidade Demo contém vínculos fora do conjunto comercial.')
+    proprietario = obter_ou_criar_proprietario_demonstracao()
+    ministerio.refresh_from_db()
+    if ministerio.administrador_principal_id != proprietario.pk:
+        raise ValidationError('A responsabilidade sintética exige o proprietário técnico da Demo.')
+    preparar_responsabilidade_pastoral_sintetica(
+        pessoa=Pessoa.objects.get(usuario=usuario), igreja=igreja, operador=proprietario,
+        motivo='Responsabilidade pastoral sintética do dataset Demo, criada para que o contexto Pastor Local exercite a mesma arquitetura de autorização do domínio real.',
+    )
     return usuario
 
 
