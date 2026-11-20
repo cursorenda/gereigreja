@@ -15,7 +15,7 @@ from configuracao.models import Igreja, Ministerio
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.tests.test_pastoral_transition import PastoralTransitionFixture
 from secretaria.models import (
-    EstadoReconciliacaoPastoral, Pessoa, ReconciliacaoPastoralIdentidade,
+    EstadoReconciliacaoPastoral, Pessoa, PessoaUsuarioVinculo, ReconciliacaoPastoralIdentidade,
     ReconciliacaoPastoralIgreja, ResponsabilidadePastoral,
 )
 from secretaria.services_reconciliacao_pastoral import (
@@ -36,6 +36,16 @@ class ReconciliacaoPastoralTests(PastoralTransitionFixture, TestCase):
             motivo='Revisão administrativa explícita',
         )
         values.update(kwargs)
+        if values['estado'] == 'RECONCILED':
+            person = values['pessoa']
+            link = PessoaUsuarioVinculo.objects.filter(pessoa=person, fim__isnull=True).first()
+            if link is None:
+                # Uma ausência de User também exige geração NULL explícita.
+                link = associar_pessoa_usuario_coerente(person, None, operador=self.owner)
+            values.setdefault('vinculo_usuario_confirmado', link)
+            values.setdefault('usuario_confirmado_id', link.usuario_id)
+            if 'usuario_confirmado' in values:
+                values.pop('usuario_confirmado_id')
         return ReconciliacaoPastoralIdentidade.objects.create(**values)
 
     def igreja(self, **kwargs):

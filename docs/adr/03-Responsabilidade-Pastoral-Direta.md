@@ -96,3 +96,53 @@ O serviço mantém a ordem Users relevantes por PK → Pessoa usada pela associa
 Baseline `usuario=NULL` é permitido somente pela seleção individual deliberada, sem varredura global ou lote implícito. A migration 10012 amplia choices e a constraint de origem, sem data migration ou execução de baseline. Reverter a constraint para a versão anterior após existirem registros `BASELINE` exige plano próprio; esta fase não apaga nem converte esse histórico para permitir rollback.
 
 O serviço normal continua rejeitando legado sem histórico, sem auto-baseline. Writers, guards, `Pessoa.usuario.on_delete`, resolver, policies, sessão, Groups, PerfilUsuario, igrejas permitidas, responsabilidades, reconciliações, Demo e QA permanecem intactos. Nenhum baseline real foi aplicado nesta entrega; o mecanismo ainda requer revisão antes de uso em dados persistentes.
+
+## Adendo — 2026-11-19 — 2A.1B: reconciliação da geração de identidade
+
+Os adendos anteriores descrevem suas fases históricas. Na 2A.1B, a prova da geração
+é `ReconciliacaoPastoralIdentidade.vinculo_usuario_confirmado`, FK PROTECT para
+`PessoaUsuarioVinculo`. `usuario_confirmado` permanece snapshot, derivado dessa
+geração pelo serviço; sozinho não comprova continuidade. Uma geração explícita com
+User NULL pode ser confirmada, distinta da ausência de geração.
+
+`registrar_reconciliacao_identidade`, em `secretaria/services_reconciliacao_pastoral.py`,
+é a única API suportada para novas decisões de identidade. Exige Pessoa persistida,
+estado, revisor explícito ativo e motivo; aceita apenas evidências técnicas previstas.
+O caller deverá autorizar a manutenção antes da chamada. Esta fase não define a
+policy operacional para revisões reais, não escolhe revisor e não expõe UI/Admin/API.
+
+RECONCILED exige uma geração explícita pertencente à mesma Pessoa, corrente e
+coerente com a projeção e o Ministério derivado de Pessoa → Igreja. CONFLICT e
+SUSPENDED não confirmam geração e mantêm essa FK NULL; PENDING continua ausência.
+A constraint garante a combinação estado/presença da FK. Validações entre tabelas
+pertencem ao model/serviço, não a uma falsa constraint SQL cross-table.
+
+O serviço usa o alias da Pessoa, rejeita objetos cross-db e preserva revisões:
+fecha a anterior por `substituida_em` e cria a seguinte na mesma transação. Locks
+explícitos: Pessoa → vínculo corrente → revisão vigente. Não bloqueia Users
+explicitamente; o serviço Pessoa/User mantém Users → Pessoa → vínculo. A Pessoa
+serializa decisões e mudanças de associação pelo caminho suportado; a geração
+esperada é revalidada, nunca substituída silenciosamente. SQLite não comprova
+row locking, interações de FK ou ausência de deadlocks no PostgreSQL.
+
+`obter_reconciliacao_atual_identidade` continua retornando a revisão administrativa
+vigente, mesmo quando sua geração ficou obsoleta. `reconciliacao_identidade_atualmente_valida`
+e `obter_reconciliacao_valida_identidade` verificam o estado persistido, a vigência
+da decisão e da geração, Pessoa, tenant, snapshot e projeção. STALE é condição
+calculada: nenhuma nova enumeração ou alteração automática de histórico.
+
+U1 → U2 → U1 cria gerações diferentes. Uma revisão apontando à primeira geração
+não volta a valer pelo retorno ao mesmo User. Associação/desvinculação não altera
+estado, FK ou snapshot da reconciliação antiga; confirmar a nova geração exige
+nova revisão explícita. Histórico permanece consultável e protegido.
+
+Baseline não equivale a reconciliação. A migration 10014 adiciona somente FK e
+constraint, sem RunPython, backfill ou conversão dos vínculos BASELINE em decisões.
+Sua aplicação exige que não existam RECONCILED legadas sem geração confirmada;
+se houver, requer plano próprio, sem inferência automática. Nesta implementação
+a migration é testada apenas em bancos temporários. Nenhuma reconciliação real é
+criada, nenhum baseline real é alterado e nenhum backup é removido.
+
+Não há cutover: comparator 2A.0, resolver, middleware, policies, sessão, Groups,
+fallback legado e autoridade de ResponsabilidadePastoral permanecem inalterados.
+2A.2 e decisões reais exigem revisão, aplicação controlada do schema e fase própria.

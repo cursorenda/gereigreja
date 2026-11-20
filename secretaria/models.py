@@ -926,7 +926,7 @@ class _ReconciliacaoPastoralBase(models.Model):
 
 
 class ReconciliacaoPastoralIdentidade(_ReconciliacaoPastoralBase):
-    """Pessoa/Ministério revisados. USER_ASSOCIATION_CONTINUITY_PROVEN=False."""
+    """Decisão histórica sobre uma geração explícita de identidade Pessoa/User."""
 
     pessoa = models.ForeignKey('Pessoa', on_delete=models.PROTECT, related_name='reconciliacoes_pastorais')
     ministerio = models.ForeignKey(
@@ -937,6 +937,11 @@ class ReconciliacaoPastoralIdentidade(_ReconciliacaoPastoralBase):
         related_name='reconciliacoes_pastorais_confirmadas',
         help_text='Snapshot administrativo; não prova continuidade da associação Pessoa/User.',
     )
+    vinculo_usuario_confirmado = models.ForeignKey(
+        'PessoaUsuarioVinculo', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='reconciliacoes_identidade_confirmadas',
+        help_text='Geração exata revisada; o snapshot de User sozinho não prova continuidade.',
+    )
 
     class Meta:
         ordering = ['pessoa_id', 'ministerio_id', '-revisao']
@@ -946,6 +951,13 @@ class ReconciliacaoPastoralIdentidade(_ReconciliacaoPastoralBase):
                 name='uniq_rec_ident_atual',
             ),
             models.UniqueConstraint(fields=['pessoa', 'ministerio', 'revisao'], name='uniq_rec_ident_revisao'),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(estado='RECONCILED', vinculo_usuario_confirmado__isnull=False)
+                    | models.Q(estado__in=['CONFLICT', 'SUSPENDED'], vinculo_usuario_confirmado__isnull=True)
+                ),
+                name='rec_ident_vinculo_estado',
+            ),
         ]
 
     def clean(self):
@@ -957,6 +969,31 @@ class ReconciliacaoPastoralIdentidade(_ReconciliacaoPastoralBase):
             ministerio_atual = Pessoa.objects.using(using).filter(pk=self.pessoa_id).values_list('igreja__ministerio_id', flat=True).first()
             if ministerio_atual is not None and ministerio_atual != self.ministerio_id:
                 raise ValidationError('Pessoa e Ministério revisado devem ser coerentes.')
+        if self.estado != EstadoReconciliacaoPastoral.RECONCILED:
+            if self.vinculo_usuario_confirmado_id is not None:
+                raise ValidationError('Somente RECONCILED pode confirmar uma geração de identidade.')
+            return
+        if self.vinculo_usuario_confirmado_id is None:
+            raise ValidationError({'vinculo_usuario_confirmado': 'RECONCILED exige geração explícita.'})
+        for campo in ('pessoa', 'ministerio', 'revisado_por', 'vinculo_usuario_confirmado', 'usuario_confirmado'):
+            cached = self._state.fields_cache.get(campo)
+            if cached is not None and (cached._state.adding or cached._state.db != using):
+                raise ValidationError('Objetos da reconciliação devem pertencer ao mesmo banco.')
+        link = PessoaUsuarioVinculo.objects.using(using).filter(pk=self.vinculo_usuario_confirmado_id).first()
+        if link is None or link.pessoa_id != self.pessoa_id:
+            raise ValidationError('A geração confirmada deve pertencer à mesma Pessoa.')
+        if self.usuario_confirmado_id != link.usuario_id:
+            raise ValidationError('O snapshot de User deve corresponder à geração confirmada.')
+        # Encerrar uma revisão antiga não pode exigir que sua geração ainda seja
+        # corrente. O conteúdo original continua protegido pelo clean da base.
+        existente = self.pk and type(self).objects.using(using).filter(pk=self.pk).exists()
+        if not existente:
+            current_ids = list(PessoaUsuarioVinculo.objects.using(using).filter(
+                pessoa_id=self.pessoa_id, fim__isnull=True,
+            ).values_list('pk', flat=True))
+            projection = Pessoa.objects.using(using).filter(pk=self.pessoa_id).values('usuario_id').first()
+            if link.fim is not None or current_ids != [link.pk] or projection is None or projection['usuario_id'] != link.usuario_id:
+                raise ValidationError('A geração confirmada deve ser corrente e coerente com a projeção.')
 
 
 class ReconciliacaoPastoralIgreja(_ReconciliacaoPastoralBase):
