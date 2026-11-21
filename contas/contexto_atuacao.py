@@ -113,7 +113,7 @@ def _contexto_ministerial(ministerio, tipo, papel, titulo, destino):
     )
 
 
-def _contextos_locais(user, perfil, ministerio, papeis):
+def _contextos_locais(user, perfil, ministerio, papeis, *, pastoral_legado=False):
     papeis_locais = [regra for regra in _PAPEIS_LOCAIS if regra[0] in papeis]
     if not perfil or not papeis_locais:
         return
@@ -122,8 +122,28 @@ def _contextos_locais(user, perfil, ministerio, papeis):
         pk__in=perfil.igrejas_permitidas.values('pk'),
     ).order_by('pk'))
     acessos = {}
+    pastorais = None
+    if not pastoral_legado and PASTOR_LOCAL in papeis:
+        from .services_pastoral_authority import decidir_autoridade_pastoral
+        pastorais = decidir_autoridade_pastoral(user, igrejas)
     for papel, tipo, titulo, pagina, destino in papeis_locais:
         for igreja in igrejas:
+            if tipo == 'pastor-local':
+                if pastorais is not None and not pastorais[igreja.pk].allowed:
+                    continue
+                from .page_permissions import pode_acessar_secretaria_legado, usuario_pode_usar_modulo as pode_usar_secretaria
+                # O fallback já revalidou precisamente esta capability e escopo
+                # pela fonte oficial nesta mesma resolução, sem cache de sessão.
+                permitido = pastorais is not None and pastorais[igreja.pk].source == 'LEGACY_PENDING'
+                if not permitido:
+                    permitido = pode_acessar_secretaria_legado(user, igreja=igreja) and pode_usar_secretaria(user, 'secretaria')
+                if permitido:
+                    yield ContextoAtuacao(
+                        tipo=tipo, papel=papel, escopo_tipo='igreja', escopo_id=igreja.pk,
+                        ministerio_id=ministerio.pk, igreja_id=igreja.pk,
+                        titulo=titulo, subtitulo=igreja.nome_igreja, destino=destino,
+                    )
+                continue
             acesso = (pagina, igreja.pk)
             if acesso not in acessos:
                 acessos[acesso] = user_can_access_page(user, pagina, igreja=igreja)
@@ -133,6 +153,26 @@ def _contextos_locais(user, perfil, ministerio, papeis):
                     ministerio_id=ministerio.pk, igreja_id=igreja.pk,
                     titulo=titulo, subtitulo=igreja.nome_igreja, destino=destino,
                 )
+
+
+def resolver_contextos_pastorais_legados(user):
+    """Fonte pastoral pré-cutover, reutilizada pela auditoria e pelo fallback.
+
+    O legado ainda não possui contrato multi-db: alias secundário falha fechado.
+    """
+    if (not getattr(user, 'is_authenticated', False) or user.is_superuser
+            or not user.pk or user._state.db != 'default'):
+        return ()
+    user = get_user_model().objects.select_related('perfil__ministerio', 'membro_secretaria__igreja').filter(
+        pk=user.pk, is_active=True, is_superuser=False,
+    ).first()
+    if user is None or not user_has_permission_level_or_higher(user, MEMBRO_COMUM):
+        return ()
+    perfil = getattr(user, 'perfil', None)
+    ministerio = _resolver_ministerio(user, perfil, getattr(user, 'membro_secretaria', None))
+    if ministerio is None or PASTOR_LOCAL not in _papeis_candidatos(user):
+        return ()
+    return tuple(_contextos_locais(user, perfil, ministerio, {PASTOR_LOCAL}, pastoral_legado=True))
 
 
 def _contextos_departamentais(user, pessoa, ministerio):

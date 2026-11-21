@@ -10,7 +10,7 @@ from configuracao.models import Ministerio
 from secretaria.models import Pessoa, ResponsabilidadePastoral
 from secretaria.services_responsabilidade_pastoral import igrejas_sob_responsabilidade_pastoral
 
-from .contexto_atuacao import resolver_contextos_atuacao
+from .contexto_atuacao import resolver_contextos_pastorais_legados
 
 
 CLASSIFICATIONS = ('MATCH', 'LEGACY_ONLY', 'EXPLICIT_ONLY', 'CONFLICT', 'NO_PERSON', 'NO_USER', 'EMPTY')
@@ -37,7 +37,7 @@ def _comparar(*, user, pessoa, ministerio):
     if user is not None:
         # O resolver revalida o User e todas as regras vigentes, sem sessão.
         legacy = {
-            ctx.igreja_id for ctx in resolver_contextos_atuacao(user)
+            ctx.igreja_id for ctx in resolver_contextos_pastorais_legados(user)
             if ctx.tipo == 'pastor-local' and ctx.ministerio_id == ministerio.pk
         }
         if not user.is_active:

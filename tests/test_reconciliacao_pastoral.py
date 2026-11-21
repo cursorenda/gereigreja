@@ -12,7 +12,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from configuracao.models import Igreja, Ministerio
-from contas.contexto_atuacao import resolver_contextos_atuacao
+from contas.contexto_atuacao import resolver_contextos_atuacao, resolver_contextos_pastorais_legados
 from contas.tests.test_pastoral_transition import PastoralTransitionFixture
 from secretaria.models import (
     EstadoReconciliacaoPastoral, Pessoa, PessoaUsuarioVinculo, ReconciliacaoPastoralIdentidade,
@@ -267,7 +267,7 @@ class ReconciliacaoPastoralTests(PastoralTransitionFixture, TestCase):
             self.assertEqual(obter_reconciliacao_atual_igreja(self.a), church)
         self.assertTrue(all(q['sql'].lstrip().upper().startswith('SELECT') for q in queries))
 
-    def test_each_persisted_state_leaves_full_legacy_contexts_unchanged(self):
+    def test_decisions_preserve_legacy_observation_but_restrict_hybrid_context(self):
         self.legacy(self.a)
         original = resolver_contextos_atuacao(self.user)
         self.assertTrue(any(c.tipo == 'pastor-local' for c in original))
@@ -284,4 +284,5 @@ class ReconciliacaoPastoralTests(PastoralTransitionFixture, TestCase):
             with self.subTest(state=state):
                 self.assertEqual(obter_reconciliacao_atual_identidade(self.pessoa, self.ministerio).estado, state)
                 self.assertEqual(obter_reconciliacao_atual_igreja(self.a).estado, state)
-                self.assertEqual(resolver_contextos_atuacao(self.user), original)
+                self.assertEqual(resolver_contextos_pastorais_legados(self.user), original)
+                self.assertFalse(any(ctx.tipo == 'pastor-local' for ctx in resolver_contextos_atuacao(self.user)))

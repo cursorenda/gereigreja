@@ -56,6 +56,7 @@ class PodeAcessarFinanceiroTests(TestCase):
         ministerio = Ministerio.objects.create(
             nome_fantasia=f'Ministerio {username}',
             administrador_principal=administrador,
+            ativo=True,
         )
         igreja_permitida = Igreja.objects.create(
             ministerio=ministerio,

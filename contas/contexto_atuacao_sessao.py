@@ -80,7 +80,11 @@ def ativar_contexto_atuacao(request, chave):
 
 def obter_contexto_atuacao_ativo(request):
     if hasattr(request, '_contexto_atuacao_ativo'):
-        return request._contexto_atuacao_ativo
+        contexto = request._contexto_atuacao_ativo
+        if contexto is None or contexto.tipo != 'pastor-local' or _pastoral_continua_valido(request, contexto):
+            return contexto
+        limpar_contexto_atuacao(request)
+        return None
 
     contexto = None
     if CONTEXTO_ATUACAO_SESSION_KEY in request.session:
@@ -93,8 +97,22 @@ def obter_contexto_atuacao_ativo(request):
         ):
             limpar_contexto_atuacao(request)
             contexto = None
+        if contexto is not None and contexto.tipo == 'pastor-local' and not _pastoral_continua_valido(request, contexto):
+            limpar_contexto_atuacao(request)
+            contexto = None
     request._contexto_atuacao_ativo = contexto
     return contexto
+
+
+def _pastoral_continua_valido(request, contexto):
+    from configuracao.models import Igreja
+    from .services_pastoral_authority import pode_exercer_pastorado
+
+    alias = getattr(getattr(request.user, '_state', None), 'db', None)
+    if alias is None:
+        return False
+    igreja = Igreja.objects.using(alias).filter(pk=contexto.igreja_id).first()
+    return igreja is not None and pode_exercer_pastorado(request.user, igreja)
 
 
 def invalidar_contexto_ao_trocar_igreja(request, igreja_id):

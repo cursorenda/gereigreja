@@ -64,7 +64,15 @@ class FinalContextEnforcementTests(TestCase):
         self.user.save(update_fields=['first_name', 'email'])
         Pessoa.objects.filter(pk=self.foreign_person.pk).update(email=self.user.email)
         self.user.groups.add(Group.objects.get_or_create(name=MEMBRO_COMUM)[0])
-        self.activate(kind)
+        if kind == 'pastor-local':
+            # A geração foi explicitamente desvinculada: não é um login legado
+            # sem histórico e não pode recuperar atuação pastoral por Group.
+            key = f'pastor-local:igreja:{self.church_a.pk}'
+            response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': key})
+            self.assertEqual(response.status_code, 302)
+            self.assertNotEqual(self.client.session.get('contexto_atuacao'), key)
+        else:
+            self.activate(kind)
         before = Pessoa.objects.filter(pk=self.foreign_person.pk).values().get()
         response = self.client.get(reverse('contas:editar_meu_perfil'))
         sync = self.client.post(reverse('contas:sincronizar_dados_membro'))

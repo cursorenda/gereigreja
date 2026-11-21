@@ -197,3 +197,72 @@ As responsabilidades sintéticas das Igrejas 2 e 18 e as nove reconciliações d
 identidade ficam intactas. Resolver, policies, middleware, contextos e fallback
 legado não mudam. Aplicação controlada do schema e decisões reais de Igreja
 continuam necessárias antes de qualquer 2A.2.
+
+## Adendo — 2026-11-21 — 2A.2: autorização pastoral híbrida
+
+`contas.services_pastoral_authority.decidir_autoridade_pastoral` centraliza a prova
+read-only de autoridade sobre uma Igreja. Seus estados calculados distinguem
+RECONCILED_VALID, PENDING, CONFLICT, SUSPENDED, STALE e INVALID, sem novas enums
+persistentes. Reutiliza as provas de validade de identidade e Igreja, expostas
+também como querysets em lote no serviço de reconciliação.
+A separação do comparador evita ciclo entre a derivação híbrida de contextos e
+a fonte legada observacional utilizada pelo fallback.
+
+| Identidade | Igreja | Decisão pastoral |
+|---|---|---|
+| RECONCILED válida | RECONCILED válida | Somente a responsabilidade vigente exata confirmada, pertencente à Pessoa atual |
+| PENDING | PENDING | Fonte legada temporária, sem inferir responsabilidade pela mera existência de designação |
+| RECONCILED válida | PENDING, ou inverso | Negar: transição incompleta |
+| CONFLICT, SUSPENDED, STALE ou INVALID | Qualquer estado | Negar |
+| Qualquer estado | CONFLICT, SUSPENDED, STALE ou INVALID | Negar |
+
+PENDING genuíno não converte histórico obsoleto em ausência. Geração divergente,
+projeção incoerente, revisão substituída sem sucessora e ciclos ABA não acionam
+fallback. Igreja reconciliada explicitamente vazia não produz autoridade pastoral,
+mesmo com Group legado. Reconciliação válida de identidade não significa ser pastor.
+
+Group Pastor Local permanece capability/compatibilidade, sem sincronização
+automática com o domínio. A prova explícita pode existir sem esse Group, mas o
+catálogo atual ainda exige o papel para expor o contexto e os guards continuam
+exigindo capability, módulo, perfil e Igreja permitida. Administração e Secretaria
+locais preservam suas capacidades independentes; não herdam autoridade pastoral.
+Elegibilidade abstrata do Financeiro sem Igreja continua sendo capability; uma
+operação com Igreja concreta exige as provas e os guards correspondentes.
+Regional/Presidente não recebem responsabilidade direta por superioridade.
+
+A fonte pré-cutover é preservada por `resolver_contextos_pastorais_legados`, que
+reutiliza a derivação local e a policy legada extraídas do caminho anterior. O
+comparador observacional continua medindo essa fonte, não o resultado híbrido.
+O legado não tinha contrato seguro de alias secundário: nesse alias o fallback
+nega sem consultar o banco default. A fonte explícita é testada em secondary,
+com zero queries em default; objetos cross-db, inclusive PKs iguais, são negados.
+
+Inventário dos caminhos produtivos revisados:
+
+| Caminho | Classificação / integração |
+|---|---|
+| `contexto_atuacao._contextos_locais`, `services_contextos.preparar_vinculos_contextos` | Derivação canônica consome decisão pastoral em lote; demais 11 tipos preservados |
+| `page_permissions.pode_acessar_secretaria/financeiro` | Prova híbrida no ramo pastoral, sem substituir capabilities independentes |
+| `eventos.policies.can_close_event_financial_period` | Operação pastoral exige prova da Igreja; administração tem ramo próprio |
+| `DepartamentoVinculoService` | Escrita de equipes valida prova pastoral ou capacidade independente de Secretaria |
+| `configuracao.views` gestão de equipes/atalhos | Contexto local revalidado, serviço de escrita canônico e atalhos filtrados |
+| `financeiro.views._user_pode_aprovar_saida` | Aprovação pastoral exige Igreja concreta e prova híbrida; não deduz autoridade pela hierarquia |
+| `contexto_atuacao_sessao`, decorators de página e enforcement | Sessão e memo pastoral revalidados na leitura e nos pontos sensíveis |
+| Helpers de Secretaria, importação, transferências, grupos de casa e cargos | Capability seguida de page policy e/ou contexto local revalidado; sem prova pastoral independente |
+| `constants`, forms de hierarquia, painéis de usuários/permissões, menu/dashboard | Catálogo/capability/governança; não provam responsabilidade sobre Igreja; administração mantém guard ministerial |
+| EBD e outros papéis locais | Capabilities e guards próprios preservados; Grupo pastoral não cria atuação EBD administrativa |
+| `core.views` notificações, notificações automáticas e rótulos | Capacidade de leitura tenant-scoped, destinatários ou apresentação; não designação pastoral |
+| `secretaria.views._legacy` | Caminhos operacionais mantêm guards de página/contexto; helpers de papel não são prova pastoral |
+| `financeiro.utils.is_lider_igreja` | Helper de capability sem call site operacional; não utilizado como prova de Igreja |
+
+Não há cache persistente da decisão híbrida. Uma atuação pastoral memoizada na
+requisição ou salva na sessão é revalidada pelo serviço antes de ser reutilizada;
+revogar a geração impede seleção/ativação e acesso sensível com sessão antiga.
+Igreja ativa, contexto selecionado e autoridade pastoral continuam conceitos distintos.
+
+O batch carrega revisões e provas de validade em número constante de queries,
+medido com uma e várias Igrejas, inclusive na derivação de contextos. As consultas
+legadas preexistentes de capability/escopo não são apresentadas como eliminadas.
+O resolver não cria decisões, designações, vínculos ou Groups. O fallback permanece
+temporariamente somente para os dois eixos PENDING; sua retirada exige F1 e avaliação
+própria, incluindo PostgreSQL/predeploy, sem alegar locking real a partir de SQLite.

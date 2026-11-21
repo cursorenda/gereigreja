@@ -49,6 +49,11 @@ def obter_reconciliacao_atual_identidade(pessoa, ministerio):
 def reconciliacao_identidade_atualmente_valida(reconciliacao):
     """Uma consulta ao estado persistido, sem igualdade de User como fallback ABA."""
     alias = _alias_persistido(reconciliacao, 'Reconciliação', modelo=ReconciliacaoPastoralIdentidade)
+    return reconciliacoes_identidade_atualmente_validas(alias).filter(pk=reconciliacao.pk).exists()
+
+
+def reconciliacoes_identidade_atualmente_validas(alias):
+    """Mesma prova canônica, disponível em lote para consumidores read-only."""
     mesmo_usuario = Q(vinculo_usuario_confirmado__usuario_id=F('pessoa__usuario_id')) | Q(
         vinculo_usuario_confirmado__usuario__isnull=True, pessoa__usuario__isnull=True,
     )
@@ -56,13 +61,13 @@ def reconciliacao_identidade_atualmente_valida(reconciliacao):
         usuario_confirmado__isnull=True, vinculo_usuario_confirmado__usuario__isnull=True,
     )
     return ReconciliacaoPastoralIdentidade.objects.using(alias).filter(
-        mesmo_usuario, mesmo_snapshot, pk=reconciliacao.pk,
+        mesmo_usuario, mesmo_snapshot,
         estado=EstadoReconciliacaoPastoral.RECONCILED, substituida_em__isnull=True,
         vinculo_usuario_confirmado__isnull=False,
         vinculo_usuario_confirmado__fim__isnull=True,
         vinculo_usuario_confirmado__pessoa_id=F('pessoa_id'),
         ministerio_id=F('pessoa__igreja__ministerio_id'),
-    ).exists()
+    )
 
 
 def obter_reconciliacao_valida_identidade(pessoa, ministerio):
@@ -144,9 +149,14 @@ def obter_reconciliacao_atual_igreja(igreja):
 def reconciliacao_igreja_atualmente_valida(reconciliacao):
     """Consulta persistida; mesma Pessoa não substitui a geração pastoral revisada."""
     alias = _alias_persistido(reconciliacao, 'Reconciliação', modelo=ReconciliacaoPastoralIgreja)
+    return reconciliacoes_igreja_atualmente_validas(alias).filter(pk=reconciliacao.pk).exists()
+
+
+def reconciliacoes_igreja_atualmente_validas(alias):
+    """Prova de geração/ausência compartilhada com a autorização em lote."""
     responsabilidades = ResponsabilidadePastoral.objects.using(alias).filter(igreja_id=OuterRef('igreja_id'))
     return ReconciliacaoPastoralIgreja.objects.using(alias).filter(
-        pk=reconciliacao.pk, estado=EstadoReconciliacaoPastoral.RECONCILED,
+        estado=EstadoReconciliacaoPastoral.RECONCILED,
         substituida_em__isnull=True, ministerio_revisado_id=F('igreja__ministerio_id'),
     ).annotate(
         ha_vigente=Exists(responsabilidades.filter(data_fim__isnull=True)),
@@ -158,7 +168,7 @@ def reconciliacao_igreja_atualmente_valida(reconciliacao):
           responsabilidade_pastoral_confirmada__pessoa__igreja__ministerio_id=F('ministerio_revisado_id'))
         | Q(sem_responsavel_confirmado=True, responsabilidade_pastoral_confirmada__isnull=True,
             ha_vigente=False, ha_posterior=False),
-    ).exists()
+    )
 
 
 def obter_reconciliacao_valida_igreja(igreja):

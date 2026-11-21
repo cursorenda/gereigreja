@@ -20,6 +20,10 @@ class DepartamentoVinculoService:
             raise ValidationError('A administracao ministerial possui acesso somente leitura.')
         if not user_tem_qualquer_grupo(usuario, [PASTOR_LOCAL, SECRETARIO_LOCAL]):
             raise ValidationError('Usuario sem autorizacao para operar a equipe.')
+        from contas.constants import user_tem_grupo
+        from contas.services_pastoral_authority import pode_exercer_pastorado
+        if not user_tem_grupo(usuario, SECRETARIO_LOCAL) and not pode_exercer_pastorado(usuario, igreja):
+            raise ValidationError('Usuario sem autoridade pastoral sobre a Igreja.')
         if not get_igrejas_selecionaveis(
             usuario,
             ministerio=igreja.ministerio,

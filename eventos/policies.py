@@ -25,7 +25,11 @@ def can_close_event_financial_period(user, igreja):
     igreja_foi_explicitamente_permitida = igrejas_permitidas.filter(pk=igreja.pk).exists()
 
     if user_tem_grupo(user, PASTOR_LOCAL):
-        return igreja_foi_explicitamente_permitida
+        if not igreja_foi_explicitamente_permitida:
+            return False
+        from contas.services_pastoral_authority import pode_exercer_pastorado
+        if pode_exercer_pastorado(user, igreja):
+            return True
 
     if user_tem_grupo(user, ADMIN_MINISTERIO):
         if igreja.tipo_igreja not in ('sede', 'independente'):

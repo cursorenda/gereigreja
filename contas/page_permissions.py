@@ -48,7 +48,7 @@ def _resolver_igreja_contexto(request=None, igreja=None):
     return None
 
 
-def pode_acessar_secretaria(user, request=None, igreja=None):
+def pode_acessar_secretaria_legado(user, request=None, igreja=None):
     """
     Regra central de operação local da Secretaria.
 
@@ -87,6 +87,24 @@ def pode_acessar_secretaria(user, request=None, igreja=None):
             admin_access = igrejas_autorizadas.filter(pk=igreja_contexto.pk).exists()
 
     return local_access or admin_access
+
+
+def pode_acessar_secretaria(user, request=None, igreja=None):
+    """Capacidades independentes preservadas; o ramo pastoral exige prova híbrida."""
+    if not pode_acessar_secretaria_legado(user, request=request, igreja=igreja):
+        return False
+    if user_tem_grupo(user, SECRETARIO_LOCAL):
+        return True
+    church = _resolver_igreja_contexto(request=request, igreja=igreja)
+    if user_tem_grupo(user, ADMIN_MINISTERIO) and church is not None:
+        if _normalizar_tipo_igreja(church.tipo_igreja) in {'sede', 'independente'}:
+            from core.utils import get_igrejas_selecionaveis
+            if get_igrejas_selecionaveis(user).filter(pk=church.pk).exists():
+                return True
+    if user_tem_grupo(user, PASTOR_LOCAL):
+        from .services_pastoral_authority import pode_exercer_pastorado, possui_autoridade_pastoral
+        return pode_exercer_pastorado(user, church) if church is not None else possui_autoridade_pastoral(user)
+    return False
 
 
 def _is_authenticated(user):
@@ -151,9 +169,13 @@ def pode_acessar_financeiro(user, request=None, igreja=None):
     if igreja_contexto is None and request is not None:
         igreja_contexto = getattr(request, 'igreja_ativa', None)
 
-    papel_local_financeiro = user_tem_qualquer_grupo(user, [PASTOR_LOCAL, TESOUREIRO])
     if igreja_contexto is None:
-        return papel_local_financeiro
+        # Elegibilidade abstrata do módulo não prova autoridade sobre Igreja.
+        return user_tem_qualquer_grupo(user, [PASTOR_LOCAL, TESOUREIRO])
+    papel_local_financeiro = user_tem_grupo(user, TESOUREIRO)
+    if not papel_local_financeiro and user_tem_grupo(user, PASTOR_LOCAL):
+        from .services_pastoral_authority import pode_exercer_pastorado
+        papel_local_financeiro = pode_exercer_pastorado(user, igreja_contexto)
 
     from core.utils import get_igrejas_selecionaveis
 

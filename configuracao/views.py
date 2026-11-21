@@ -1907,12 +1907,12 @@ def _igrejas_operacionais_meus_departamentos(user):
         return set()
 
     igrejas_ids = set()
-    if user.groups.filter(name__in=[PASTOR_LOCAL, SECRETARIO_LOCAL]).exists():
-        igrejas_ids.update(
-            perfil.igrejas_permitidas.filter(
-                ministerio_id=perfil.ministerio_id,
-            ).values_list('pk', flat=True)
-        )
+    locais = perfil.igrejas_permitidas.filter(ministerio_id=perfil.ministerio_id)
+    if user.groups.filter(name=SECRETARIO_LOCAL).exists():
+        igrejas_ids.update(locais.values_list('pk', flat=True))
+    elif user.groups.filter(name=PASTOR_LOCAL).exists():
+        from contas.services_pastoral_authority import decidir_autoridade_pastoral
+        igrejas_ids.update(pk for pk, d in decidir_autoridade_pastoral(user, locais).items() if d.allowed)
 
     if user_is_admin(user):
         igrejas_ids.update(

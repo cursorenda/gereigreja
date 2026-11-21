@@ -226,8 +226,12 @@ def _resolver_fundo_para_politica_saida(despesa):
     return None
 
 
-def _user_pode_aprovar_saida(user):
-    return is_admin_org(user) or user_has_permission_level_or_higher(user, PASTOR_LOCAL)
+def _user_pode_aprovar_saida(user, igreja=None):
+    from contas.services_pastoral_authority import pode_exercer_pastorado
+    return is_admin_org(user) or (
+        user_has_permission_level_or_higher(user, PASTOR_LOCAL)
+        and pode_exercer_pastorado(user, igreja)
+    )
 
 
 def _aplicar_politica_aprovacao_saida(request, despesa):
@@ -279,7 +283,7 @@ def _aplicar_politica_aprovacao_saida(request, despesa):
         return None
 
     if (
-        _user_pode_aprovar_saida(request.user)
+        _user_pode_aprovar_saida(request.user, despesa.igreja)
         and despesa.criado_por_id != request.user.id
     ):
         despesa.aprovacao_status = Despesas.APROVACAO_APROVADA
@@ -1967,7 +1971,7 @@ def lista_despesas(request): # noqa: E302
 
         # Permissão de edição para o template
         can_edit = has_finance_edit_permission(request.user)
-        can_approve = _user_pode_aprovar_saida(request.user)
+        can_approve = _user_pode_aprovar_saida(request.user, getattr(request, 'igreja_ativa', None))
         query_params = request.GET.copy()
         query_params.pop('sort', None)
 
@@ -2491,7 +2495,7 @@ def aprovar_despesa(request, pk):
         messages.error(request, 'Método inválido para aprovação.')
         return redirect('financeiro:lista_despesas')
 
-    if not _user_pode_aprovar_saida(request.user):
+    if not _user_pode_aprovar_saida(request.user, getattr(request, 'igreja_ativa', None)):
         raise PermissionDenied('Você não tem permissão para aprovar despesas.')
 
     allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
@@ -2529,7 +2533,7 @@ def reprovar_despesa(request, pk):
         messages.error(request, 'Método inválido para reprovação.')
         return redirect('financeiro:lista_despesas')
 
-    if not _user_pode_aprovar_saida(request.user):
+    if not _user_pode_aprovar_saida(request.user, getattr(request, 'igreja_ativa', None)):
         raise PermissionDenied('Você não tem permissão para reprovar despesas.')
 
     allowed_churches = get_effective_finance_scope(request, ministerio, write=True)
