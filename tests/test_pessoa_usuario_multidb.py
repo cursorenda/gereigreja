@@ -7,7 +7,8 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError
+from django.core.management.color import no_style
+from django.db import IntegrityError, connections
 from django.test import TestCase
 
 from configuracao.models import Igreja, Ministerio
@@ -101,6 +102,14 @@ class PessoaUsuarioMultiDBTests(TestCase):
         self.assertEqual(before, self.snapshot())
 
     def test_cross_db_expected_link_with_same_pk_rejected(self):
+        # PostgreSQL sequences are not rolled back between TestCase methods.
+        # Deliberately align this empty-table fixture on both aliases; coincident
+        # PKs are essential to prove that alias identity, not PK, rejects it.
+        for alias in sorted(self.databases):
+            self.assertFalse(PessoaUsuarioVinculo.objects.using(alias).exists())
+            with connections[alias].cursor() as cursor:
+                for sql in connections[alias].ops.sequence_reset_sql(no_style(), [PessoaUsuarioVinculo]):
+                    cursor.execute(sql)
         foreign = associar_usuario_a_pessoa(
             *self.records['default'][:3], 'G0 default fixture',
         )

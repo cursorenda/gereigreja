@@ -84,9 +84,11 @@ class ReconciliacaoIgrejaGeracaoMigrationTests(TransactionTestCase):
         self.assertEqual(model.objects.values().get(pk=legacy.pk), snapshot)
         columns_after = [col.name for col in connection.introspection.get_table_description(connection.cursor(), model._meta.db_table)]
         self.assertEqual(columns_before, columns_after)
-        self.assertFalse(connection.cursor().execute(
-            "SELECT 1 FROM django_migrations WHERE app='secretaria' AND name=%s", [self.after[1]],
-        ).fetchall())
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT 1 FROM django_migrations WHERE app='secretaria' AND name=%s", [self.after[1]],
+            )
+            self.assertFalse(cursor.fetchall())
         # Only deliberate test cleanup: do not infer a generation for this row.
         model.objects.all().delete()
 

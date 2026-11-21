@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.conf import settings
 from django.contrib.auth.models import Group
 from django.core.exceptions import MultipleObjectsReturned, ValidationError
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from configuracao.models import DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario
@@ -183,7 +183,11 @@ def preparar_vinculos_contextos(*, usuario, igreja, tipos, operador,
     if not getattr(operador, 'pk', None):
         raise ValidationError('Informe o operador explícito da preparação.')
     ids = sorted({usuario.pk, operador.pk})
-    usuarios = {u.pk: u for u in get_user_model().objects.select_for_update().filter(pk__in=ids).order_by('pk')}
+    # O builder não altera chaves de User: preservar serialização sem bloquear
+    # o KEY SHARE das FKs de operações pastorais que já bloquearam Igreja.
+    usuarios = {u.pk: u for u in get_user_model().objects.select_for_update(
+        no_key=connection.features.has_select_for_no_key_update,
+    ).filter(pk__in=ids).order_by('pk')}
     if len(usuarios) != len(ids) or not usuarios[operador.pk].is_active:
         raise ValidationError('O operador deve existir e estar ativo.')
     usuario, operador = usuarios[usuario.pk], usuarios[operador.pk]

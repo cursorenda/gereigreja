@@ -58,6 +58,15 @@ def validar_ambiente_local(*, permitir_settings_test=False):
     engine = database.get('ENGINE')
     database_name = database.get('NAME')
 
+    # Ensaio PG explicitamente opt-in. Nenhum banco/host é inferido do ambiente,
+    # e o comando público não habilita permitir_settings_test.
+    if (permitir_settings_test and isinstance(settings_module, str)
+            and settings_module.startswith('core.settings_test')
+            and engine == 'django.db.backends.postgresql'
+            and database.get('HOST') in ('127.0.0.1', 'localhost', '::1')
+            and str(database_name) in getattr(settings, 'DISPOSABLE_POSTGRES_TEST_DATABASES', ())):
+        return
+
     if settings_module == SETTINGS_TEST and permitir_settings_test:
         nome_teste = str(database_name)
         if engine != 'django.db.backends.sqlite3' or not (

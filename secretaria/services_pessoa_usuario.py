@@ -6,7 +6,7 @@ Writers legados permanecem existentes: divergências são rejeitadas, não repar
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, router, transaction
+from django.db import IntegrityError, connections, router, transaction
 from django.utils import timezone
 
 from .models import OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo
@@ -72,7 +72,12 @@ def _alterar(pessoa, usuario, operador, motivo, vinculo_esperado, origem):
             ids = sorted({pk for pk in (observado, usuario_id, operador_id) if pk is not None})
             # Ordem única: Users por PK -> Pessoa -> vínculo. Releitura abaixo
             # impede adquirir um User adicional fora dessa ordem após uma corrida.
-            usuarios = {u.pk: u for u in get_user_model().objects.using(alias).select_for_update().filter(pk__in=ids).order_by('pk')}
+            # Não alteramos chaves de User. NO KEY UPDATE ainda serializa
+            # writers/deletes, mas permite KEY SHARE das FKs de uma revisão
+            # que já bloqueou Pessoa, evitando o ciclo User <-> Pessoa no PG.
+            usuarios = {u.pk: u for u in get_user_model().objects.using(alias).select_for_update(
+                no_key=connections[alias].features.has_select_for_no_key_update,
+            ).filter(pk__in=ids).order_by('pk')}
             if len(usuarios) != len(ids):
                 raise ValidationError('User inexistente.')
             if not usuarios[operador_id].is_active:

@@ -3,7 +3,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from contas.constants import PASTOR_LOCAL, SECRETARIO_LOCAL, user_is_admin, user_tem_qualquer_grupo
-from configuracao.models import Departamento, DepartamentoVinculo
+from configuracao.models import Departamento, DepartamentoVinculo, Igreja
 from core.utils import get_igrejas_selecionaveis
 from secretaria.models import Cargo, Pessoa
 
@@ -32,14 +32,33 @@ class DepartamentoVinculoService:
 
     @staticmethod
     def _objetos_bloqueados(departamento, membro, cargo=None):
+        # O builder já mantém Igreja antes de entrar neste serviço. Antecipar
+        # esse mesmo lock evita Departamento -> Igreja nos joins FOR UPDATE.
+        igreja_id = Departamento.objects.values_list('igreja_id', flat=True).get(pk=departamento.pk)
+        Igreja.objects.select_for_update().get(pk=igreja_id)
         departamento = Departamento.objects.select_for_update().select_related(
             'igreja__ministerio'
         ).get(pk=departamento.pk)
+        if departamento.igreja_id != igreja_id:
+            raise ValidationError('A igreja do departamento mudou; releia o estado.')
         membro = Pessoa.objects.select_for_update().get(pk=membro.pk)
         cargo_bloqueado = None
         if cargo is not None:
             cargo_bloqueado = Cargo.objects.select_for_update().get(pk=cargo.pk)
         return departamento, membro, cargo_bloqueado
+
+    @staticmethod
+    def _vinculo_bloqueado(vinculo):
+        igreja_id = DepartamentoVinculo.objects.values_list(
+            'departamento__igreja_id', flat=True,
+        ).get(pk=vinculo.pk)
+        Igreja.objects.select_for_update().get(pk=igreja_id)
+        atual = DepartamentoVinculo.objects.select_for_update().select_related(
+            'departamento__igreja__ministerio', 'membro'
+        ).get(pk=vinculo.pk)
+        if atual.departamento.igreja_id != igreja_id:
+            raise ValidationError('A igreja do vínculo mudou; releia o estado.')
+        return atual
 
     @classmethod
     @transaction.atomic
@@ -71,9 +90,7 @@ class DepartamentoVinculoService:
     @classmethod
     @transaction.atomic
     def encerrar(cls, *, vinculo, usuario, data_fim=None):
-        vinculo = DepartamentoVinculo.objects.select_for_update().select_related(
-            'departamento__igreja__ministerio', 'membro'
-        ).get(pk=vinculo.pk)
+        vinculo = cls._vinculo_bloqueado(vinculo)
         cls._validar_usuario_operador(usuario, vinculo.departamento.igreja)
         if vinculo.data_fim is not None:
             raise ValidationError('Este vinculo ja esta encerrado.')
@@ -89,9 +106,7 @@ class DepartamentoVinculoService:
     @classmethod
     @transaction.atomic
     def trocar_cargo(cls, *, vinculo, novo_cargo, usuario, data_troca=None):
-        vinculo = DepartamentoVinculo.objects.select_for_update().select_related(
-            'departamento__igreja__ministerio', 'membro'
-        ).get(pk=vinculo.pk)
+        vinculo = cls._vinculo_bloqueado(vinculo)
         cls._validar_usuario_operador(usuario, vinculo.departamento.igreja)
         data_troca = data_troca or timezone.localdate()
         cls.encerrar(vinculo=vinculo, usuario=usuario, data_fim=data_troca)

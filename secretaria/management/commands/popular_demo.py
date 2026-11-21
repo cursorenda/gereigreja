@@ -128,11 +128,15 @@ class Command(BaseCommand):
         # Cria membros em cada igreja
         for igreja in todas_igrejas:
             for i in range(1, 11):
+                cpf_legado = f"{igreja.pk:03d}.{i:03d}.000-00"
+                # CPF é opcional. IDs de Igreja não têm largura limitada a três
+                # dígitos: não gravar um documento sintético maior que a coluna.
+                # A chave da fixture é Igreja/email; preservar CPFs já existentes.
                 pessoa, _ = Pessoa.objects.get_or_create(
                     igreja=igreja,
-                    cpf=f"{igreja.pk:03d}.{i:03d}.000-00",
                     email=f"{igreja.pk}_{i}@demo.com",
-                    defaults={'nome': NOMES_MEMBROS[i-1], 'status_pessoa': status_ativo, 'tipo_pessoa': tipo_membro},
+                    defaults={'cpf': cpf_legado if len(cpf_legado) <= 14 else None,
+                              'nome': NOMES_MEMBROS[i-1], 'status_pessoa': status_ativo, 'tipo_pessoa': tipo_membro},
                 )
                 Pessoa.objects.filter(pk=pessoa.pk, nome=f'Membro {nomes_originais[igreja.pk]} {i}').update(nome=NOMES_MEMBROS[i-1])
 

@@ -295,3 +295,35 @@ e bloqueia a Igreja antes da Pessoa, inclusive antes de entrar no serviço de eq
 Isso reduz uma inversão explícita, mas não comprova ausência de ciclos: locks
 implícitos de FK/User continuam exigindo ensaio PostgreSQL descartável em PG1.
 Não retirar o fallback antes de PostgreSQL e preflight de dados no ambiente alvo.
+
+## Adendo — 2026-11-21 — PG1: locks de identidade
+
+O ensaio PostgreSQL descartável reproduziu o ciclo da associação/reconciliação:
+associação mantém User e espera Pessoa; reconciliação mantém Pessoa e a validação
+da FK espera User. Também reproduziu o ciclo do builder com o serviço pastoral,
+substituindo Pessoa por Igreja no ponto de espera. Ambos ocorreram com `40P01`
+em três interleavings controlados antes da correção.
+
+A associação Pessoa/User e o builder mantêm Users ordenados por PK, mas usam
+`FOR NO KEY UPDATE` quando o backend o suporta. Essas operações não alteram
+chaves de User: o lock continua incompatível com update/delete e com outro
+writer, permitindo o `KEY SHARE` das FKs. Pessoa, Igreja e gerações continuam
+com os locks anteriores; expectativas de geração e revalidação não mudam.
+Backends sem suporte conservam `select_for_update` sem essa opção.
+
+Um terceiro interleaving reproduziu `40P01` entre o builder de Departamento e o
+join com locks do encerramento de outro vínculo no mesmo Departamento: o join
+mantinha Departamento e esperava Igreja; o builder mantinha Igreja e esperava
+Departamento. Adicionar, encerrar e trocar cargo agora antecipam o lock de Igreja
+antes do join e revalidam sua identidade persistida, sem mudar a policy operacional.
+
+O ensaio também expôs CPF sintético maior que a coluna quando o PK de Igreja
+supera 999. O provisionador preserva CPFs existentes e usa Igreja/email como chave
+da fixture; novas fixtures deixam o CPF opcional vazio quando o formato legado
+não cabe. Não há truncamento, mudança de validação de domínio ou reparo de dados reais.
+
+Essa mudança não é uma ordem global para todos os serviços nem prova sobre
+writers externos. O baseline e os provisionadores que envolvem o builder em
+locks próprios mantêm seus contratos; não se deve extrapolar o ensaio dos
+serviços para toda composição arbitrária. A retirada do fallback ainda depende
+do preflight read-only no ambiente alvo; PG1 não muda autorização nem dados reais.
