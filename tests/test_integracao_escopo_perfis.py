@@ -146,6 +146,8 @@ class EscopoPerfisIntegracaoTest(TestCase):
             tipo_pessoa=self.tipo_membro,
             status_pessoa=self.status_ativo,
         )
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.usuario_local, pessoa=self.membro_congregacao)
 
         self.conta_sede = ContaBancaria.objects.create(
             igreja=self.sede,

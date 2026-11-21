@@ -27,6 +27,8 @@ class ContextoTransversalClosureTests(TestCase):
         event_fixtures.ContextoEventosTests.setUpTestData.__func__(cls)
         Plano.objects.update(permite_modulo_comunicacao=True)
         cls.user.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(cls.user, [cls.church_a])
 
     def setUp(self):
         self.client.force_login(self.user)

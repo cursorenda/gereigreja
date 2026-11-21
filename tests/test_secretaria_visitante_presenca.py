@@ -37,6 +37,8 @@ class VisitantePresencaFlowTest(TestCase):
         self.evento = Evento.objects.create(igreja=self.igreja, titulo='Culto Teste', data_inicio=now, data_fim=now, criado_por=self.test_user)
 
         self.client = Client()
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.test_user)
         self.client.login(username='operator', password='pass')
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk

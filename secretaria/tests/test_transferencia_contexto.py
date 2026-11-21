@@ -71,6 +71,8 @@ class TransferenciaContextoTests(TestCase):
             ministerio=self.ministerio,
         )
         self.perfil.igrejas_permitidas.add(self.igreja_a, self.igreja_b, self.igreja_c)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self.client.force_login(self.user)
         self.ativar_contexto(self.igreja_a)
         self.modulo_patch = patch(

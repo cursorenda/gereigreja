@@ -16,7 +16,7 @@ from django.test.utils import CaptureQueriesContext
 
 from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from contas.constants import PASTOR_LOCAL, PASTOR_REGIONAL, ADMIN_MINISTERIO
-from contas.contexto_atuacao import resolver_contextos_atuacao
+from contas.contexto_atuacao import resolver_contextos_atuacao, resolver_contextos_pastorais_legados
 from contas.services_pastoral_transition import comparar_fontes_pastorais, auditar_fontes_pastorais
 from secretaria.models import Pessoa, ResponsabilidadePastoral, StatusPessoa, TipoPessoa
 from secretaria.services_responsabilidade_pastoral import (
@@ -127,7 +127,7 @@ class PastoralTransitionComparatorTests(PastoralTransitionFixture, TestCase):
 
     def test_closed_is_history_not_active_and_legacy_is_preserved(self):
         self.legacy(self.a)
-        original = resolver_contextos_atuacao(self.user)
+        original = resolver_contextos_pastorais_legados(self.user)
         record = self.designate()
         self.assertEqual(self.compare().classification, 'MATCH')
         encerrar_responsabilidade_pastoral(responsabilidade=record, usuario=self.owner)
@@ -135,14 +135,14 @@ class PastoralTransitionComparatorTests(PastoralTransitionFixture, TestCase):
         self.assertEqual(result.classification, 'LEGACY_ONLY')
         self.assertEqual(result.closed_responsibility_ids, (record.pk,))
         self.assertEqual(result.explicit_active_church_ids, ())
-        self.assertEqual(resolver_contextos_atuacao(self.user), original)
+        self.assertEqual(resolver_contextos_pastorais_legados(self.user), original)
 
     def test_conflicting_explicit_does_not_change_returned_contexts(self):
         self.legacy(self.a)
-        original = resolver_contextos_atuacao(self.user)
+        original = resolver_contextos_pastorais_legados(self.user)
         self.designate(self.b)
         self.assertEqual(self.compare().classification, 'CONFLICT')
-        self.assertEqual(resolver_contextos_atuacao(self.user), original)
+        self.assertEqual(resolver_contextos_pastorais_legados(self.user), original)
 
     def test_cross_tenant_incoherence_is_excluded(self):
         record = self.designate()

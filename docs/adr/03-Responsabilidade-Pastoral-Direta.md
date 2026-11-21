@@ -266,3 +266,32 @@ legadas preexistentes de capability/escopo não são apresentadas como eliminada
 O resolver não cria decisões, designações, vínculos ou Groups. O fallback permanece
 temporariamente somente para os dois eixos PENDING; sua retirada exige F1 e avaliação
 própria, incluindo PostgreSQL/predeploy, sem alegar locking real a partir de SQLite.
+
+## Adendo — 2026-11-21 — F1B: datasets sintéticos explícitos
+
+Os provisionadores gerenciados da Demo e do seed local concluem o estado pastoral
+fictício pelos serviços canônicos: vínculo Pessoa/User, revisão da geração de
+identidade, responsabilidade e revisão da geração de Igreja. A entrada é explícita
+no builder; não há signal por Group, reconciliação operacional automática ou
+sincronização de responsabilidade com papéis. O QA agregador permanece sem atuação
+pastoral e sem responsabilidade própria; seu operador dedicado vem do seed explícito.
+
+Uma revisão válida da mesma geração é NO-OP. Histórico sem revisão válida,
+CONFLICT, SUSPENDED, STALE, identidade divergente ou outra responsabilidade exigem
+tratamento separado e abortam o provisionamento atômico. Motivos identificam a
+reconciliação sintética reproduzível do dataset, sem representar revisão humana.
+Evidências usam IDs técnicos; `person_user_link_ids` registra a geração Pessoa/User.
+
+Fixtures operacionais usam preparação explícita de pastor no suporte de testes.
+As duas regressões deliberadas de autorização PENDING/PENDING permanecem legadas;
+o comparador da fonte antiga continua observacional, sem conceder autorização.
+
+A leitura híbrida reúne as provas existentes com EXISTS/subqueries e mantém o
+mesmo comportamento fail-closed, sem cache global, persistente ou de sessão.
+O orçamento de 16 queries da visão pessoal de departamentos permanece obrigatório.
+
+O builder conserva o rollback integral exigido pelo contrato de provisionamento
+e bloqueia a Igreja antes da Pessoa, inclusive antes de entrar no serviço de equipes.
+Isso reduz uma inversão explícita, mas não comprova ausência de ciclos: locks
+implícitos de FK/User continuam exigindo ensaio PostgreSQL descartável em PG1.
+Não retirar o fallback antes de PostgreSQL e preflight de dados no ambiente alvo.

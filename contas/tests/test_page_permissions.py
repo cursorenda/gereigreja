@@ -70,6 +70,9 @@ class PodeAcessarFinanceiroTests(TestCase):
         )
         perfil = PerfilUsuario.objects.create(user=user, ministerio=ministerio)
         perfil.igrejas_permitidas.add(igreja_permitida)
+        if grupo == PASTOR_LOCAL:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
         return user, igreja_permitida, igreja_fora
 
     def test_pastor_local_sem_modulo_retorna_false(self):

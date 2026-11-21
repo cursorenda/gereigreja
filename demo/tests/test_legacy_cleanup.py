@@ -172,7 +172,8 @@ class TenantReleaseParityTests(TestCase):
             data_fim=timezone.now() + timedelta(days=30),
         )
         cls.normal = get_user_model().objects.create_user(username='release-normal-operator')
-        preparar_vinculos_contextos(usuario=cls.normal, igreja=church, tipos=DEMO_CONTEXT_TYPES, operador=owner)
+        preparar_vinculos_contextos(usuario=cls.normal, igreja=church, tipos=DEMO_CONTEXT_TYPES,
+                                   operador=owner, dataset_pastoral='test-fixture')
 
     def users(self):
         return (self.demo, self.normal)

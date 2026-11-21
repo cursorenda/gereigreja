@@ -157,6 +157,8 @@ class MeusDepartamentosTests(TestCase):
     def test_financeiro_aparece_somente_com_politica_real_na_igreja(self):
         grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.user.groups.add(grupo_pastor)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self._vincular()
         DepartamentoCapacidade.objects.update_or_create(
             departamento=self.departamento_a,
@@ -173,6 +175,8 @@ class MeusDepartamentosTests(TestCase):
     def test_autorizacao_em_uma_igreja_nao_cria_atalho_para_outra(self):
         grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.user.groups.add(grupo_pastor)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self._vincular()
         # Registro inconsistente simula dado legado; a pagina ainda deve negar o atalho fora do escopo.
         self._vincular(departamento=self.departamento_b)
@@ -216,6 +220,8 @@ class MeusDepartamentosTests(TestCase):
     def test_quantidade_de_queries_nao_cresce_por_departamento(self):
         grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.user.groups.add(grupo_pastor)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self._vincular()
         self.client.force_login(self.user)
         with CaptureQueriesContext(connection) as contexto_um:
@@ -244,6 +250,8 @@ class MeusDepartamentosTests(TestCase):
     def test_view_isolada_usa_escopo_operacional_local_e_mantem_orcamento_de_queries(self):
         grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.user.groups.add(grupo_pastor)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self._vincular()
         DepartamentoCapacidade.objects.update_or_create(
             departamento=self.departamento_a,
@@ -318,6 +326,8 @@ class MeusDepartamentosTests(TestCase):
             igreja_superior=regional,
         )
         self.perfil.igrejas_permitidas.add(regional)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         departamento_regional = Departamento.objects.get(igreja=regional, codigo_interno='MISSOES')
         departamento_congregacao = Departamento.objects.get(igreja=congregacao, codigo_interno='MISSOES')
         self._vincular(departamento=departamento_regional)
@@ -400,6 +410,8 @@ class MeusDepartamentosTests(TestCase):
 
         admin.groups.add(grupo_pastor)
         perfil_admin.igrejas_permitidas.add(congregacao)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(admin)
         response = self.client.get(self.url)
         atalhos_por_igreja = {
             item['vinculo'].departamento.igreja_id: [atalho['rotulo'] for atalho in item['atalhos']]

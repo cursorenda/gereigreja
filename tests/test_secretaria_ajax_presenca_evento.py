@@ -41,6 +41,8 @@ class AjaxRegistrarPresencaEventoTest(TestCase):
             status_pessoa=self.status_ativo,
         )
         self.client.force_login(self.user)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk
         session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'

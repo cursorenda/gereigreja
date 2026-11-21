@@ -52,6 +52,9 @@ class ContextoAtuacaoTests(TestCase):
 
     def adicionar_grupos(self, *nomes, user=None):
         (user or self.user).groups.add(*(Group.objects.get_or_create(name=nome)[0] for nome in nomes))
+        if grupos.PASTOR_LOCAL in nomes and PerfilUsuario.objects.filter(user=user or self.user).exists():
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user or self.user)
 
     def chaves(self, user=None):
         return tuple(ctx.chave for ctx in resolver_contextos_atuacao(user or self.user))
@@ -110,6 +113,8 @@ class ContextoAtuacaoTests(TestCase):
         pastor_b = f'pastor-local:igreja:{self.igreja_b.pk}'
         self.assertEqual(self.chaves(), (pastor_a,))
         self.perfil.igrejas_permitidas.add(self.igreja_b)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self.assertEqual(self.chaves(), (pastor_a, pastor_b))
         self.adicionar_grupos(grupos.SECRETARIO_LOCAL, grupos.TESOUREIRO)
         self.assertEqual(self.chaves(), (pastor_a, pastor_b, *(
@@ -212,6 +217,8 @@ class ContextoAtuacaoTests(TestCase):
     def test_cenario_representativo_so_leitura_e_consultas_limitadas(self):
         self.adicionar_grupos(grupos.PASTOR_LOCAL, grupos.TESOUREIRO, grupos.MEMBRO_COMUM)
         self.perfil.igrejas_permitidas.add(self.igreja_b)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self.plano_local.side_effect = usuario_pode_usar_modulo
         with CaptureQueriesContext(connection) as consultas:
             self.assertEqual(len(self.chaves()), 5)

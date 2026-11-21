@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from django.contrib.auth import get_user_model
+from django.db.models import Count, Exists, OuterRef, Subquery
 
 from configuracao.models import Igreja, Ministerio
 from secretaria.models import (
@@ -48,6 +49,31 @@ def _estado(rows, valid_ids):
     return EstadoPastoral.RECONCILED_VALID if record.pk in valid_ids else EstadoPastoral.STALE
 
 
+def _resumo_revisao(queryset, history, valid):
+    current = history.filter(substituida_em__isnull=True)
+    return queryset.annotate(
+        _review_exists=Exists(history),
+        _review_count=Subquery(current.order_by().values('igreja_id').annotate(n=Count('pk')).values('n')),
+        _review_state=Subquery(current.values('estado')[:1]),
+        _review_valid=Exists(valid),
+        _pastor_person=Subquery(current.values('responsabilidade_pastoral_confirmada__pessoa_id')[:1]),
+    )
+
+
+def _estado_igreja(church):
+    if not church._review_exists:
+        return EstadoPastoral.PENDING
+    if not church._review_count:
+        return EstadoPastoral.STALE
+    if church._review_count != 1:
+        return EstadoPastoral.INVALID
+    if church._review_state in {'CONFLICT', 'SUSPENDED'}:
+        return EstadoPastoral(church._review_state)
+    if church._review_state != 'RECONCILED':
+        return EstadoPastoral.INVALID
+    return EstadoPastoral.RECONCILED_VALID if church._review_valid else EstadoPastoral.STALE
+
+
 def decidir_autoridade_pastoral(user, igrejas):
     """Uma matriz para todas as Igrejas solicitadas; provas carregadas em lote.
 
@@ -64,62 +90,63 @@ def decidir_autoridade_pastoral(user, igrejas):
     alias = state.db
     if any(not isinstance(c, Igreja) or c._state.adding or c._state.db != alias or not c.pk for c in churches):
         return result
+    links = PessoaUsuarioVinculo.objects.using(alias).filter(pessoa_id=OuterRef('membro_secretaria__pk'))
     user = get_user_model().objects.using(alias).select_related(
         'perfil__ministerio', 'membro_secretaria__igreja',
+    ).annotate(
+        _other_owner=Exists(Ministerio.objects.using(alias).filter(
+            administrador_principal_id=OuterRef('pk'),
+        ).exclude(pk=OuterRef('perfil__ministerio_id'))),
+        _has_links=Exists(links),
+        _current_link_count=Subquery(links.filter(fim__isnull=True).order_by().values('pessoa_id').annotate(
+            n=Count('pk'),
+        ).values('n')),
+        _coherent_link=Exists(links.filter(fim__isnull=True, usuario_id=OuterRef('pk'))),
+        _has_user_links=Exists(PessoaUsuarioVinculo.objects.using(alias).filter(usuario_id=OuterRef('pk'))),
+        _other_identity=Exists(ReconciliacaoPastoralIdentidade.objects.using(alias).filter(
+            usuario_confirmado_id=OuterRef('pk'),
+        ).exclude(pessoa_id=OuterRef('membro_secretaria__pk'))),
     ).filter(pk=user.pk, is_active=True, is_superuser=False).first()
     if user is None or not churches:
         return result
-    churches = list(Igreja.objects.using(alias).filter(pk__in=result).select_related('ministerio'))
     profile = getattr(user, 'perfil', None)
     person = getattr(user, 'membro_secretaria', None)
-    ministries = set(Ministerio.objects.using(alias).filter(administrador_principal=user).values_list('pk', flat=True))
-    if profile:
-        ministries.add(profile.ministerio_id)
-    if person:
-        ministries.add(person.igreja.ministerio_id)
-    if profile is None or len(ministries) != 1 or profile.ministerio_id not in ministries:
+    if (profile is None or user._other_owner
+            or (person is not None and person.igreja.ministerio_id != profile.ministerio_id)):
         return result
-    permitted = set(profile.igrejas_permitidas.using(alias).filter(
-        ministerio_id=profile.ministerio_id,
-    ).values_list('pk', flat=True))
     projection_invalid = False
     if person:
-        links = list(PessoaUsuarioVinculo.objects.using(alias).filter(pessoa=person))
-        current = [link for link in links if link.fim is None]
-        projection_invalid = bool(links) and (len(current) != 1 or current[0].usuario_id != user.pk)
-        identities = list(ReconciliacaoPastoralIdentidade.objects.using(alias).filter(pessoa=person))
-        valid_identity_ids = set(reconciliacoes_identidade_atualmente_validas(alias).filter(
-            pessoa=person,
-        ).values_list('pk', flat=True))
+        projection_invalid = user._has_links and (user._current_link_count != 1 or not user._coherent_link)
+        identities = list(ReconciliacaoPastoralIdentidade.objects.using(alias).filter(pessoa=person).annotate(
+            _valid=Exists(reconciliacoes_identidade_atualmente_validas(alias).filter(pk=OuterRef('pk'))),
+        ))
+        valid_identity_ids = {r.pk for r in identities if r._valid}
     else:
         identities = list(ReconciliacaoPastoralIdentidade.objects.using(alias).filter(usuario_confirmado=user))
         valid_identity_ids = set()
-        projection_invalid = PessoaUsuarioVinculo.objects.using(alias).filter(usuario=user).exists()
+        projection_invalid = user._has_user_links
     identity_state = EstadoPastoral.INVALID if projection_invalid else _estado(identities, valid_identity_ids)
     if person and identity_state == EstadoPastoral.PENDING:
         # Mudar o User para uma Pessoa ainda não revisada não apaga a prova
         # histórica da identidade anterior nem reabre o fallback por ausência.
-        if ReconciliacaoPastoralIdentidade.objects.using(alias).filter(
-            usuario_confirmado=user,
-        ).exclude(pessoa=person).exists():
+        if user._other_identity:
             identity_state = EstadoPastoral.STALE
-    rows = list(ReconciliacaoPastoralIgreja.objects.using(alias).filter(
-        igreja_id__in=result,
-    ).select_related('responsabilidade_pastoral_confirmada'))
-    valid_church_ids = set(reconciliacoes_igreja_atualmente_validas(alias).filter(
-        igreja_id__in=result,
-    ).values_list('pk', flat=True))
-    by_church = {c.pk: [] for c in churches}
-    for row in rows:
-        by_church[row.igreja_id].append(row)
+    churches = list(_resumo_revisao(
+        Igreja.objects.using(alias).filter(pk__in=result).select_related('ministerio').annotate(
+            _permitted=Exists(Igreja.objects.using(alias).filter(
+                pk=OuterRef('pk'), usuarios_permitidos__pk=profile.pk,
+            )),
+        ),
+        ReconciliacaoPastoralIgreja.objects.using(alias).filter(igreja_id=OuterRef('pk')),
+        reconciliacoes_igreja_atualmente_validas(alias).filter(igreja_id=OuterRef('pk')),
+    ))
     legacy_ids = None
     for church in churches:
-        church_rows = by_church[church.pk]
-        church_state = _estado(church_rows, valid_church_ids)
+        church_state = _estado_igreja(church)
         reason = None
         allowed = False
         source = 'DENY'
-        if (church.pk not in permitted or church.ministerio_id != profile.ministerio_id
+        if (not church._permitted or church.ministerio_id != profile.ministerio_id
                 or not church.ministerio.ativo):
             reason = 'CHURCH_OUTSIDE_SCOPE'
         elif identity_state not in {EstadoPastoral.PENDING, EstadoPastoral.RECONCILED_VALID}:
@@ -129,9 +156,7 @@ def decidir_autoridade_pastoral(user, igrejas):
         elif identity_state != church_state:
             reason = 'MIXED_TRANSITION_STATE'
         elif identity_state == EstadoPastoral.RECONCILED_VALID:
-            record = next(r for r in church_rows if r.substituida_em is None)
-            responsibility = record.responsabilidade_pastoral_confirmada
-            allowed = responsibility is not None and person is not None and responsibility.pessoa_id == person.pk
+            allowed = person is not None and church._pastor_person == person.pk
             source = 'EXPLICIT_RECONCILED' if allowed else 'DENY'
             reason = None if allowed else 'NOT_EXPLICIT_PASTOR'
         else:

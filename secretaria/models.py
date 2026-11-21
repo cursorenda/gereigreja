@@ -887,6 +887,7 @@ class _ReconciliacaoPastoralBase(models.Model):
         if not isinstance(self.motivo, str) or not self.motivo.strip():
             raise ValidationError({'motivo': 'Informe o motivo da revisão.'})
         campos_evidencia = {
+            'person_user_link_ids',
             'legacy_church_ids', 'explicit_church_ids', 'explicit_active_church_ids',
             'canonical_reviewed_church_ids', 'responsibility_ids', 'closed_responsibility_ids',
         }

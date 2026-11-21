@@ -55,6 +55,9 @@ class ContextoDepartamentoTests(TestCase):
 
     def add_role(self, role):
         self.user.groups.add(Group.objects.get_or_create(name=role)[0])
+        if role == roles.PASTOR_LOCAL:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(self.user)
 
     def test_binding_derives_stable_key_and_parameterized_destination(self):
         context, = contextos_integrados(self.user)
@@ -245,6 +248,8 @@ class TodasDestinationsTests(TestCase):
         )))
         department = Departamento.objects.get(igreja=cls.church_a, codigo_interno='MISSOES')
         DepartamentoVinculo.objects.create(membro=cls.teacher_person, departamento=department)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(cls.teacher, [cls.church_a])
 
     def test_every_activatable_type_reverses_its_server_defined_destination(self):
         contexts = contextos_integrados(self.teacher)

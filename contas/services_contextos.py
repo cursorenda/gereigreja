@@ -1,6 +1,7 @@
 """Preparação explícita de vínculos de showcase; não concede acesso por contexto."""
 
 from django.contrib.auth import get_user_model
+from django.conf import settings
 from django.contrib.auth.models import Group
 from django.core.exceptions import MultipleObjectsReturned, ValidationError
 from django.db import transaction
@@ -12,8 +13,12 @@ from escola_biblica.models import AnoLetivo, Classe, Turma
 from escola_biblica.services_escopo import resolver_igreja_turma
 from secretaria.models import Cargo, MembroCargo, OrigemPessoaUsuarioVinculo, Pessoa, PessoaUsuarioVinculo, StatusPessoa, TipoPessoa
 from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
-from secretaria.models import ResponsabilidadePastoral
+from secretaria.models import ResponsabilidadePastoral, ReconciliacaoPastoralIdentidade, ReconciliacaoPastoralIgreja
 from secretaria.services_responsabilidade_pastoral import designar_responsavel_pastoral
+from secretaria.services_reconciliacao_pastoral import (
+    reconciliacao_identidade_atualmente_valida, reconciliacao_igreja_atualmente_valida,
+    registrar_reconciliacao_identidade, registrar_reconciliacao_igreja,
+)
 
 from . import constants as roles
 from .contexto_atuacao import cargo_e_funcao_docente_ebd, resolver_contextos_atuacao
@@ -53,6 +58,67 @@ def preparar_responsabilidade_pastoral_sintetica(*, pessoa, igreja, operador, mo
     )
 
 
+@transaction.atomic
+def preparar_pastorado_sintetico(*, pessoa, igreja, operador, dataset):
+    """Conclui somente o dataset fictício explicitamente gerenciado; nunca repara revisão."""
+    if any(obj._state.adding or obj._state.db != 'default' for obj in (pessoa, igreja, operador)):
+        raise ValidationError('Provisionamento sintético exige objetos persistidos no banco padrão.')
+    igreja = Igreja.objects.select_for_update().get(pk=igreja.pk)
+    pessoa = Pessoa.objects.select_for_update().get(pk=pessoa.pk)
+    operador = get_user_model().objects.get(pk=operador.pk)
+    if not pessoa.usuario_id or not operador.is_active:
+        raise ValidationError('Identidade sintética ou operador inativo/inexistente.')
+    if dataset == 'demo':
+        valido = (igreja.ministerio.is_demo and igreja.ministerio.ativo
+                  and igreja.ministerio.nome_fantasia == 'DEMONSTRAÇÃO'
+                  and pessoa.usuario.username == 'acesso_demonstracao'
+                  and operador.username == 'gereigreja_demo_owner')
+    elif dataset == 'local-seed':
+        from secretaria.management.commands.popular_ambiente_local import (
+            MINISTERIO_NOME, CONGREGACAO_NOME, validar_ambiente_local,
+        )
+        validar_ambiente_local(permitir_settings_test=True)
+        valido = (not igreja.ministerio.is_demo and igreja.ministerio.ativo
+                  and igreja.ministerio.nome_fantasia == MINISTERIO_NOME
+                  and igreja.nome_igreja == CONGREGACAO_NOME
+                  and pessoa.usuario.username == 'pastor_local_teste'
+                  and operador.username == 'admin_ministerio_local')
+    else:
+        valido = dataset == 'test-fixture' and settings.SETTINGS_MODULE.startswith('core.settings_test')
+    if not valido or igreja.ministerio.administrador_principal_id != operador.pk:
+        raise ValidationError('Dataset ou operador pastoral sintético incompatível.')
+    link = PessoaUsuarioVinculo.objects.get(pessoa=pessoa, fim__isnull=True)
+    if link.usuario_id is None or link.usuario_id != pessoa.usuario_id or pessoa.igreja_id != igreja.pk:
+        raise ValidationError('A geração sintética não corresponde à identidade local.')
+    identidades = list(ReconciliacaoPastoralIdentidade.objects.filter(pessoa=pessoa))
+    igrejas = list(ReconciliacaoPastoralIgreja.objects.filter(igreja=igreja))
+    for historico, valido_atual in (
+        (identidades, reconciliacao_identidade_atualmente_valida),
+        (igrejas, reconciliacao_igreja_atualmente_valida),
+    ):
+        atuais = [r for r in historico if r.substituida_em is None]
+        if historico and (len(atuais) != 1 or not valido_atual(atuais[0])):
+            raise ValidationError('Revisão sintética divergente; exige decisão explícita separada.')
+    if identidades and next(r for r in identidades if r.substituida_em is None).vinculo_usuario_confirmado_id != link.pk:
+        raise ValidationError('A geração Pessoa/User sintética foi alterada.')
+    responsabilidade = preparar_responsabilidade_pastoral_sintetica(
+        pessoa=pessoa, igreja=igreja, operador=operador,
+        motivo=f'Responsabilidade sintética reproduzível do dataset {dataset}.',
+    )
+    if igrejas and next(r for r in igrejas if r.substituida_em is None).responsabilidade_pastoral_confirmada_id != responsabilidade.pk:
+        raise ValidationError('A Igreja confirma outra geração pastoral.')
+    motivo = f'Reconciliação sintética reproduzível do dataset {dataset}; builder=canonical-context; classification=EXPLICIT_RECONCILED.'
+    evidencias = {'person_user_link_ids': [link.pk], 'responsibility_ids': [responsabilidade.pk],
+                  'canonical_reviewed_church_ids': [igreja.pk]}
+    if not identidades:
+        registrar_reconciliacao_identidade(pessoa=pessoa, estado='RECONCILED', revisado_por=operador,
+            motivo=motivo, vinculo_usuario_confirmado=link, evidencias=evidencias)
+    if not igrejas:
+        registrar_reconciliacao_igreja(igreja=igreja, estado='RECONCILED', revisado_por=operador,
+            motivo=motivo, responsabilidade_pastoral_confirmada=responsabilidade, evidencias=evidencias)
+    return responsabilidade
+
+
 def _preparar_docencia(*, pessoa, igreja, turma=None):
     cargo, _ = Cargo.objects.get_or_create(nome='Professor EBD', defaults={'is_ebd': True})
     if not cargo_e_funcao_docente_ebd(cargo) or (
@@ -89,7 +155,8 @@ def _preparar_docencia(*, pessoa, igreja, turma=None):
 @transaction.atomic
 def preparar_vinculos_contextos(*, usuario, igreja, tipos, operador,
                                origem=OrigemPessoaUsuarioVinculo.BUILDER, pessoa=None,
-                               departamento=None, operador_equipes=None, turma_docente=None):
+                               departamento=None, operador_equipes=None, turma_docente=None,
+                               dataset_pastoral=None):
     """Prepara somente fontes dos tipos pedidos e retorna o resolver real.
 
     Uso administrativo explícito em identidades fictícias dedicadas, nunca por
@@ -120,7 +187,9 @@ def preparar_vinculos_contextos(*, usuario, igreja, tipos, operador,
     if len(usuarios) != len(ids) or not usuarios[operador.pk].is_active:
         raise ValidationError('O operador deve existir e estar ativo.')
     usuario, operador = usuarios[usuario.pk], usuarios[operador.pk]
-    igreja = Igreja.objects.select_related('ministerio').get(pk=igreja.pk)
+    # A operação inteira precisa de rollback. Bloquear a Igreja antes da Pessoa
+    # evita inverter a ordem pastoral ao entrar depois no serviço de equipes.
+    igreja = Igreja.objects.select_for_update().get(pk=igreja.pk)
     ministerio = igreja.ministerio
     if usuario.is_staff or usuario.is_superuser or not usuario.is_active:
         raise ValidationError('A identidade deve estar ativa, sem staff e sem superuser.')
@@ -150,7 +219,7 @@ def preparar_vinculos_contextos(*, usuario, igreja, tipos, operador,
                              'tesouraria-ministerial', 'membro', 'departamento'}
         if locais:
             perfil.igrejas_permitidas.add(igreja)
-        if desejados & _CONTEXTOS_COM_PESSOA:
+        if desejados & _CONTEXTOS_COM_PESSOA or dataset_pastoral is not None:
             if pessoa is not None:
                 pessoa = Pessoa.objects.select_for_update().get(pk=pessoa.pk)
                 if pessoa.igreja_id != igreja.pk or pessoa.usuario_id not in (None, usuario.pk):
@@ -175,6 +244,11 @@ def preparar_vinculos_contextos(*, usuario, igreja, tipos, operador,
                 vinculo_esperado=atual.pk if atual else None, origem=origem,
             )
             pessoa = vinculo.pessoa
+        if dataset_pastoral is not None:
+            if 'pastor-local' not in desejados:
+                raise ValidationError('Dataset pastoral exige solicitação explícita do contexto pastoral.')
+            preparar_pastorado_sintetico(pessoa=pessoa, igreja=igreja, operador=operador,
+                                        dataset=dataset_pastoral)
         if 'professor-ebd' in desejados:
             _preparar_docencia(pessoa=pessoa, igreja=igreja, turma=turma_docente)
         if 'departamento' in desejados and not DepartamentoVinculo.objects.filter(

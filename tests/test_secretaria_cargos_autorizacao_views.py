@@ -89,6 +89,8 @@ class CargoAutorizacaoViewsTest(TestCase):
             data_inicio=timezone.now().date(),
         )
 
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user_local)
         self.igreja_fora = Igreja.objects.create(
             nome_igreja='Igreja Fora Escopo Cargos',
             ministerio=self.ministerio,

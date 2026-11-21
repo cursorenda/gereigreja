@@ -260,6 +260,8 @@ class SecretariaDashboardAcessoPerfisTest(TestCase):
         )
 
         self.dashboard_url = reverse('secretaria:dashboard')
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.usuario_pastor)
 
     def _assert_ctas_visiveis_sem_bloqueio(self, user):
         _login_com_atuacao_local(self.client, user)

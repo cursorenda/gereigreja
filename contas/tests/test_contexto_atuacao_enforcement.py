@@ -33,6 +33,8 @@ class ContextoAtuacaoEnforcementTests(TestCase):
         cls.pastor = Group.objects.get_or_create(name=PASTOR_LOCAL)[0]
         cls.tesoureiro = Group.objects.get_or_create(name=TESOUREIRO)[0]
         cls.user.groups.add(cls.pastor, cls.tesoureiro)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(cls.user)
 
     def setUp(self):
         self.client.force_login(self.user)
@@ -115,7 +117,7 @@ class ContextoAtuacaoEnforcementTests(TestCase):
         self.assertEqual(resposta.status_code, 200)
         self.assertEqual(
             [pessoa.nome for pessoa in resposta.context['pessoas']],
-            [pessoa_a.nome],
+            sorted([self.user.membro_secretaria.nome, pessoa_a.nome]),
         )
 
         for acao in ('ver', 'editar', 'excluir'):

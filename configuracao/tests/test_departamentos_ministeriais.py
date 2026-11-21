@@ -15,6 +15,9 @@ from financeiro.services import DepartamentoFinanceiroService
 
 
 def _login_com_contexto(client, usuario):
+    if usuario.groups.filter(name=PASTOR_LOCAL).exists():
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(usuario)
     client.force_login(usuario)
     if usuario.groups.filter(name=ADMIN_MINISTERIO).exists() or Ministerio.objects.filter(administrador_principal=usuario).exists():
         session = client.session

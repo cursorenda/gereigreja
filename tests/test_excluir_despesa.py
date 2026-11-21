@@ -55,6 +55,8 @@ class ExcluirDespesaViewTest(TestCase):
 
         grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.pastor.groups.add(grupo_pastor)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.pastor)
 
         Plano.objects.get_or_create(
             nome='pioneiro',

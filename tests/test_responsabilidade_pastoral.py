@@ -242,7 +242,8 @@ class ResponsabilidadePastoralTests(TestCase):
         perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.add(self.igreja)
         user.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
-        self.assertTrue(any(ctx.tipo == 'pastor-local' for ctx in resolver_contextos_atuacao(user)))
+        from contas.contexto_atuacao import resolver_contextos_pastorais_legados
+        self.assertTrue(any(ctx.tipo == 'pastor-local' for ctx in resolver_contextos_pastorais_legados(user)))
         self.assertFalse(ResponsabilidadePastoral.objects.exists())
         self.designar()
         self.igreja.refresh_from_db()

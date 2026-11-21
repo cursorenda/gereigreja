@@ -112,6 +112,8 @@ class AdminMinisterioFinanceiroIntegracaoTest(TestCase):
             defaults={'ministerio': self.ministerio},
         )
         perfil.igrejas_permitidas.set([self.igreja_sede])
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(user)
         return user
 
     def _criar_user_tesoureiro(self):

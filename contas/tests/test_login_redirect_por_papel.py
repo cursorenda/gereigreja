@@ -46,6 +46,9 @@ class LoginRedirectPorPapelTests(TestCase):
         user.groups.add(*(self.groups[group] for group in groups))
         perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.set(churches)
+        if PASTOR_LOCAL in groups and churches:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
         return user
 
     def _login(self, user, **dados):
@@ -180,7 +183,9 @@ class LoginRedirectPorPapelTests(TestCase):
             ('demo_tesoureiro_preferido', (TESOUREIRO, PASTOR_LOCAL)),
         ):
             with self.subTest(username=username, grupos=grupos):
-                user = self._user(username, *grupos, churches=[self.igreja])
+                igreja = Igreja.objects.create(ministerio=self.ministerio,
+                    nome_igreja=f'Igreja explícita {username}', tipo_igreja='sede')
+                user = self._user(username, *grupos, churches=[igreja])
                 contextos = resolver_contextos_atuacao(user)
                 self.assertEqual(len(contextos), 2)
                 self.assertEqual({contexto.tipo for contexto in contextos}, {'pastor-local', 'tesoureiro'})

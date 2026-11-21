@@ -103,6 +103,7 @@ def preparar_identidade_demonstracao(*, ministerio, igreja):
     contextos = preparar_vinculos_contextos(
         usuario=usuario, igreja=igreja, tipos=DEMO_CONTEXT_TYPES, turma_docente=turma,
         operador=ministerio.administrador_principal, origem=OrigemPessoaUsuarioVinculo.DEMO,
+        dataset_pastoral='demo',
     )
     turma = Turma.objects.select_related('classe').get(
         igreja=igreja, ano_letivo__ano=timezone.localdate().year, membros__usuario=usuario,

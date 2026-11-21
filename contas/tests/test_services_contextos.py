@@ -14,7 +14,7 @@ from configuracao.models import (
     AssinaturaMinisterio, ConfiguracaoSistema, Departamento, DepartamentoVinculo,
     Igreja, Ministerio, PerfilUsuario, Plano,
 )
-from contas.constants import PASTOR_LOCAL
+from contas.constants import PASTOR_LOCAL, SECRETARIO_LOCAL
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.contexto_atuacao_sessao import _TIPOS_INTEGRADOS
 from contas.services_contextos import preparar_vinculos_contextos
@@ -37,7 +37,7 @@ class ContextShowcaseBuilderTests(TestCase):
             data_inicio=timezone.now(), data_fim=timezone.now() + timedelta(days=30),
         )
         cls.operator = User.objects.create_user(username='showcase-operator')
-        cls.operator.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
+        cls.operator.groups.add(Group.objects.get_or_create(name=SECRETARIO_LOCAL)[0])
         profile = PerfilUsuario.objects.create(user=cls.operator, ministerio=cls.ministry)
         profile.igrejas_permitidas.add(cls.church)
         cls.department = Departamento.objects.get(igreja=cls.church, codigo_interno='MISSOES')
@@ -52,6 +52,8 @@ class ContextShowcaseBuilderTests(TestCase):
                          operador=self.owner,
                          departamento=self.department, operador_equipes=self.operator)
         arguments.update(overrides)
+        if 'pastor-local' in arguments['tipos']:
+            arguments['dataset_pastoral'] = 'test-fixture'
         return preparar_vinculos_contextos(**arguments)
 
     def counts(self):
@@ -268,11 +270,12 @@ class LocalContextShowcaseCommandTests(TestCase):
         user, _ = preparar_qa_local(password='isolated-qa-test-only', permitir_settings_test=True)
         pastor = get_user_model().objects.get(username='pastor_local_teste')
         church = Pessoa.objects.get(usuario=pastor).igreja
-        # Reconstrói o contrato anterior, não apenas um grupo sem contexto efetivo.
+        # Group residual não supera a Igreja já reconciliada com outro pastor.
         user.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
         external = Group.objects.create(name='External QA annotation')
         user.groups.add(external)
-        self.assertEqual({c.tipo for c in resolver_contextos_atuacao(user)}, set(_TIPOS_INTEGRADOS))
+        self.assertEqual({c.tipo for c in resolver_contextos_atuacao(user)}, set(_TIPOS_INTEGRADOS) - {'pastor-local'})
+        self.assertTrue(user.groups.filter(name=PASTOR_LOCAL).exists())
         user, contexts = preparar_qa_local(permitir_settings_test=True)
         self.assertEqual(len(contexts), 11)
         self.assertNotIn('pastor-local', {c.tipo for c in contexts})

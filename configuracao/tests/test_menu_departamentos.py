@@ -39,6 +39,9 @@ class MenuDepartamentosTests(TestCase):
         if grupo:
             grupo_obj, _ = Group.objects.get_or_create(name=grupo)
             user.groups.add(grupo_obj)
+        if grupo == PASTOR_LOCAL:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
 
         request = self.factory.get('/')
         SessionMiddleware(lambda request: None).process_request(request)

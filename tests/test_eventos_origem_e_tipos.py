@@ -29,6 +29,8 @@ class EventosOrigemETiposTest(TestCase):
 
         grupo, _ = Group.objects.get_or_create(name='Pastor Local')
         self.user.groups.add(grupo)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
 
         self.client.force_login(self.user)
         session = self.client.session

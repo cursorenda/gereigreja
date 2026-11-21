@@ -77,6 +77,9 @@ class SecretariaRootAuthorizationTests(TestCase):
         user.groups.add(*(self.groups[group] for group in groups))
         perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.set(churches)
+        if PASTOR_LOCAL in groups and churches:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
         return user
 
     def _get_secretaria(self, user, igreja=None):

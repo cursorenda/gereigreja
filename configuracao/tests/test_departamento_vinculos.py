@@ -93,6 +93,8 @@ class DepartamentoVinculoBase:
             ]
         )
         self.cargo = Cargo.objects.create(nome='Lider de Missoes')
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.pastor, [self.igreja_a], pessoa=self.membro_b)
 
 
 class DepartamentoVinculoServiceTests(DepartamentoVinculoBase, TestCase):
@@ -416,6 +418,8 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
 
     def test_pastor_com_igreja_b_expressamente_permitida_pode_operar_nela(self):
         self.pastor.perfil.igrejas_permitidas.add(self.igreja_b)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.pastor)
         associar_pessoa_usuario_coerente(self.membro_b, self.pastor, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_b)._state.db))
 
         _login_com_contexto(self.client, self.pastor, igreja=self.igreja_b)

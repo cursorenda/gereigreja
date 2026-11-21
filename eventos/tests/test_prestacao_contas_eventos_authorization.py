@@ -61,6 +61,9 @@ class PrestacaoContasEventosAuthorizationTests(TestCase):
             user.groups.add(Group.objects.get_or_create(name=grupo)[0])
         if membro_em:
             criar_pessoa_com_usuario_coerente(nome=f'Membro {username}', igreja=membro_em, usuario=user, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(membro_em)._state.db))
+        if PASTOR_LOCAL in grupos and igrejas_permitidas:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
         return user
 
     def _criar_lancamentos(self, igreja):

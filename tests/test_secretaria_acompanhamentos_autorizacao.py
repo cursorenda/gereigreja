@@ -80,6 +80,9 @@ class AcompanhamentosAutorizacaoTest(TestCase):
         )
 
         # Criar membros em cada igreja
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user_local_Igreja_A)
+        pastor_explicito_para_teste(self.user_local_Igreja_B)
         self.membro_A = Membro.objects.create(
             nome='Membro Igreja A',
             tipo_pessoa=self.tipo_pessoa,
@@ -147,6 +150,9 @@ class AcompanhamentosAutorizacaoTest(TestCase):
             ministerio=self.ministerio,
         )
         perfil_multi.igrejas_permitidas.add(self.igreja_A, self.igreja_B)
+        # Sucessão explícita das duas designações da fixture; perfil não concede autoridade.
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(user_multi, suceder=True)
 
         self.client.force_login(user_multi)
         self.ativar_contexto_local(self.igreja_A)

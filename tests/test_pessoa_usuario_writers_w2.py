@@ -34,6 +34,8 @@ class BuilderW2Tests(TestCase):
     def build(self, **overrides):
         args = dict(usuario=self.user, igreja=self.church, tipos={'membro'}, operador=self.owner)
         args.update(overrides)
+        if 'pastor-local' in args['tipos']:
+            args['dataset_pastoral'] = 'test-fixture'
         return preparar_vinculos_contextos(**args)
 
     def person(self, user=None):

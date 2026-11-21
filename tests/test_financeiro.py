@@ -4103,6 +4103,9 @@ class ContaPagarPaymentAuthorizationHardeningTest(TestCase):
         user.groups.add(group)
         perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.set(igrejas)
+        if group_name == PASTOR_LOCAL and igrejas:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
         return user
 
     def _autenticar_com_igreja_ativa(self, user, igreja):
@@ -6012,6 +6015,9 @@ class ContaPagarManagementAuthorizationHardeningTest(TestCase):
         user.groups.add(Group.objects.get(name=group_name))
         perfil = PerfilUsuario.objects.create(user=user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.set(igrejas)
+        if group_name == PASTOR_LOCAL and igrejas:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
         return user, perfil
 
     def _autenticar_com_igreja_ativa(self, user, igreja):
@@ -8906,6 +8912,9 @@ class DespesaAprovacaoHardeningTest(BaseFinanceiroTestCase):
             ministerio=ministerio or self.ministerio,
         )
         perfil.igrejas_permitidas.set(igrejas)
+        if user.groups.filter(name=PASTOR_LOCAL).exists() and igrejas:
+            from tests.support.pastoral import pastor_explicito_para_teste
+            pastor_explicito_para_teste(user)
         return user
 
     def _autenticar_com_igreja_ativa(self, user, igreja):
@@ -9483,6 +9492,8 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
     def test_eventos_lista_painel_reflete_receita_caixa_eventos_sem_evento(self):
         grupo_pastor_local, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.user.groups.add(grupo_pastor_local)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self.igreja.conta_padrao_eventos = self.caixa_evento
         self.igreja.save(update_fields=['conta_padrao_eventos'])
 
@@ -9519,6 +9530,8 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
     def test_eventos_lista_painel_reflete_despesa_caixa_eventos_sem_evento(self):
         grupo_pastor_local, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.user.groups.add(grupo_pastor_local)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         self.igreja.conta_padrao_eventos = self.caixa_evento
         self.igreja.save(update_fields=['conta_padrao_eventos'])
         categoria_evento, _ = CategoriaDespesa.objects.get_or_create(
@@ -10229,6 +10242,8 @@ class EventoFinanceiroSegregacaoTest(BaseFinanceiroTestCase):
     def test_prestacao_contas_eventos_fecha_lancamentos_do_periodo(self):
         grupo_pastor_local, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.user.groups.add(grupo_pastor_local)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk
         session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
@@ -10912,6 +10927,8 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
         self.perfil.igrejas_permitidas.add(self.igreja_a)
         grupo, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
         self.pastor.groups.add(grupo)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.pastor)
         grupo_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
         self.pastor.groups.add(grupo_tesoureiro)
         Plano.objects.get_or_create(

@@ -72,6 +72,8 @@ class TransversalSecurityTests(TestCase):
         cls.foreign_event = Evento.objects.create(
             igreja=cls.foreign_church, titulo='Foreign Event', data_inicio=timezone.now(),
         )
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(cls.user, pessoa=cls.person)
 
     def setUp(self):
         self.client.force_login(self.user)

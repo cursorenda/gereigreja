@@ -339,6 +339,8 @@ class HubDepartamentoTests(TestCase):
 
         admin.groups.add(grupo_pastor)
         perfil_admin.igrejas_permitidas.add(congregacao)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(admin)
         session = self.client.session
         session['igreja_ativa_id'] = congregacao.pk
         session.save()
@@ -396,6 +398,8 @@ class HubDepartamentoTests(TestCase):
 
         admin.groups.add(grupo_pastor)
         perfil_admin.igrejas_permitidas.add(congregacao)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(admin)
         response = self.client.get(
             reverse('configuracao:hub_departamento', args=[departamentos['congregacao'].pk])
         )

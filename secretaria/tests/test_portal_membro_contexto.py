@@ -70,6 +70,8 @@ class PortalMembroContextoTests(TestCase):
         )
         self.client.force_login(self.user)
         self.ativar_contexto_membro(igreja_ativa=self.igreja_b)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user)
 
     def criar_pessoa(self, nome, *, igreja, usuario=None, email=None):
         return criar_pessoa_com_usuario_coerente(nome=nome, igreja=igreja, tipo_pessoa=self.tipo_pessoa, status_pessoa=self.status_pessoa, usuario=usuario, email=email, modelo=Membro, operador=operador_tecnico_pessoa_usuario_para_teste(using=(igreja)._state.db))
