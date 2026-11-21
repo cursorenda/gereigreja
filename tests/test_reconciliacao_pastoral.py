@@ -55,6 +55,8 @@ class ReconciliacaoPastoralTests(PastoralTransitionFixture, TestCase):
             motivo='Revisão administrativa da Igreja',
         )
         values.update(kwargs)
+        if values['estado'] == 'RECONCILED':
+            values.setdefault('sem_responsavel_confirmado', True)
         return ReconciliacaoPastoralIgreja.objects.create(**values)
 
     def test_pending_is_none_without_rows_or_writes(self):

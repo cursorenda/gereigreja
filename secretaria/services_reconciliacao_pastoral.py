@@ -8,13 +8,14 @@ Validade de geração não equivale a permissão ou responsabilidade pastoral.
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import F, Max, Q
+from django.db.models import Exists, F, Max, OuterRef, Q
 from django.utils import timezone
-from configuracao.models import Ministerio
+from configuracao.models import Igreja, Ministerio
 
 from .models import (
     EstadoReconciliacaoPastoral, Pessoa, PessoaUsuarioVinculo,
     ReconciliacaoPastoralIdentidade, ReconciliacaoPastoralIgreja,
+    ResponsabilidadePastoral,
 )
 
 
@@ -131,9 +132,96 @@ def registrar_reconciliacao_identidade(*, pessoa, estado, revisado_por, motivo,
 
 
 def obter_reconciliacao_atual_igreja(igreja):
-    atual = ReconciliacaoPastoralIgreja.objects.select_related('igreja').filter(
+    alias = _alias_persistido(igreja, 'Igreja', modelo=Igreja)
+    atual = ReconciliacaoPastoralIgreja.objects.using(alias).select_related('igreja').filter(
         igreja_id=igreja.pk, substituida_em__isnull=True,
     ).first()
     if atual is not None and atual.igreja.ministerio_id != atual.ministerio_revisado_id:
         raise ReconciliacaoPastoralInconsistente('O tenant atual da Igreja diverge do Ministério revisado.')
     return atual
+
+
+def reconciliacao_igreja_atualmente_valida(reconciliacao):
+    """Consulta persistida; mesma Pessoa não substitui a geração pastoral revisada."""
+    alias = _alias_persistido(reconciliacao, 'Reconciliação', modelo=ReconciliacaoPastoralIgreja)
+    responsabilidades = ResponsabilidadePastoral.objects.using(alias).filter(igreja_id=OuterRef('igreja_id'))
+    return ReconciliacaoPastoralIgreja.objects.using(alias).filter(
+        pk=reconciliacao.pk, estado=EstadoReconciliacaoPastoral.RECONCILED,
+        substituida_em__isnull=True, ministerio_revisado_id=F('igreja__ministerio_id'),
+    ).annotate(
+        ha_vigente=Exists(responsabilidades.filter(data_fim__isnull=True)),
+        ha_posterior=Exists(responsabilidades.filter(created_at__gt=OuterRef('revisado_em'))),
+    ).filter(
+        Q(sem_responsavel_confirmado=False, responsabilidade_pastoral_confirmada__isnull=False,
+          responsabilidade_pastoral_confirmada__igreja_id=F('igreja_id'),
+          responsabilidade_pastoral_confirmada__data_fim__isnull=True,
+          responsabilidade_pastoral_confirmada__pessoa__igreja__ministerio_id=F('ministerio_revisado_id'))
+        | Q(sem_responsavel_confirmado=True, responsabilidade_pastoral_confirmada__isnull=True,
+            ha_vigente=False, ha_posterior=False),
+    ).exists()
+
+
+def obter_reconciliacao_valida_igreja(igreja):
+    atual = obter_reconciliacao_atual_igreja(igreja)
+    return atual if atual is not None and reconciliacao_igreja_atualmente_valida(atual) else None
+
+
+def registrar_reconciliacao_igreja(*, igreja, estado, revisado_por, motivo,
+                                  responsabilidade_pastoral_confirmada=None,
+                                  confirmar_sem_responsavel=False, evidencias=None):
+    """Única API suportada de decisão de Igreja; caller autoriza a manutenção.
+
+    Igreja serializa ausência e troca de responsável pelo serviço pastoral.
+    Locks: Igreja -> responsabilidade vigente -> revisão vigente. Sem locks de
+    Pessoa/User; nunca infere geração ou estado vazio para o caller.
+    """
+    alias = _alias_persistido(igreja, 'Igreja', modelo=Igreja)
+    _alias_persistido(revisado_por, 'Revisor', alias, get_user_model())
+    if responsabilidade_pastoral_confirmada is not None:
+        _alias_persistido(responsabilidade_pastoral_confirmada, 'Geração pastoral', alias, ResponsabilidadePastoral)
+    if estado not in EstadoReconciliacaoPastoral.values:
+        raise ValidationError('Estado inválido; PENDING é ausência.')
+    if type(confirmar_sem_responsavel) is not bool:
+        raise ValidationError('A confirmação vazia exige um booleano explícito.')
+    tem_responsabilidade = responsabilidade_pastoral_confirmada is not None
+    if estado == EstadoReconciliacaoPastoral.RECONCILED:
+        if tem_responsabilidade == confirmar_sem_responsavel:
+            raise ValidationError('RECONCILED exige exatamente uma geração ou confirmação vazia explícita.')
+    elif tem_responsabilidade or confirmar_sem_responsavel:
+        raise ValidationError('Somente RECONCILED pode confirmar estado pastoral.')
+    if not isinstance(motivo, str) or not motivo.strip():
+        raise ValidationError('Informe o motivo da revisão.')
+    try:
+        with transaction.atomic(using=alias):
+            atual_igreja = Igreja.objects.using(alias).select_for_update().get(pk=igreja.pk)
+            revisor = get_user_model().objects.using(alias).get(pk=revisado_por.pk)
+            if not revisor.is_active:
+                raise ValidationError('Revisor inativo.')
+            atuais = list(ResponsabilidadePastoral.objects.using(alias).select_for_update().filter(
+                igreja_id=atual_igreja.pk, data_fim__isnull=True,
+            ))
+            confirmado = None
+            if tem_responsabilidade:
+                if len(atuais) != 1 or atuais[0].pk != responsabilidade_pastoral_confirmada.pk:
+                    raise ReconciliacaoPastoralInconsistente('A geração pastoral esperada não é a vigente da Igreja.')
+                confirmado = atuais[0]
+            if confirmar_sem_responsavel and atuais:
+                raise ReconciliacaoPastoralInconsistente('A Igreja possui responsabilidade vigente; estado vazio rejeitado.')
+            history = ReconciliacaoPastoralIgreja.objects.using(alias).filter(igreja_id=atual_igreja.pk)
+            anteriores = list(history.select_for_update().filter(substituida_em__isnull=True))
+            if len(anteriores) > 1:
+                raise ReconciliacaoPastoralInconsistente('Mais de uma revisão vigente.')
+            revision = (history.aggregate(last=Max('revisao'))['last'] or 0) + 1
+            instante = timezone.now()
+            for anterior in anteriores:
+                anterior.substituida_em = instante
+                anterior.save(using=alias, update_fields=['substituida_em'])
+            return ReconciliacaoPastoralIgreja.objects.using(alias).create(
+                igreja=atual_igreja, ministerio_revisado_id=atual_igreja.ministerio_id,
+                estado=estado, revisao=revision, revisado_por=revisor, revisado_em=instante,
+                motivo=motivo, evidencias={} if evidencias is None else evidencias,
+                responsabilidade_pastoral_confirmada=confirmado,
+                sem_responsavel_confirmado=confirmar_sem_responsavel,
+            )
+    except IntegrityError as exc:
+        raise ReconciliacaoPastoralInconsistente('Conflito de revisão; releia o estado.') from exc

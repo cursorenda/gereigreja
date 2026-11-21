@@ -997,18 +997,31 @@ class ReconciliacaoPastoralIdentidade(_ReconciliacaoPastoralBase):
 
 
 class ReconciliacaoPastoralIgreja(_ReconciliacaoPastoralBase):
-    """Regime administrativo da Igreja, independente de mandato pastoral ativo."""
+    """Decisão histórica sobre a geração pastoral ou ausência explicitamente revisada."""
 
     igreja = models.ForeignKey(Igreja, on_delete=models.PROTECT, related_name='reconciliacoes_pastorais')
     ministerio_revisado = models.ForeignKey(
         'configuracao.Ministerio', on_delete=models.PROTECT, related_name='reconciliacoes_pastorais_igrejas',
     )
+    responsabilidade_pastoral_confirmada = models.ForeignKey(
+        'ResponsabilidadePastoral', on_delete=models.PROTECT, null=True, blank=True,
+        related_name='reconciliacoes_igreja_confirmadas',
+    )
+    sem_responsavel_confirmado = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['igreja_id', '-revisao']
         constraints = _constraints_reconciliacao_pastoral('rec_igreja') + [
             models.UniqueConstraint(fields=['igreja'], condition=models.Q(substituida_em__isnull=True), name='uniq_rec_igreja_atual'),
             models.UniqueConstraint(fields=['igreja', 'revisao'], name='uniq_rec_igreja_revisao'),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(estado='RECONCILED', responsabilidade_pastoral_confirmada__isnull=False, sem_responsavel_confirmado=False)
+                    | models.Q(estado='RECONCILED', responsabilidade_pastoral_confirmada__isnull=True, sem_responsavel_confirmado=True)
+                    | models.Q(estado__in=['CONFLICT', 'SUSPENDED'], responsabilidade_pastoral_confirmada__isnull=True, sem_responsavel_confirmado=False)
+                ),
+                name='rec_igreja_estado_confirmado',
+            ),
         ]
 
     def clean(self):
@@ -1016,10 +1029,40 @@ class ReconciliacaoPastoralIgreja(_ReconciliacaoPastoralBase):
 
         super().clean()
         using = self._state.db or router.db_for_write(type(self), instance=self)
+        for campo in ('igreja', 'ministerio_revisado', 'revisado_por', 'responsabilidade_pastoral_confirmada'):
+            cached = self._state.fields_cache.get(campo)
+            if cached is not None and (cached._state.adding or cached._state.db != using):
+                raise ValidationError('Objetos da reconciliação devem pertencer ao mesmo banco.')
         if self.igreja_id and self.ministerio_revisado_id:
             ministerio_atual = Igreja.objects.using(using).filter(pk=self.igreja_id).values_list('ministerio_id', flat=True).first()
             if ministerio_atual is not None and ministerio_atual != self.ministerio_revisado_id:
                 raise ValidationError('Igreja e Ministério revisado devem ser coerentes.')
+        tem_responsabilidade = self.responsabilidade_pastoral_confirmada_id is not None
+        if self.estado != EstadoReconciliacaoPastoral.RECONCILED:
+            if tem_responsabilidade or self.sem_responsavel_confirmado:
+                raise ValidationError('Somente RECONCILED pode confirmar estado pastoral.')
+            return
+        if tem_responsabilidade == self.sem_responsavel_confirmado:
+            raise ValidationError('RECONCILED exige exatamente uma geração ou confirmação vazia explícita.')
+        responsabilidade = None
+        if tem_responsabilidade:
+            responsabilidade = ResponsabilidadePastoral.objects.using(using).filter(
+                pk=self.responsabilidade_pastoral_confirmada_id,
+            ).first()
+            if responsabilidade is None or responsabilidade.igreja_id != self.igreja_id:
+                raise ValidationError('A responsabilidade confirmada deve pertencer à mesma Igreja.')
+        existente = self.pk and type(self).objects.using(using).filter(pk=self.pk).exists()
+        if not existente:
+            atuais = list(ResponsabilidadePastoral.objects.using(using).filter(
+                igreja_id=self.igreja_id, data_fim__isnull=True,
+            ).values_list('pk', flat=True))
+            if tem_responsabilidade:
+                if responsabilidade.data_fim is not None or atuais != [responsabilidade.pk]:
+                    raise ValidationError('A geração pastoral confirmada deve ser exatamente a vigente.')
+                if responsabilidade.pessoa.igreja.ministerio_id != self.ministerio_revisado_id:
+                    raise ValidationError('A Pessoa responsável deve pertencer ao Ministério revisado.')
+            elif atuais:
+                raise ValidationError('A confirmação vazia exige ausência de responsabilidade vigente.')
 
 
 class OrigemPessoaUsuarioVinculo(models.TextChoices):

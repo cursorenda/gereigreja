@@ -146,3 +146,54 @@ criada, nenhum baseline real é alterado e nenhum backup é removido.
 Não há cutover: comparator 2A.0, resolver, middleware, policies, sessão, Groups,
 fallback legado e autoridade de ResponsabilidadePastoral permanecem inalterados.
 2A.2 e decisões reais exigem revisão, aplicação controlada do schema e fase própria.
+
+## Adendo — 2026-11-20 — 2A.1C: geração pastoral confirmada pela Igreja
+
+Uma decisão de Igreja RECONCILED deve confirmar exatamente um estado explícito:
+`responsabilidade_pastoral_confirmada`, FK PROTECT para a geração histórica de
+`ResponsabilidadePastoral`, ou `sem_responsavel_confirmado=True` com FK NULL.
+CONFLICT e SUSPENDED mantêm FK NULL e marcador False. A constraint
+`rec_igreja_estado_confirmado` protege essas combinações; coerência entre tabelas
+é validada pelo model e serviço. A mesma Pessoa em uma nova designação não é a
+mesma geração; A → B → A não restaura validade da decisão original.
+
+`registrar_reconciliacao_igreja`, no serviço de reconciliação existente, é a única
+API suportada para novas decisões de Igreja. Recebe Igreja persistida, estado,
+revisor ativo, motivo e evidências técnicas. RECONCILED exige que o caller forneça
+a responsabilidade exata ou `confirmar_sem_responsavel=True`, nunca uma seleção
+automática. O Ministério revisado é derivado da Igreja persistida. O caller deve
+autorizar a manutenção; o serviço não cria policy, UI, Admin ou endpoint.
+
+O alias da Igreja governa queries, transação e locks; objetos cross-db são
+rejeitados mesmo com PKs coincidentes. Locks explícitos: Igreja → responsabilidade
+vigente → revisão vigente. Designação/encerramento pastoral já seguem Igreja →
+Pessoa → responsabilidade; a Igreja comum serializa a observação e mudança da
+geração. O novo serviço não adquire locks de Pessoa ou User. Reconciliação de
+identidade mantém Pessoa → vínculo → revisão de identidade, e associação mantém
+Users → Pessoa → vínculo. Esta análise estática não prova locking, interações de
+FK ou ausência de deadlocks no PostgreSQL; SQLite não comprova row locks reais.
+
+A revisão anterior é fechada e a seguinte criada na mesma transação; uma falha
+reverte também o fechamento. Encerrar uma revisão histórica não exige que a
+geração confirmada continue vigente. A FK e o conteúdo da decisão são preservados.
+PROTECT é proteção do ORM/Collector, sem alegar uma cláusula SQL ON DELETE PROTECT.
+
+`obter_reconciliacao_atual_igreja` retorna a revisão administrativa não substituída,
+mesmo quando sua prova ficou obsoleta. `reconciliacao_igreja_atualmente_valida` e
+`obter_reconciliacao_valida_igreja` consultam o estado persistido: exigem RECONCILED,
+revisão não substituída, mesmo Ministério e a geração exata ainda vigente na mesma
+Igreja. Uma decisão vazia exige ausência de responsabilidade vigente; uma geração
+criada após `revisado_em` também impede que a observação vazia anterior volte a
+valer após seu encerramento. Isso não altera automaticamente o histórico.
+
+A migration 10015 é somente estrutural, sem RunPython, backfill ou inferência de
+estado para decisões antigas. Sua aplicação exige preflight com zero RECONCILED
+legadas incompatíveis. A rejeição desse estado e o rollback atômico são testados
+em SQLite temporário; não se afirma segurança universal em outros backends.
+CONFLICT e SUSPENDED existentes conservam seu conteúdo, sem geração inferida.
+
+Esta implementação não aplica 10015 ao SQLite persistente e não executa R2 real.
+As responsabilidades sintéticas das Igrejas 2 e 18 e as nove reconciliações de
+identidade ficam intactas. Resolver, policies, middleware, contextos e fallback
+legado não mudam. Aplicação controlada do schema e decisões reais de Igreja
+continuam necessárias antes de qualquer 2A.2.
