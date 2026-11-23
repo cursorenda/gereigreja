@@ -1,8 +1,10 @@
 User-agent: *
 Allow: /
+Allow: /accounts/login/
+Allow: /contas/login/
+Allow: /contas/registrar/
 Allow: /politica-privacidade/
 Allow: /termos-condicoes/
-Allow: /contas/registrar/
 
 Disallow: /admin/
 Disallow: /admin-auditoria/

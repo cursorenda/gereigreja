@@ -1,0 +1,305 @@
+from django.test import TestCase, Client
+from django.urls import reverse
+import re
+from core.sitemaps import StaticViewSitemap
+
+
+class SitemapSEOTest(TestCase):
+    """Valida que o cadastro não está incluído no sitemap público."""
+
+    def test_cadastro_nao_esta_no_sitemap(self):
+        sitemap = StaticViewSitemap()
+        items = sitemap.items()
+        self.assertNotIn('contas:registrar', items)
+
+    def test_paginas_publicas_estao_no_sitemap(self):
+        sitemap = StaticViewSitemap()
+        items = sitemap.items()
+        self.assertIn('landing_page', items)
+        self.assertIn('funcionalidades_page', items)
+        self.assertIn('planos_page', items)
+        self.assertIn('faq_page', items)
+        self.assertIn('politica_privacidade', items)
+        self.assertIn('termos_condicoes', items)
+
+
+class RobotsTxtSEOTest(TestCase):
+    """Valida que o robots.txt permite rastreamento de login e cadastro para leitura do noindex."""
+
+    def test_robots_txt_permite_rastreamento_login(self):
+        client = Client()
+        response = client.get(reverse('robots_txt'))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        self.assertIn('Allow: /accounts/login/', content)
+        self.assertIn('Allow: /contas/login/', content)
+
+    def test_robots_txt_permite_rastreamento_cadastro(self):
+        client = Client()
+        response = client.get(reverse('robots_txt'))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        self.assertIn('Allow: /contas/registrar/', content)
+
+    def test_robots_txt_bloqueia_rotas_privadas(self):
+        client = Client()
+        response = client.get(reverse('robots_txt'))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        self.assertIn('Disallow: /admin/', content)
+        self.assertIn('Disallow: /secretaria/', content)
+        self.assertIn('Disallow: /contas/', content)
+
+
+class NoIndexSEOTest(TestCase):
+    """Valida meta robots noindex nas páginas de login e cadastro."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_login_tem_noindex(self):
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'noindex, follow')
+
+    def test_cadastro_tem_noindex(self):
+        response = self.client.get(reverse('contas:registrar'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'noindex, follow')
+
+
+class H1SEOTest(TestCase):
+    """Valida presença de H1 nas páginas de login e cadastro."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_login_tem_h1(self):
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<h1')
+        self.assertContains(response, 'Login')
+
+    def test_cadastro_tem_h1(self):
+        response = self.client.get(reverse('contas:registrar'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<h1')
+        self.assertContains(response, 'Criar Conta e Registrar Ministério')
+
+
+class CanonicalSEOTest(TestCase):
+    """Valida canonical nas páginas comerciais indexáveis."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_landing_tem_canonical(self):
+        response = self.client.get(reverse('landing_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'rel="canonical"')
+        self.assertContains(response, 'https://gereigreja.site/')
+
+    def test_funcionalidades_tem_canonical(self):
+        response = self.client.get(reverse('funcionalidades_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'rel="canonical"')
+        self.assertContains(response, 'https://gereigreja.site/funcionalidades/')
+
+    def test_planos_tem_canonical(self):
+        response = self.client.get(reverse('planos_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'rel="canonical"')
+        self.assertContains(response, 'https://gereigreja.site/planos/')
+
+    def test_faq_tem_canonical(self):
+        response = self.client.get(reverse('faq_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'rel="canonical"')
+        self.assertContains(response, 'https://gereigreja.site/faq/')
+
+
+class ParametroOrigemSEOTest(TestCase):
+    """Valida preservação dos parâmetros de origem nos links de cadastro."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_link_cadastro_preserva_origem_landing_menu(self):
+        response = self.client.get(reverse('landing_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'origem=landing_menu')
+
+    def test_link_cadastro_preserva_origem_funcionalidades(self):
+        response = self.client.get(reverse('funcionalidades_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'origem=funcionalidades_topo')
+        self.assertContains(response, 'origem=funcionalidades_hero')
+
+    def test_link_cadastro_preserva_origem_planos(self):
+        response = self.client.get(reverse('planos_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'origem=planos_topo')
+
+    def test_link_cadastro_preserva_origem_faq(self):
+        response = self.client.get(reverse('faq_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'origem=faq_topo')
+        self.assertContains(response, 'origem=faq_final')
+
+    def test_link_cadastro_preserva_origem_landing_final(self):
+        response = self.client.get(reverse('landing_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'origem=landing_final_cta')
+
+
+class MetaDescricaoTest(TestCase):
+    """Valida meta descriptions distintas e não vazias."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_planos_tem_descricao_nao_vazia(self):
+        """Página de planos deve ter meta description não vazia."""
+        response = self.client.get(reverse('planos_page'))
+        self.assertEqual(response.status_code, 200)
+        desc_match = re.search(r'<meta name="description" content="([^"]*)"', response.content.decode())
+        self.assertIsNotNone(desc_match, 'Deverá haver meta description')
+        self.assertGreater(len(desc_match.group(1).strip()), 0, 'Description não pode estar vazia')
+
+    def test_funcionalidades_tem_descricao_nao_vazia(self):
+        """Página de funcionalidades deve ter meta description não vazia."""
+        response = self.client.get(reverse('funcionalidades_page'))
+        self.assertEqual(response.status_code, 200)
+        desc_match = re.search(r'<meta name="description" content="([^"]*)"', response.content.decode())
+        self.assertIsNotNone(desc_match, 'Deverá haver meta description')
+        self.assertGreater(len(desc_match.group(1).strip()), 0, 'Description não pode estar vazia')
+
+    def test_planos_tem_descricao_distinta(self):
+        """Description dos planos deve ser diferente da funcionalidades."""
+        response_planos = self.client.get(reverse('planos_page'))
+        response_func = self.client.get(reverse('funcionalidades_page'))
+        desc_planos = re.search(r'<meta name="description" content="([^"]*)"', response_planos.content.decode()).group(1)
+        desc_func = re.search(r'<meta name="description" content="([^"]*)"', response_func.content.decode()).group(1)
+        self.assertNotEqual(desc_planos, desc_func, 'Descriptions devem ser distintas')
+
+
+class TextosComerciaisTest(TestCase):
+    """Valida presença de textos comerciais nas páginas."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_planos_tem_texto_organizacao(self):
+        """Página de planos deve conter texto 'Mais organização'."""
+        response = self.client.get(reverse('planos_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Mais organização para sua igreja')
+
+    def test_funcionalidades_tem_texto_gestao_membros(self):
+        """Página de funcionalidades deve conter 'gestão de membros'."""
+        response = self.client.get(reverse('funcionalidades_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'gestão de membros')
+
+    def test_funcionalidades_tem_texto_escola_biblica(self):
+        """Página de funcionalidades deve conter 'Escola Bíblica Dominical'."""
+        response = self.client.get(reverse('funcionalidades_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Escola Bíblica Dominical')
+
+    def test_funcionalidades_tem_texto_controle_financeiro(self):
+        """Página de funcionalidades deve conter 'controle financeiro'."""
+        response = self.client.get(reverse('funcionalidades_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'controle financeiro')
+
+
+class PaginaUnicaH1Test(TestCase):
+    """Valida H1 único em cada página pública."""
+
+    def setUp(self):
+        self.client = Client()
+
+    def test_planos_tem_h1_unico(self):
+        """Página de planos deve ter exatamente um H1."""
+        response = self.client.get(reverse('planos_page'))
+        self.assertEqual(response.status_code, 200)
+        h1_count = len(re.findall(r'<h1[^>]*>', response.content.decode()))
+        self.assertEqual(h1_count, 1, 'Deverá haver exatamente 1 H1 na página de planos')
+
+    def test_funcionalidades_tem_h1_unico(self):
+        """Página de funcionalidades deve ter exatamente um H1."""
+        response = self.client.get(reverse('funcionalidades_page'))
+        self.assertEqual(response.status_code, 200)
+        h1_count = len(re.findall(r'<h1[^>]*>', response.content.decode()))
+        self.assertEqual(h1_count, 1, 'Deverá haver exatamente 1 H1 na página de funcionalidades')
+
+    def test_login_tem_h1_unico(self):
+        """Página de login deve ter exatamente um H1."""
+        response = self.client.get(reverse('login'))
+        self.assertEqual(response.status_code, 200)
+        h1_count = len(re.findall(r'<h1[^>]*>', response.content.decode()))
+        self.assertEqual(h1_count, 1, 'Deverá haver exatamente 1 H1 na página de login')
+
+    def test_cadastro_tem_h1_unico(self):
+        """Página de cadastro deve ter exatamente um H1."""
+        response = self.client.get(reverse('contas:registrar'))
+        self.assertEqual(response.status_code, 200)
+        h1_count = len(re.findall(r'<h1[^>]*>', response.content.decode()))
+        self.assertEqual(h1_count, 1, 'Deverá haver exatamente 1 H1 na página de cadastro')
+
+
+class PlanoRenderizacaoSEOTest(TestCase):
+    """Valida renderização de cartões de planos quando existem planos cadastrados."""
+
+    def setUp(self):
+        self.client = Client()
+        from configuracao.models import Plano
+        self.plano_gratuito = Plano.objects.create(
+            nome='gratuito',
+            preco_mensal=0,
+            limite_membros=0,
+            limite_igrejas=0,
+            ativo=True,
+        )
+        self.plano_pago = Plano.objects.create(
+            nome='ministerio',
+            preco_mensal=99,
+            limite_membros=100,
+            limite_igrejas=1,
+            ativo=True,
+        )
+
+    def test_planos_renderiza_cartoes_com_planos_cadastrados(self):
+        """Página de planos deve renderizar cartões quando existem planos ativos."""
+        response = self.client.get(reverse('planos_page'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Planos para cada fase')
+        self.assertContains(response, 'Gratis')
+        self.assertContains(response, 'R$ 99')
+
+
+class RobotsTxtPrecedenciaSEOTest(TestCase):
+    """Valida precedência real das regras Allow e Disallow no robots.txt."""
+
+    def test_allow_registrar_aparece_antes_disallow_contas(self):
+        """A regra Allow específica para /contas/registrar/ deve preceder a Disallow genérica."""
+        client = Client()
+        response = client.get(reverse('robots_txt'))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        linhas = [l.strip() for l in content.splitlines() if l.strip()]
+        idx_allow_registrar = next(i for i, l in enumerate(linhas) if l == 'Allow: /contas/registrar/')
+        idx_disallow_contas = next(i for i, l in enumerate(linhas) if l == 'Disallow: /contas/')
+        self.assertLess(idx_allow_registrar, idx_disallow_contas)
+
+    def test_allow_login_aparece_antes_disallow_contas(self):
+        """A regra Allow específica para /contas/login/ deve preceder a Disallow genérica."""
+        client = Client()
+        response = client.get(reverse('robots_txt'))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        linhas = [l.strip() for l in content.splitlines() if l.strip()]
+        idx_allow_login = next(i for i, l in enumerate(linhas) if l == 'Allow: /contas/login/')
+        idx_disallow_contas = next(i for i, l in enumerate(linhas) if l == 'Disallow: /contas/')
+        self.assertLess(idx_allow_login, idx_disallow_contas)
