@@ -1,3 +1,6 @@
+from datetime import timedelta
+from decimal import Decimal
+
 import pytest
 from django.contrib.auth.models import Group, User
 from django.contrib.messages import get_messages
@@ -5,10 +8,12 @@ from django.conf import settings
 from django.core import mail
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 from unittest.mock import patch
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
-from contas.constants import MEMBRO_COMUM, PASTOR_LOCAL, SECRETARIO_LOCAL
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
+from contas.constants import ADMIN_MINISTERIO, LIDERANCA_SECRETARIA, MEMBRO_COMUM, PASTOR_LOCAL, SECRETARIO_LOCAL
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.models import Convite
 from core.email_services import ResultadoEnvioEmail, StatusEnvioEmail
 
@@ -35,19 +40,50 @@ def cenario_usuarios_local(db):
         tipo_igreja='congregacao',
     )
 
-    secretario_local = User.objects.create_user(username='secretario_local', password='123456')
-    perfil_secretario = PerfilUsuario.objects.create(user=secretario_local, ministerio=ministerio)
+    secretario_ministerial = User.objects.create_user(username='secretario_ministerial', password='123456')
+    perfil_secretario = PerfilUsuario.objects.create(user=secretario_ministerial, ministerio=ministerio)
     perfil_secretario.igrejas_permitidas.add(igreja_local)
 
-    grupo_secretario, _ = Group.objects.get_or_create(name=SECRETARIO_LOCAL)
-    secretario_local.groups.add(grupo_secretario)
+    grupo_secretario, _ = Group.objects.get_or_create(name=LIDERANCA_SECRETARIA)
+    secretario_ministerial.groups.add(grupo_secretario)
+
+    secretario_local = User.objects.create_user(username='secretario_local', password='123456')
+    perfil_local = PerfilUsuario.objects.create(user=secretario_local, ministerio=ministerio)
+    perfil_local.igrejas_permitidas.add(igreja_local)
+    secretario_local.groups.add(Group.objects.get_or_create(name=SECRETARIO_LOCAL)[0])
+
+    plano = Plano.objects.create(
+        nome='ministerio', codigo_plano='fixture_administracao_usuarios',
+        preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'),
+        ativo=True, limite_membros=10,
+        limite_igrejas=Igreja.objects.filter(ministerio=ministerio).count(),
+        permite_modulo_secretaria=True, permite_modulo_agenda=False,
+        permite_modulo_eventos=False, permite_modulo_financeiro=False,
+        permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+    )
+    agora = timezone.now()
+    AssinaturaMinisterio.objects.create(
+        ministerio=ministerio, plano=plano, status='ativa', ciclo_pagamento='mensal',
+        data_inicio=agora - timedelta(days=1), data_fim=agora + timedelta(days=29),
+    )
 
     return {
+        'secretario_local': secretario_local,
         'ministerio': ministerio,
         'igreja_local': igreja_local,
         'igreja_outra': igreja_outra,
-        'secretario_local': secretario_local,
+        'secretario_ministerial': secretario_ministerial,
     }
+
+
+def _autenticar_com_atuacao(client, usuario, tipo='secretaria-ministerial'):
+    client.force_login(usuario)
+    contextos = [ctx for ctx in resolver_contextos_atuacao(usuario) if ctx.tipo == tipo]
+    assert len(contextos) == 1
+    response = client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+    assert response.status_code == 302
+    assert client.session['contexto_atuacao'] == contextos[0].chave
+    assert int(client.session['_auth_user_id']) == usuario.pk
 
 
 def _criar_usuario_com_perfil(ministerio, igreja, username):
@@ -98,8 +134,8 @@ def test_enviar_convite_trata_resultado_do_wrapper_sem_expor_token(
     classe_mensagem,
 ):
     ministerio = cenario_usuarios_local['ministerio']
-    secretario_local = cenario_usuarios_local['secretario_local']
-    client.force_login(secretario_local)
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.enviar_email_seguro', return_value=resultado) as enviar_email:
         response = client.post(reverse('contas:enviar_convite'), {'email_convidado': 'convidado@teste.com'})
@@ -126,8 +162,8 @@ def test_enviar_convite_trata_resultado_do_wrapper_sem_expor_token(
 @pytest.mark.django_db
 def test_enviar_convite_preserva_convite_pendente_quando_wrapper_falha(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
-    secretario_local = cenario_usuarios_local['secretario_local']
-    client.force_login(secretario_local)
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.enviar_email_seguro', side_effect=RuntimeError('falha de transporte')):
         response = client.post(reverse('contas:enviar_convite'), {'email_convidado': 'falha@teste.com'})
@@ -166,15 +202,15 @@ def test_reenviar_convite_trata_resultado_do_wrapper_sem_mutar_estado(
     mensagem_esperada,
 ):
     ministerio = cenario_usuarios_local['ministerio']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     convite = Convite.objects.create(
         email_convidado='convidado@teste.com',
-        remetente=secretario_local,
+        remetente=secretario_ministerial,
         ministerio=ministerio,
         status='pendente',
     )
     token_original = convite.token
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.enviar_email_seguro', return_value=resultado) as enviar_email:
         response = client.post(reverse('contas:reenviar_convite', args=[convite.pk]))
@@ -201,15 +237,15 @@ def test_reenviar_convite_trata_resultado_do_wrapper_sem_mutar_estado(
 @pytest.mark.django_db
 def test_reenviar_convite_preserva_estado_quando_wrapper_falha(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     convite = Convite.objects.create(
         email_convidado='falha@teste.com',
-        remetente=secretario_local,
+        remetente=secretario_ministerial,
         ministerio=ministerio,
         status='pendente',
     )
     token_original = convite.token
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.enviar_email_seguro', side_effect=RuntimeError('falha de transporte')):
         response = client.post(reverse('contas:reenviar_convite', args=[convite.pk]))
@@ -226,7 +262,7 @@ def test_reenviar_convite_preserva_estado_quando_wrapper_falha(client, cenario_u
 
 @pytest.mark.django_db
 def test_reenviar_convite_de_outro_ministerio_retorna_404(client, cenario_usuarios_local):
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     outro_admin = User.objects.create_user(username='admin_outro', password='123456')
     outro_ministerio = Ministerio.objects.create(
         nome_fantasia='Outro Ministério',
@@ -239,7 +275,7 @@ def test_reenviar_convite_de_outro_ministerio_retorna_404(client, cenario_usuari
         ministerio=outro_ministerio,
         status='pendente',
     )
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     response = client.post(reverse('contas:reenviar_convite', args=[convite_outro_ministerio.pk]))
 
@@ -247,16 +283,16 @@ def test_reenviar_convite_de_outro_ministerio_retorna_404(client, cenario_usuari
 
 
 @pytest.mark.django_db
-def test_lista_usuarios_org_filtra_por_igreja_do_operador(client, cenario_usuarios_local):
+def test_lista_usuarios_org_respeita_igrejas_explicitas_da_secretaria_ministerial(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
     igreja_outra = cenario_usuarios_local['igreja_outra']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
 
     usuario_mesma_igreja = _criar_usuario_com_perfil(ministerio, igreja_local, 'usuario_local')
     usuario_outra_igreja = _criar_usuario_com_perfil(ministerio, igreja_outra, 'usuario_outra')
 
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
     response = client.get(reverse('contas:lista_usuarios'))
 
     assert response.status_code == 200
@@ -266,7 +302,7 @@ def test_lista_usuarios_org_filtra_por_igreja_do_operador(client, cenario_usuari
 
 
 @pytest.mark.django_db
-def test_secretario_local_nao_edita_usuario_superior(client, cenario_usuarios_local):
+def test_secretario_local_sem_atuacao_ministerial_nao_edita_usuario_superior(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
     secretario_local = cenario_usuarios_local['secretario_local']
@@ -275,7 +311,7 @@ def test_secretario_local_nao_edita_usuario_superior(client, cenario_usuarios_lo
     grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
     pastor_local.groups.add(grupo_pastor)
 
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_local, 'secretario-local')
     response = client.post(
         reverse('contas:editar_papeis_usuario', args=[pastor_local.pk]),
         {'grupos': [], 'igrejas_permitidas': [igreja_local.pk]},
@@ -283,7 +319,7 @@ def test_secretario_local_nao_edita_usuario_superior(client, cenario_usuarios_lo
     )
 
     pastor_local.refresh_from_db()
-    assert response.status_code == 200
+    assert response.status_code == 403
     assert pastor_local.groups.filter(name=PASTOR_LOCAL).exists()
 
 
@@ -291,10 +327,10 @@ def test_secretario_local_nao_edita_usuario_superior(client, cenario_usuarios_lo
 def test_reset_senha_get_retorna_405_sem_gerar_token_ou_dispatch(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     usuario_local = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_local')
 
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.default_token_generator.make_token') as make_token, patch(
         'contas.views.enviar_email_seguro'
@@ -311,9 +347,9 @@ def test_reset_senha_get_retorna_405_sem_gerar_token_ou_dispatch(client, cenario
 def test_reset_senha_post_enviado_com_ministerio_explicito(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     usuario_local = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_enviado')
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch(
         'contas.views.enviar_email_seguro',
@@ -338,11 +374,11 @@ def test_reset_senha_post_enviado_com_ministerio_explicito(client, cenario_usuar
 def test_reset_senha_demo_bloqueia_antes_de_gerar_token_ou_chamar_wrapper(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     usuario_local = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_demo')
     ministerio.is_demo = True
     ministerio.save(update_fields=['is_demo'])
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.default_token_generator.make_token') as make_token, patch(
         'contas.views.enviar_email_seguro'
@@ -359,9 +395,9 @@ def test_reset_senha_demo_bloqueia_antes_de_gerar_token_ou_chamar_wrapper(client
 def test_reset_senha_nao_enviado_nao_exibe_sucesso(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     usuario_local = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_nao_enviado')
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch(
         'contas.views.enviar_email_seguro',
@@ -379,9 +415,9 @@ def test_reset_senha_nao_enviado_nao_exibe_sucesso(client, cenario_usuarios_loca
 def test_reset_senha_excecao_nao_expoe_detalhe_tecnico(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     usuario_local = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_excecao')
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.enviar_email_seguro', side_effect=RuntimeError('SEGREDO_TECNICO_TESTE')):
         response = client.post(reverse('contas:enviar_link_reset_senha', args=[usuario_local.pk]))
@@ -394,7 +430,7 @@ def test_reset_senha_excecao_nao_expoe_detalhe_tecnico(client, cenario_usuarios_
 
 @pytest.mark.django_db
 def test_reset_senha_retorna_404_para_usuario_de_outro_ministerio(client, cenario_usuarios_local):
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     outro_admin = User.objects.create_user(username='admin_reset_outro', password='123456')
     outro_ministerio = Ministerio.objects.create(
         nome_fantasia='Outro Ministério Reset',
@@ -408,7 +444,7 @@ def test_reset_senha_retorna_404_para_usuario_de_outro_ministerio(client, cenari
         tipo_igreja='congregacao',
     )
     usuario_outro_ministerio = _criar_usuario_com_perfil(outro_ministerio, outra_igreja, 'alvo_reset_outro')
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.enviar_email_seguro') as enviar_email:
         response = client.post(reverse('contas:enviar_link_reset_senha', args=[usuario_outro_ministerio.pk]))
@@ -421,14 +457,14 @@ def test_reset_senha_retorna_404_para_usuario_de_outro_ministerio(client, cenari
 def test_reset_senha_bloqueia_usuario_hierarquicamente_superior(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
-    secretario_local = cenario_usuarios_local['secretario_local']
-    pastor_local = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_pastor')
-    grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
-    pastor_local.groups.add(grupo_pastor)
-    client.force_login(secretario_local)
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
+    administrador_alvo = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_admin')
+    grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
+    administrador_alvo.groups.add(grupo_admin)
+    _autenticar_com_atuacao(client, secretario_ministerial)
 
     with patch('contas.views.enviar_email_seguro') as enviar_email:
-        response = client.post(reverse('contas:enviar_link_reset_senha', args=[pastor_local.pk]))
+        response = client.post(reverse('contas:enviar_link_reset_senha', args=[administrador_alvo.pk]))
 
     assert response.status_code == 302
     assert 'Você não pode enviar reset para um usuário com nível hierárquico superior ao seu.' in _mensagens(response)
@@ -470,10 +506,12 @@ def test_reset_senha_post_anonimo_redireciona_para_login(client, cenario_usuario
 def test_reset_senha_post_sem_csrf_retorna_403(cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
-    secretario_local = cenario_usuarios_local['secretario_local']
+    secretario_ministerial = cenario_usuarios_local['secretario_ministerial']
     usuario_alvo = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_reset_csrf')
+    session_client = Client()
+    _autenticar_com_atuacao(session_client, secretario_ministerial)
     csrf_client = Client(enforce_csrf_checks=True)
-    csrf_client.force_login(secretario_local)
+    csrf_client.cookies[settings.SESSION_COOKIE_NAME] = session_client.cookies[settings.SESSION_COOKIE_NAME]
 
     with patch('contas.views.enviar_email_seguro') as enviar_email:
         response = csrf_client.post(reverse('contas:enviar_link_reset_senha', args=[usuario_alvo.pk]))
@@ -494,7 +532,7 @@ def test_template_reset_senha_usa_botao_post_sem_ancora():
 
 
 @pytest.mark.django_db
-def test_secretario_local_alterna_status_no_seu_escopo(client, cenario_usuarios_local):
+def test_secretario_local_nao_alterna_status_mesmo_no_seu_escopo(client, cenario_usuarios_local):
     ministerio = cenario_usuarios_local['ministerio']
     igreja_local = cenario_usuarios_local['igreja_local']
     secretario_local = cenario_usuarios_local['secretario_local']
@@ -502,12 +540,12 @@ def test_secretario_local_alterna_status_no_seu_escopo(client, cenario_usuarios_
     usuario_local = _criar_usuario_com_perfil(ministerio, igreja_local, 'alvo_status_local')
     assert usuario_local.is_active is True
 
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_local, 'secretario-local')
     response = client.post(reverse('contas:alternar_status_usuario', args=[usuario_local.pk]), follow=True)
 
     usuario_local.refresh_from_db()
-    assert response.status_code == 200
-    assert usuario_local.is_active is False
+    assert response.status_code == 403
+    assert usuario_local.is_active is True
 
 
 @pytest.mark.django_db
@@ -519,9 +557,65 @@ def test_secretario_local_nao_altera_status_fora_do_escopo(client, cenario_usuar
     usuario_fora_escopo = _criar_usuario_com_perfil(ministerio, igreja_outra, 'alvo_status_fora')
     assert usuario_fora_escopo.is_active is True
 
-    client.force_login(secretario_local)
+    _autenticar_com_atuacao(client, secretario_local, 'secretario-local')
     response = client.post(reverse('contas:alternar_status_usuario', args=[usuario_fora_escopo.pk]))
 
     usuario_fora_escopo.refresh_from_db()
-    assert response.status_code == 404
+    assert response.status_code == 403
     assert usuario_fora_escopo.is_active is True
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('no_escopo', [True, False])
+def test_secretaria_ministerial_altera_status_somente_no_escopo(client, cenario_usuarios_local, no_escopo):
+    cenario = cenario_usuarios_local
+    igreja = cenario['igreja_local' if no_escopo else 'igreja_outra']
+    alvo = _criar_usuario_com_perfil(cenario['ministerio'], igreja, 'alvo_status_ministerial')
+    _autenticar_com_atuacao(client, cenario['secretario_ministerial'])
+
+    response = client.post(reverse('contas:alternar_status_usuario', args=[alvo.pk]))
+
+    assert response.status_code == (302 if no_escopo else 404)
+    alvo.refresh_from_db()
+    assert alvo.is_active is (not no_escopo)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize('operador', ['secretario_local', 'secretario_ministerial_sem_atuacao'])
+@pytest.mark.parametrize('rota', ['enviar_convite', 'enviar_link_reset_senha', 'alternar_status_usuario', 'editar_papeis_usuario'])
+def test_post_sem_atuacao_ministerial_nao_muta_usuario_ministerial(
+    client, cenario_usuarios_local, operador, rota,
+):
+    cenario = cenario_usuarios_local
+    alvo = _criar_usuario_com_perfil(cenario['ministerio'], cenario['igreja_local'], 'alvo_ministerial_protegido')
+    alvo.groups.add(Group.objects.get_or_create(name=LIDERANCA_SECRETARIA)[0])
+    grupo_admin = Group.objects.get_or_create(name=ADMIN_MINISTERIO)[0]
+    senha_anterior = alvo.password
+    grupos_anteriores = set(alvo.groups.values_list('pk', flat=True))
+    if operador == 'secretario_local':
+        _autenticar_com_atuacao(client, cenario['secretario_local'], 'secretario-local')
+    else:
+        client.force_login(cenario['secretario_ministerial'])
+        assert 'contexto_atuacao' not in client.session
+    args = [] if rota == 'enviar_convite' else [alvo.pk]
+    dados = {
+        'email_convidado': 'convite_bloqueado@example.test',
+        'grupos': [grupo_admin.pk], 'igrejas_permitidas': [cenario['igreja_local'].pk],
+    }
+    convites_antes = Convite.objects.count()
+
+    with patch('contas.views.enviar_email_seguro') as enviar_email, patch(
+        'contas.views.default_token_generator.make_token'
+    ) as make_token:
+        response = client.post(reverse('contas:' + rota, args=args), dados)
+
+    assert response.status_code == 403
+    enviar_email.assert_not_called()
+    make_token.assert_not_called()
+    alvo.refresh_from_db()
+    assert alvo.is_active is True
+    assert alvo.password == senha_anterior
+    assert set(alvo.groups.values_list('pk', flat=True)) == grupos_anteriores
+    assert alvo.perfil.ministerio_id == cenario['ministerio'].pk
+    assert set(alvo.perfil.igrejas_permitidas.values_list('pk', flat=True)) == {cenario['igreja_local'].pk}
+    assert Convite.objects.count() == convites_antes
