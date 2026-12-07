@@ -3,7 +3,8 @@ from tests.support.pessoa_usuario import (
     operador_tecnico_pessoa_usuario_para_teste,
 )
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 from threading import Barrier
 
 from django.contrib.auth import get_user_model
@@ -12,35 +13,46 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, OperationalError, close_old_connections, transaction
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from contas.services_pastoral_authority import decidir_autoridade_pastoral
 from configuracao.models import (
+    AssinaturaMinisterio,
     Departamento,
     DepartamentoVinculo,
     Igreja,
     Ministerio,
     PerfilUsuario,
+    Plano,
 )
 from configuracao.services_departamentos import DepartamentoVinculoService
 from financeiro.models import DepartamentoFinanceiro
-from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
+from secretaria.models import Cargo, MembroCargo, Pessoa, PessoaUsuarioVinculo, ReconciliacaoPastoralIdentidade, ReconciliacaoPastoralIgreja, ResponsabilidadePastoral, StatusPessoa, TipoPessoa
 
 
 def _login_com_contexto(client, usuario, igreja=None):
     client.force_login(usuario)
     if usuario.groups.filter(name=ADMIN_MINISTERIO).exists() or Ministerio.objects.filter(administrador_principal=usuario).exists():
-        session = client.session
-        session["contexto_atuacao"] = f"admin-ministerio:ministerio:{usuario.perfil.ministerio_id}"
-        session.save()
+        tipo, igreja = 'admin-ministerio', None
     else:
         igreja = igreja or usuario.perfil.igrejas_permitidas.order_by('pk').first()
         papel = next((nome for nome in (PASTOR_LOCAL, SECRETARIO_LOCAL) if usuario.groups.filter(name=nome).exists()), None)
-        if igreja is not None and papel is not None:
-            tipo = 'pastor-local' if papel == PASTOR_LOCAL else 'secretario-local'
-            session = client.session
-            session['contexto_atuacao'] = f'{tipo}:igreja:{igreja.pk}'
-            session['igreja_ativa_id'] = igreja.pk
-            session.save()
+        tipo = ('pastor-local' if papel == PASTOR_LOCAL else 'secretario-local') if papel else None
+    contextos = [ctx for ctx in resolver_contextos_atuacao(usuario)
+                 if ctx.tipo == tipo and ctx.igreja_id == getattr(igreja, 'pk', None)]
+    if not contextos:
+        return None  # Negativos sem atuação não recebem chave de sessão fabricada.
+    if len(contextos) != 1:
+        raise AssertionError('A fixture exige uma atuação inequívoca.')
+    contexto = contextos[0]
+    response = client.post(reverse('contas:contexto_atuacao'), {'chave': contexto.chave})
+    if response.status_code != 302 or client.session.get('contexto_atuacao') != contexto.chave:
+        raise AssertionError('A seleção real da atuação não foi confirmada.')
+    if igreja is not None and client.session.get('igreja_ativa_id') != igreja.pk:
+        raise AssertionError('A igreja ativa não corresponde à atuação selecionada.')
+    return contexto
 
 
 class DepartamentoVinculoBase:
@@ -282,7 +294,149 @@ class DepartamentoVinculoServiceTests(DepartamentoVinculoBase, TestCase):
 class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
     def setUp(self):
         self.criar_cenario()
+        self.plano = Plano.objects.create(
+            nome='ministerio', codigo_plano='fixture_vinculos_departamentais',
+            preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'), ativo=True,
+            limite_igrejas=3, limite_membros=2,
+            permite_modulo_secretaria=True, permite_modulo_financeiro=False,
+            permite_modulo_agenda=False, permite_modulo_eventos=False,
+            permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        self.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio, plano=self.plano, status='ativa', ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1), data_fim=agora + timedelta(days=29),
+        )
+        from configuracao.services_assinatura import contar_pessoas_ativas, erros_capacidade_plano
+        self.assertEqual(self.ministerio.igrejas.count(), 3)
+        self.assertEqual(contar_pessoas_ativas(self.ministerio), 2)
+        self.assertEqual(erros_capacidade_plano(self.ministerio, self.plano), [])
+        autoridade = decidir_autoridade_pastoral(self.pastor, [self.igreja_a])[self.igreja_a.pk]
+        self.assertTrue(autoridade.allowed)
+        self.assertEqual(autoridade.source, 'EXPLICIT_RECONCILED')
         self.url = reverse('configuracao:gestao_departamentos')
+
+    def _snapshot_integridade(self):
+        return [list(model.objects.order_by('pk').values()) for model in (
+            Departamento, DepartamentoVinculo, DepartamentoFinanceiro,
+            Pessoa, PessoaUsuarioVinculo, MembroCargo, Cargo,
+            ResponsabilidadePastoral, ReconciliacaoPastoralIdentidade, ReconciliacaoPastoralIgreja,
+            PerfilUsuario, PerfilUsuario.igrejas_permitidas.through,
+            get_user_model().groups.through, Plano, AssinaturaMinisterio,
+        )]
+
+    def test_sem_contrato_revoga_contexto_e_nao_encerra_vinculo(self):
+        vinculo = DepartamentoVinculoService.adicionar(
+            departamento=self.departamento_a, membro=self.membro_a, usuario=self.pastor,
+        )
+        contexto = _login_com_contexto(self.client, self.pastor)
+        self.assertEqual(contexto.tipo, 'pastor-local')
+        self.assinatura.delete()
+        self.plano.delete()
+        antes = self._snapshot_integridade()
+
+        response = self.client.post(self.url, {
+            'action': 'encerrar_vinculo_departamento',
+            'igreja_id': self.igreja_a.pk, 'vinculo_id': vinculo.pk,
+        })
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('contexto_atuacao', self.client.session)
+        self.assertEqual(self._snapshot_integridade(), antes)
+
+    def test_contexto_departamental_e_cargo_nao_concedem_operacao_ou_autoridade_pastoral(self):
+        associar_pessoa_usuario_coerente(
+            self.membro_a, self.secretario,
+            operador=operador_tecnico_pessoa_usuario_para_teste(using=self.membro_a._state.db),
+        )
+        self.cargo.grupo_permissao = Group.objects.get(name=PASTOR_LOCAL)
+        self.cargo.save(update_fields=['grupo_permissao'])
+        vinculo = DepartamentoVinculoService.adicionar(
+            departamento=self.departamento_a, membro=self.membro_a,
+            cargo=self.cargo, usuario=self.pastor,
+        )
+        self.assertFalse(self.secretario.groups.filter(name=PASTOR_LOCAL).exists())
+        self.assertFalse(MembroCargo.objects.filter(membro=self.membro_a).exists())
+        self.assertFalse(ResponsabilidadePastoral.objects.filter(pessoa=self.membro_a).exists())
+        self.assertFalse(decidir_autoridade_pastoral(self.secretario, [self.igreja_a])[self.igreja_a.pk].allowed)
+        _login_com_contexto(self.client, self.secretario)
+        contexto, = [ctx for ctx in resolver_contextos_atuacao(self.secretario)
+                     if ctx.tipo == 'departamento' and ctx.departamento_id == self.departamento_a.pk]
+        selecao = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contexto.chave})
+        self.assertEqual(selecao.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        antes = self._snapshot_integridade()
+
+        response = self.client.post(self.url, {
+            'action': 'encerrar_vinculo_departamento',
+            'igreja_id': self.igreja_a.pk, 'vinculo_id': vinculo.pk,
+        })
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        self.assertEqual(self._snapshot_integridade(), antes)
+
+    def test_outro_ministerio_com_contrato_e_atuacao_nao_encerra_vinculo_alheio(self):
+        vinculo = DepartamentoVinculoService.adicionar(
+            departamento=self.departamento_a, membro=self.membro_a, usuario=self.pastor,
+        )
+        User = get_user_model()
+        owner = User.objects.create_user(username='outro-owner-vinculos')
+        operador = User.objects.create_user(username='outro-secretario-vinculos')
+        ministerio = Ministerio.objects.create(
+            nome_fantasia='Outro Ministério com contrato sintético', administrador_principal=owner, ativo=True,
+        )
+        igreja = Igreja.objects.get(ministerio=ministerio)
+        perfil = PerfilUsuario.objects.create(user=operador, ministerio=ministerio)
+        perfil.igrejas_permitidas.add(igreja)
+        operador.groups.add(Group.objects.get(name=SECRETARIO_LOCAL))
+        AssinaturaMinisterio.objects.create(
+            ministerio=ministerio, plano=self.plano, status='ativa', ciclo_pagamento='mensal',
+            data_inicio=self.assinatura.data_inicio, data_fim=self.assinatura.data_fim,
+        )
+        contexto = _login_com_contexto(self.client, operador, igreja=igreja)
+        self.assertEqual(contexto.igreja_id, igreja.pk)
+        antes = self._snapshot_integridade()
+
+        response = self.client.post(self.url, {
+            'action': 'encerrar_vinculo_departamento',
+            'igreja_id': igreja.pk, 'vinculo_id': vinculo.pk,
+        })
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], igreja.pk)
+        self.assertEqual(self._snapshot_integridade(), antes)
+
+    def test_encerramento_http_e_retorno_preservam_datas_autoria_e_historico(self):
+        resposta = self._post_adicionar(self.pastor)
+        self.assertEqual(resposta.status_code, 302)
+        primeiro = DepartamentoVinculo.objects.get(departamento=self.departamento_a, membro=self.membro_a)
+        self.assertEqual(primeiro.data_inicio, date(2026, 8, 1))
+        _login_com_contexto(self.client, self.secretario)
+        encerramento = self.client.post(self.url, {
+            'action': 'encerrar_vinculo_departamento',
+            'igreja_id': self.igreja_a.pk, 'vinculo_id': primeiro.pk,
+        })
+        self.assertEqual(encerramento.status_code, 302)
+        primeiro.refresh_from_db()
+        self.assertEqual(primeiro.data_fim, timezone.localdate())
+        self.assertEqual(primeiro.encerrado_por_id, self.secretario.pk)
+        historico = DepartamentoVinculo.objects.values().get(pk=primeiro.pk)
+        novo_cargo = Cargo.objects.create(nome='Nova função departamental sintética')
+
+        retorno = self._post_adicionar(self.pastor, cargo=novo_cargo.pk,
+                                       data_inicio=timezone.localdate().isoformat())
+
+        self.assertEqual(retorno.status_code, 302)
+        segundo = DepartamentoVinculo.objects.get(departamento=self.departamento_a,
+                                                  membro=self.membro_a, data_fim__isnull=True)
+        self.assertNotEqual(primeiro.pk, segundo.pk)
+        self.assertEqual(segundo.data_inicio, timezone.localdate())
+        self.assertEqual(segundo.cargo_id, novo_cargo.pk)
+        self.assertEqual(segundo.criado_por_id, self.pastor.pk)
+        self.assertEqual(DepartamentoVinculo.objects.filter(departamento=self.departamento_a).count(), 2)
+        self.assertEqual(DepartamentoVinculo.objects.values().get(pk=primeiro.pk), historico)
 
     def _post_adicionar(self, usuario, **dados):
         _login_com_contexto(self.client, usuario)
@@ -420,6 +574,9 @@ class DepartamentoVinculoViewTests(DepartamentoVinculoBase, TestCase):
         self.pastor.perfil.igrejas_permitidas.add(self.igreja_b)
         from tests.support.pastoral import pastor_explicito_para_teste
         pastor_explicito_para_teste(self.pastor)
+        autoridade = decidir_autoridade_pastoral(self.pastor, [self.igreja_b])[self.igreja_b.pk]
+        self.assertTrue(autoridade.allowed)
+        self.assertEqual(autoridade.source, 'EXPLICIT_RECONCILED')
         associar_pessoa_usuario_coerente(self.membro_b, self.pastor, operador=operador_tecnico_pessoa_usuario_para_teste(using=(self.membro_b)._state.db))
 
         _login_com_contexto(self.client, self.pastor, igreja=self.igreja_b)
