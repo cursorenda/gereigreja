@@ -221,7 +221,38 @@ A consulta por chave rederiva a lista no servidor e só retorna um contexto que 
 
 ### Entregue na Fase 2C1
 
-No login real, o superusuário conserva o destino técnico e pode seguir um `next` validado pelo Django. Para os demais usuários, zero atuações integradas levam a **Aguardando acesso**, uma atuação é revalidada e ativada antes do redirecionamento para seu destino canônico e duas ou mais abrem a tela de seleção por cards. Links profundos ficam pendentes da verificação de compatibilidade com a atuação ativa. **Trocar atuação** abre a mesma tela e mantém o usuário autenticado.
+No login real, o superusuário conserva o destino técnico e pode seguir um `next` validado pelo Django. Para os demais usuários, zero atuações integradas levam a **Aguardando acesso**, uma atuação é revalidada e ativada antes do redirecionamento para seu destino canônico e duas ou mais abrem a tela de seleção por cards. Antes dessa classificação, um vínculo ministerial exclusivo e inativo leva a **Aguardando aprovação**. Links profundos ficam pendentes da verificação de compatibilidade com a atuação ativa. **Trocar atuação** abre a mesma tela e mantém o usuário autenticado.
+
+### Aprovação pendente — P3.4
+
+O cadastro sem ativação automática termina em uma confirmação pública genérica,
+sem nomes, e-mails ou identificadores ministeriais. A página não consulta tenants
+por parâmetros de URL. Depois de autenticar, a situação privada só é exibida se
+as fontes canônicas de perfil, identidade pessoal e administração identificarem
+um único Ministério inativo. Fontes ministeriais conflitantes continuam sem
+contexto; nenhum vínculo inativo tem prioridade sobre outro vínculo ativo.
+
+Login, seletor de atuação e espera de permissões distinguem aprovação pendente
+de ausência real de atuação. O bloqueio organizacional no decorator de assinatura
+também aponta para aprovação, sem alterar a validação comercial. A página
+informativa é acessível mesmo sem grupos, evitando ciclos no middleware; essa
+orientação não concede autorização. As rotas operacionais conservam seus guards,
+e o onboarding operacional não é exibido
+enquanto o Ministério estiver inativo. Após aprovação, a página de espera retorna
+ao seletor canônico; a atuação é revalidada e ativada pelo fluxo existente.
+
+### Regularização comercial restrita — P3.6
+
+Administração já reconhecida, Ministério ativo, perfil coerente e fontes
+ministeriais inequívocas são pré-requisitos para a regularização comercial.
+Quando faltar plano efetivo ou a assinatura estiver irregular, o login orienta
+esse administrador para billing. A consulta e as ações comerciais podem ocorrer
+sem atuação operacional; nenhuma atuação ou permissão é criada por isso.
+
+A exceção está explicitamente limitada aos guards das rotas de assinatura e
+portal de cobrança. Uma atuação válida incompatível continua negada; o acesso
+normal conserva a atuação Admin Ministério. Aprovação pendente, usuários sem
+administração e fontes conflitantes não são convertidos em acesso comercial.
 
 A seleção explícita usa POST com CSRF. O servidor revalida a chave e resolve o destino antes de gravar `contexto_atuacao` na sessão. A sessão de atuação guarda apenas essa chave. Para um papel local, a mesma operação sincroniza `igreja_ativa_id` com a igreja revalidada do contexto. Papéis ministeriais e Membro preservam a escolha de igreja existente. O seletor global permanece disponível.
 

@@ -304,6 +304,21 @@ Exemplo:
 python manage.py runserver --settings=core.settings_local
 ```
 
+## Plano Pioneiro em instalação nova
+
+Após preparar o schema pelo procedimento autorizado e conferir que o banco alvo
+é o ambiente local correto, inicialize explicitamente o catálogo gratuito:
+
+```powershell
+.venv/Scripts/python.exe manage.py inicializar_pioneiro --settings=core.settings_local
+```
+
+Esse comando não aplica migrations nem chama Stripe. Cria somente o Pioneiro
+ausente; preserva planos existentes e informa diferenças para revisão
+administrativa, sem reativar ou sobrescrever registros. Não é executado no
+startup nem no cadastro público. O catálogo aprovado, as garantias e os
+diagnósticos estão em [Configurações — P3.9](docs/apps/10-Configuracoes.md#inicialização-explícita-do-pioneiro--p39).
+
 ## Testes
 
 A referência operacional está em:

@@ -1,9 +1,36 @@
 # Em desenvolvimento — não publicado
 
-As entregas abaixo pertencem ao código versionado e não declaram uma nova versão
-publicada nem deploy realizado.
+Esta seção registra desenvolvimento posterior à referência v1.15.0, sem declarar
+publicação, deploy ou homologação produtiva. **Proposta de próxima versão:
+v1.16.0 candidata, ainda não aprovada para publicação e sem data de lançamento.**
 
-### Contexto de Atuação e Demo
+Base do inventário: `a624806b93d676f03031bb182bbd68d6a280052c` (tag local
+v1.15.0) até `3bd8c51054963afa6523496ef17ea3ae26c50763` (HEAD analisado),
+com 53 commits. A referência local conhecida de `origin/master` coincide com a
+base, mas não comprova o estado atual do GitHub, pois não houve fetch nesta
+conferência. Naquele inventário, havia também 101 arquivos candidatos ainda não
+commitados e quatro backups/temporários fora da seleção. Essas contagens são
+históricas: o versionamento local avançou pelos três commits abaixo. Documentação
+e nove rascunhos editoriais continuam em preparação nos Grupos 4 e 5; não há
+pacote fechado ou publicado.
+
+#### Rastreabilidade dos três commits locais posteriores ao inventário
+
+| Grupo | Commit local | Conteúdo |
+|---|---|---|
+| 1 | `8b6c526212ceda37a3c9df448647820c4d26dd48` | Contratação mensal, Pioneiro, capacidade, inadimplência, continuidade dos direitos, migrations financeiras e regressões |
+| 2 | `d26645fb08eed781e088743675091948bd5a4f7f` | Auxiliares e testes de homologação protegida; simulação do caminho de bootstrap restrita ao processo de teste, sem alterar a guarda operacional |
+| 3 | `25812c52c7ce0309f63b70df8645e7bc16494443` | Recusa de SECRET_KEY ausente ou insegura no fluxo produtivo e testes isolados |
+
+Esses três commits são locais e se somam aos 53 anteriores. Não comprovam push,
+deploy, aprovação de Live Mode ou conclusão das homologações C3/C4.
+
+### 1. Funcionalidades
+
+#### Contexto de Atuação e Demo — alterações commitadas
+
+Referências: `f764c95`, `14861ae`, `7e930b6`, `ea37e6a`, `b3db83b`,
+`c97be08`, `6110507`, `fdfe46e`, `836f617` e `fcf24fc`.
 
 - No login de usuários funcionais, zero atuações levam a Aguardando acesso,
   uma é revalidada e ativada automaticamente, e duas ou mais exigem escolha
@@ -23,6 +50,210 @@ publicada nem deploy realizado.
   papéis acumulados sob Professor.
 - Testes de integração financeira passam a distinguir ausência de atuação,
   restrição de Admin/Pastor, acesso de Tesoureiro e troca explícita de atuação.
+
+As referências específicas das mudanças de propriedade técnica, senha Demo,
+integração financeira e documentação estão nas seções de segurança e validação
+abaixo. Os cards de perfis iniciais de `f764c95` foram integrados ao fluxo
+canônico em `fcf24fc`; não representam dois mecanismos finais independentes.
+
+#### Responsabilidade pastoral e associação Pessoa/Usuário — alterações commitadas
+
+- Domínio explícito de responsabilidade pastoral e ferramenta de auditoria da
+  transição: `0dbc0f9` e `1168b8b`.
+- Estados de reconciliação pastoral, histórico da associação Pessoa/Usuário e
+  serviço/comando de baseline controlada: `f804781`, `0f1c831` e `d7a873f`.
+- Reconciliação vinculada à geração da identidade e à geração pastoral da Igreja,
+  seguida da integração da autorização reconciliada: `6b19543`, `5f9a696` e
+  `e168476`. Esses commits evoluem as fases anteriores; os registros iniciais
+  "sem cutover" não descrevem isoladamente o estado final deste intervalo.
+- A baseline registra o estado legado observado; não equivale a reconciliação
+  administrativa nem concede, por si só, autoridade pastoral.
+
+#### Sistema comercial mensal — commit local do Grupo 1, não publicado
+
+- Serviços de contratação Stripe, alterações pagas e Pioneiro; intenção comercial
+  durável, conciliação por Invoice e gestão/regularização da assinatura.
+- Reconciliação local de pagamentos confirmados e elegíveis no caminho de
+  resolução dos direitos operacionais, sem exigir visita à gestão da assinatura
+  e sem consulta Stripe durante a autorização de módulos.
+- Esses acréscimos são posteriores aos 53 commits acima e estão registrados no
+  commit local do Grupo 1, em `configuracao/services_contratacao_stripe.py`,
+  `configuracao/services_alteracoes_pagas.py`, `configuracao/services_pioneiro.py`,
+  `configuracao/services_assinatura.py`, models, views, templates e integração de
+  autorização. O fechamento comercial depende dos aceites C3/C4 descritos abaixo.
+
+### 2. Melhorias
+
+- **Commitadas:** SEO do site e blog, sitemap, metadados e links internos nas
+  páginas públicas (`3bd8c51`), sem representar publicação de novos posts.
+- **Commitadas:** Demo utiliza seleção real de contexto; Secretaria apresenta a
+  atuação ativa; EBD mantém interface coerente com o recorte selecionado
+  (`b3db83b`, `c97be08`, `6110507`, `fcf24fc`).
+- **Commitadas localmente no Grupo 1:** mensagens de gestão distinguem carência, suspensão
+  e cancelamento; ajustes de cadastro, primeiro acesso e regularização integram
+  o pacote comercial candidato.
+
+### 3. Correções
+
+- **Commitadas:** transferências e importação de pessoas respeitam o contexto
+  autorizado em Secretaria (`e427363`, `66f9d4b`).
+- **Commitadas:** escopo financeiro por atuação e integridade das transferências
+  entre caixas (`8c10be5`, `18d094a`).
+- **Commitadas:** escopo e integridade da EBD, com caracterização prévia dos
+  cenários (`bbc4b4a`, `1e21023`).
+- **Commitada:** prevenção de sobrescrita do cadastro de membro por edição
+  desatualizada (`90234b4`).
+- **Commitadas:** centralização dos escritores de associação Pessoa/Usuário na
+  administração e nos ambientes sintéticos (`0af7882`, `559f066`); consistência
+  da associação em múltiplos bancos (`224deee`).
+- **Commitadas:** contextos pastorais sintéticos usam responsabilidade explícita
+  (`9a690a5`); ordenação dos locks PostgreSQL é reforçada (`6fb293c`).
+- **Commitadas localmente no Grupo 1:** falhas de pagamento adicionais não reiniciam a
+  carência nem fabricam cancelamento; pagamento tardio não reativa recorrência
+  efetivamente encerrada; renovação futura não ativa direitos antecipadamente.
+
+### 4. Segurança
+
+- **Commitadas:** enforcement central e restrição da administração ministerial
+  ao contexto compatível (`ea37e6a`, `b565160`).
+- **Commitadas:** reforço de isolamento entre tenants e de autorização transversal
+  em Configuração, Secretaria, Comunicação e Eventos (`52e94ef`, `f5f79a1`,
+  `9b2ca6b`).
+- **Commitadas:** separação da propriedade técnica da Demo (`cde694b`) e senha
+  inutilizável do usuário público (`6e1e75d`), preservando os registros históricos.
+- **Commitadas:** retirada de scripts antigos de alteração direta de vínculos
+  (`698c764`); guards, histórico e exclusão protegida da associação Pessoa/Usuário
+  (`c5ba32f`).
+- **Commitada localmente no Grupo 3:** remoção do fallback literal compartilhado da
+  SECRET_KEY em `core/settings.py`, com recusa de chave ausente ou insegura no
+  fluxo produtivo e preservação dos settings legítimos de desenvolvimento/testes.
+  Nenhuma chave produtiva foi consultada, gerada ou substituída por essa correção.
+- **Commitados localmente no Grupo 1:** bloqueios backend de contratação anual e exigência
+  explícita de `STRIPE_BILLING_PORTAL_CONFIGURATION_ID`, sem fallback de Portal.
+
+### 5. Migrations e operações
+
+- **Secretaria — commitadas, nesta ordem:**
+  - `10009_responsabilidade_pastoral` (`0dbc0f9`);
+  - `10010_reconciliacao_pastoral` (`f804781`);
+  - `10011_pessoa_usuario_vinculo` (`0f1c831`);
+  - `10012_pessoa_usuario_vinculo_baseline` (`d7a873f`);
+  - `10013_protect_pessoa_usuario` (`c5ba32f`);
+  - `10014_reconciliacao_identidade_geracao` (`6b19543`);
+  - `10015_reconciliacao_igreja_geracao` (`5f9a696`).
+- **Configuração — commitadas localmente no Grupo 1:**
+  - `0044_eventostripeprocessado`;
+  - `0045_alteracaoassinaturapaga`;
+  - `0046_alteracao_checkout_duravel`.
+- A existência dessas migrations não comprova aplicação em produção, baseline
+  executada, reconciliação de registros legados ou adequação dos dados existentes.
+  A migration 10012 permite a origem de baseline; não executa automaticamente a
+  reconciliação. A 10013 altera a exclusão do vínculo para proteção explícita.
+- Ferramentas de auditoria, baseline e homologação exigem ambiente e autorização
+  próprios; sua presença no repositório não autoriza execução no deploy.
+- O pacote local inclui auxiliares de homologação e settings protegidos. Não
+  devem ser confundidos com serviços permanentes ou funcionalidades produtivas.
+
+### 6. Planos e permissões
+
+- **Commitadas:** contextos de Contas, Secretaria, Financeiro, EBD, Eventos e
+  Departamentos limitam as operações à atuação selecionada e ao tenant permitido
+  (`14861ae`, `7e930b6`, `ea37e6a`, `b3db83b`, `c97be08`, `8c10be5`,
+  `b565160`, `6110507`, `fdfe46e`, `836f617`, `e168476`).
+- **Política implementada no commit local do Grupo 1:** Pioneiro
+  gratuito e contratação paga exclusivamente mensal; gestão, faturas, atualização
+  de meio de pagamento, renovação e regularização autorizada.
+- Primeira falha inicia sete dias de carência. Falhas adicionais não reiniciam
+  nem encurtam o prazo; durante a carência são preservados os direitos contratuais
+  vigentes. Após o prazo, permanece `pendente_pagamento`, com suspensão dos módulos
+  pagos e preservação de login, gestão, faturas e regularização autorizada.
+- Três falhas não significam cancelamento remoto. Recorrência paga aberta e não
+  conciliada impede conversão silenciosa para Pioneiro; pagamento conciliado pode
+  restaurar direitos comprovados e compatíveis, sem cobrança adicional pela
+  revalidação local.
+- Cancelamento voluntário ao fim do período pago, sem prorrateio ou reembolso
+  automático; `cancelada` representa encerramento efetivamente confirmado.
+- Trials, cortesias, Pioneiro legítimo, permissões, limites e contratos anuais
+  históricos devem ser preservados. Não se reclassificam registros antigos
+  ambíguos automaticamente.
+- Permanecem indisponíveis na primeira release: novas contratações anuais, troca
+  voluntária de plano/ciclo, alterações de quantidade e ofertas incompatíveis.
+
+### 7. Testes e validação
+
+#### Rastreabilidade commitada
+
+- Contextos, Demo e documentação: `dc387d5`, `93a6348`, `a8165e4`, `5b532b5`
+  e `eabe5f8`, além dos testes que acompanham os commits funcionais acima.
+- Infraestrutura de coleta e fixtures de contexto: `2e30c97`, `37cf916`,
+  `0ae9e90`, `5a0bbfc`, `8dc1049`, `c2d6ff1` e `0da8acd`.
+- Fixtures Pessoa/Usuário centralizadas (`041a2c3`) e fixtures pastorais sem
+  dependência do fallback legado (`fa7a2b2`).
+- A presença desses testes no histórico não comprova sua aprovação no conjunto
+  final do pacote candidato. Nenhuma suíte financeira foi repetida apenas para
+  atualizar este changelog.
+
+#### Evidências dos commits locais e de etapas anteriores
+
+- Reconciliação automática dos direitos pagos: 266 testes offline aprovados na
+  etapa correspondente; adequação posterior do ensaio recorrente: 186 aprovados,
+  zero falhas e um ignorado por exigir PostgreSQL. São execuções de etapas
+  distintas, não uma contagem acumulada do checkout candidato.
+- Concorrência real em PostgreSQL descartável: ensaio aprovado com duas conexões,
+  uma ativação, histórico único, sem deadlocks observados e encerramento
+  confirmado. Isso não homologa o banco produtivo nem todos os caminhos concorrentes.
+- Portal Stripe validado em Test Mode; fixture independente preservada, com
+  Subscription criada e Invoice inicial paga. Pagamento confirmado na Stripe
+  não comprova processamento pelo GereIgreja.
+- Diagnóstico sanitizado da tentativa B2: 58 testes offline aprovados. A B2 foi
+  interrompida antes da vinculação financeira; B3 não foi autorizada.
+- SECRET_KEY: 19 testes isolados específicos e 38 regressões, totalizando 57
+  aprovados, sem falhas ou ignorados, com check protegido e verificação de diff
+  aprovados na etapa correspondente. Não houve leitura de credencial produtiva.
+- Esses resultados são evidências locais e de ensaios específicos; não constituem
+  homologação produtiva ou aprovação do checkout final com todos os candidatos.
+
+#### Validação dos snapshots dos Grupos 1–3
+
+- Grupo 1: 424 aprovados e quatro ignorados, sem falhas ou erros. Os ignorados
+  exigem Playwright (um), PostgreSQL (dois) ou settings específicos de migrations
+  (um). Snapshot limitado ao HEAD anterior e ao índice desse grupo.
+- Grupo 2: 448 aprovados e 13 ignorados, sem falhas ou erros, em 25 módulos
+  isolados conforme a necessidade de setup Django ou ambiente básico limpo.
+  Doze ignorados exigem PostgreSQL real autorizado; um exige o ensaio de migrations
+  em cluster descartável e banco administrativo novo. Os cinco testes focados em
+  bootstrap também passaram; não são somados novamente à contagem da suíte.
+- Grupo 3: 19 testes específicos de SECRET_KEY e 38 regressões de inicialização,
+  totalizando 57 aprovados, sem falhas, erros ou ignorados. Nenhuma credencial real
+  foi consultada ou alterada.
+- Sintaxe, checks protegidos e verificações de diff foram aprovados nas etapas
+  correspondentes. Os hashes dos snapshots foram conferidos antes dos commits.
+  As contagens não representam uma única suíte acumulada, testes em produção ou
+  novos ensaios financeiros externos. O pacote documental não repete essas suítes.
+
+### 8. Limitações e pendências
+
+- **C3:** contratação inicial já homologada; aceite HTTP integrado ainda
+  parcialmente pendente. Não repetir os ensaios já aprovados.
+- **C4:** regras offline, reconciliação automática, concorrência PostgreSQL e
+  Portal Test Mode têm evidências aprovadas. Permanecem pendentes a vinculação
+  local da fixture, processamento legítimo do evento inicial e homologação
+  integrada de renovação, falha/recuperação, cancelamento e idempotência.
+- Não avançar Test Clock nem iniciar nova tentativa operacional por efeito deste
+  registro documental; cada operação depende da autorização específica vigente.
+- Grupos 1–3 registrados somente no histórico local. Permanecem pendentes os
+  commits de documentação e editoriais (Grupos 4–5), a reprodução/validação do
+  pacote candidato completo e a decisão GO/NO-GO de publicação.
+- Links jurídicos públicos e configuração correspondente do Portal em Live Mode
+  continuam pendentes; evidência Test Mode não substitui validação produtiva.
+- A descrição histórica abaixo registra default local de `manage.py`; o código
+  vigente usa `core.settings`, reservado ao fluxo produtivo legado. Instruções
+  correntes exigem settings locais/de teste explícitos. O registro histórico foi
+  preservado e não autoriza executar comandos locais pelo default produtivo.
+- O push pode acionar auto-deploy conforme a evidência de infraestrutura fornecida
+  pelo proprietário; confirmar o controle de publicação antes de enviar commits.
+- v1.16.0 permanece apenas proposta. Não há novo cabeçalho de versão, tag, release,
+  data de lançamento ou publicação do blog decorrente desta atualização.
 
 ---
 

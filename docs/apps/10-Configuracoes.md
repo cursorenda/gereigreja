@@ -154,6 +154,27 @@ override operacional quando permitido
 
 Essa separação aparece claramente na evolução da EBD e também em outras áreas da plataforma.
 
+### Cadastro público inicial — P3.1
+
+O cadastro público mantém o nome do Ministério separado do nome da primeira
+Igreja. Exige nome da Igreja (até 255 caracteres), tipo `sede` ou `independente`,
+cidade e estado. Neste fluxo, o estado utiliza as UFs brasileiras já previstas
+no modelo Igreja, cujo país padrão é Brasil; o catálogo global de localidades
+não amplia os países aceitos por esse formulário. A cidade possui validação de
+formato e tamanho, sem exigir correspondência com o catálogo de municípios.
+
+Dentro da transação do cadastro, a view exige exatamente uma Igreja criada pelo
+signal do Ministério e atualiza essa mesma unidade, preservando seu ID e os
+registros derivados. Sede e Independente não recebem Igreja superior. Falhas
+nessa identificação propagam para o rollback do cadastro. O signal global,
+os cadastros anteriores, as regras de aprovação, os grupos, as atuações e a
+concessão de planos e assinaturas permanecem com seus comportamentos existentes.
+
+CNPJ, CEP, endereço completo, pastor e logo não são exigidos nessa entrada.
+A obrigatoriedade global dos campos do modelo Igreja não é alterada. A senha
+do responsável passa pelos validadores configurados do Django, preservando a
+confirmação de senha e a política global existente.
+
 O princípio funcional é:
 
 - o Ministério pode fornecer padrão;
@@ -358,11 +379,378 @@ A autorização deve considerar:
 - tipo de configuração;
 - escopo da alteração.
 
+Na P3.6, as rotas de billing possuem uma exceção restrita para regularização:
+administrador reconhecido, organização ativa e inequívoca e perfil coerente podem
+consultar/regularizar sem atuação operacional quando a assinatura estiver
+irregular ou faltar plano efetivo. Atuações incompatíveis continuam negadas.
+Sem plano efetivo, módulos e novas inclusões dependentes de capacidade não são
+liberados; limite desconhecido não é apresentado como ilimitado. O Pioneiro é
+identificado por `codigo_plano='pioneiro'`, e a contratação gratuita utiliza a
+contagem central de pessoas ativas, preservando os limites configurados no plano.
+
 Visualizar um valor não implica permissão para modificá-lo.
+
+#### Regularização e conciliação — P3.11
+
+A gestão de assinatura permite consultar pessoas ativas e inativá-las usando a
+mesma permissão da página de pessoas, com escopo ministerial validado no backend.
+A ação aceita somente inativação; não cria atuação, não libera módulos nem
+permite aumento de consumo. O status Inativo deve existir administrativamente.
+Igrejas não possuem inativação: esta ação não exclui igrejas ou seus dados.
+A revalidação permanece sem nova cobrança e sujeita ao período pago comprovado.
+
+Faturas de renovação geram alterações pagas distintas. Uma fatura só completa
+checkout confirmado sem invoice quando o período comprovado coincide.
+Invoices legadas são reconhecidas pelo identificador exato no histórico, sem
+reescrever esse histórico; divergências financeiras exigem conciliação e não
+produzem nova mensalidade ou ativação automática.
+
+Cadastro e fallbacks gratuitos usam a mesma validação: Pioneiro identificado
+por código, ativo, preços mensal e anual zerados e consumo dentro dos limites
+configurados. Esta verificação não modifica clientes ou planos existentes.
+
+### Capacidade comercial — P3.7
+
+Os limites configurados no plano efetivo são ministeriais: pessoas com status
+`Ativo` em todas as igrejas e quantidade total de igrejas cadastradas. Igreja
+não possui estado de inativação neste modelo. Zero representa ilimitado;
+ausência de plano não representa capacidade disponível. A elegibilidade do
+Pioneiro exige plano ativo e capacidade para pessoas e igrejas, sem teto numérico
+substituto no código. O Pioneiro gratuito não vence por tempo nem por consulta
+de um consumo excedente; trial conserva seu mecanismo separado.
+
+Os serviços `erros_capacidade_plano`, `validar_capacidade_ativacoes` e
+`salvar_pessoa_com_capacidade` concentram a comparação e a validação do aumento
+de consumo. Cadastro, edição, aprovação, alternância de status e visitantes
+usam a revalidação na gravação. Importação valida cada linha, preservando a
+política existente de resultado parcial; reativação em massa verifica a
+capacidade do lote inteiro antes de gravar. Edição sem aumento, correção e
+inativação permanecem permitidas. As transações operacionais serializam a
+validação por Ministério com `select_for_update`; SQLite não comprova locks
+concorrentes de PostgreSQL.
+
+Na P3.7B, o protocolo comercial adquire primeiro o lock exclusivo do Ministério
+com `bloquear_ministerio_capacidade`, dentro de `transaction.atomic()`, e depois
+os registros individuais. Edição e lote não antecipam o lock de Pessoa; a
+importação inicia esse protocolo por linha. Gravação parcial identifica o
+Ministério da igreja efetivamente persistida, mesmo se a instância contiver
+alteração de igreja fora de `update_fields`.
+
+POSTs de assinatura e GETs que reconciliam checkout ou expiram trial/carência
+adquirem o mesmo lock e releem a assinatura após a espera. Webhooks comerciais
+também bloqueiam Ministério antes de alterar a assinatura, preservando as
+políticas existentes dos eventos. A contratação gratuita utiliza savepoint
+para reverter falhas essenciais antes de apresentar o erro. Consultas regulares
+não adquirem row locks. Transferências internas restringem seus locks a `self`,
+sem bloquear implicitamente Ministério ou User por `select_related`.
+
+Os testes de ordem observam a avaliação dos querysets e a fronteira transacional
+no SQLite. Dois ensaios com conexões independentes (disputa pela última vaga e
+contratação após inclusão concorrente) ficam ignorados nesse banco e exigem
+validação PostgreSQL descartável autorizada. O lock durante a requisição não
+reserva capacidade até uma futura confirmação externa do checkout.
+
+As transferências operacionais (`secretaria/transferencia_views.py`) só admitem
+igrejas do mesmo Ministério; não consomem uma segunda vaga. Cadastro público
+de Pessoa nasce pendente, e a primeira Igreja do Ministério continua sendo
+criada pelo signal de provisionamento antes da concessão comercial. Criação
+posterior de Igreja revalida a capacidade dentro da transação da view efetiva
+`adicionar_igreja`.
+
+A escolha manual de plano, gratuita ou paga, verifica simultaneamente pessoas
+e igrejas no backend antes da troca ou abertura do checkout. Não remove nem
+inativa registros para caber em plano menor. Isso não homologa alterações
+externas no Stripe, reconciliação/webhooks ou a política legada de downgrade
+automático por fim de trial/carência. Esses caminhos e ferramentas técnicas de
+provisionamento/Admin requerem avaliação própria antes de afirmar enforcement
+universal; não foram convertidos silenciosamente em novas regras comerciais.
 
 Configurações de alto impacto devem possuir controle de acesso mais restritivo.
 
+### Assinaturas e recuperação — P3.8D (integração parcial)
+
+Cancelamento confirmado só concede Pioneiro ativo e compatível com pessoas e
+igrejas. Sem esse fallback, o estado cancelado é preservado sem erro 500 e a
+gestão de assinatura continua sujeita à autorização existente. Expiração de
+trial/carência não concede plano gratuito indisponível ou abaixo do consumo;
+o administrador recebe orientação para regularização. Conversão válida para
+Pioneiro remove a data de expiração. A ação de cancelamento da página encaminha
+ao portal Stripe, preservando a decisão comercial e o período contratado.
+
+Retorno de checkout exige assinatura de modalidade subscription, sessão
+concluída e pagamento confirmado ou não exigido pelo provedor. Objeto expandido
+de assinatura cancelada não pode reativar acesso por URL antiga. Notificações
+de inadimplência usam o destinatário e os campos canônicos de Notificacao.
+
+`EventoStripeProcessado` mantém recibo técnico por ID único do evento e tenant.
+O processamento usa o lock ministerial da P3.7B; efeitos e recibo compartilham
+a transação. Falha não deixa recibo de sucesso, permitindo retry. Repetição já
+processada não incrementa tentativas, estende períodos ou reativa assinatura
+depois de cancelamento. Histórico financeiro e métricas de funil continuam
+separados desse recibo. As migrations 0044 e 0045 não foram aplicadas ao banco
+local ou produtivo; a validação isolada não substitui o procedimento de publicação.
+
+**Política de inadimplência aprovada — primeira release comercial:**
+
+- A primeira falha inicia sete dias de carência. Falhas adicionais e reentregas
+  não reiniciam nem encurtam o prazo; três falhas não cancelam a recorrência.
+- Durante a carência, preserva-se o acesso contratual conforme permissões e
+  limites. Após o prazo, a assinatura continua `pendente_pagamento`, com acesso
+  operacional pago suspenso pelo backend, independentemente de abrir a gestão.
+- Login, consulta de faturas, gestão e regularização autorizada permanecem
+  disponíveis. Recorrência paga conhecida sem encerramento conciliado impede
+  conversão automática para Pioneiro. Suspensão local não cancela cobranças.
+- Pagamento conciliado restaura somente direitos comprovados e compatíveis,
+  sem nova cobrança pela regularização. Históricos e registros antigos ambíguos
+  não são reclassificados automaticamente. Trials, cortesias e liberações
+  especiais legítimas mantêm suas regras próprias.
+- Cancelamento voluntário deve ser configurado no Portal para o fim do período
+  pago, sem prorrateio ou reembolso automático. Agendamento não encerra direitos
+  vigentes; `cancelada` representa encerramento efetivo confirmado. A configuração
+  do Portal em Test Mode foi validada pela evidência autenticada fornecida pelo
+  proprietário; a configuração correspondente em Live Mode, os links jurídicos
+  públicos e os ensaios recorrentes integrados permanecem pendentes. O backend
+  exige `STRIPE_BILLING_PORTAL_CONFIGURATION_ID` explícito, sem fallback. Essa
+  evidência não comprova configuração do ambiente produtivo nem autoriza alterá-lo.
+
+**Decisão comercial aprovada:** pagamento incompatível fica preservado em
+`AlteracaoAssinaturaPaga`, com estados separados de pagamento, vínculo de cobrança,
+regularização e ativação. Checkout e fatura possuem identificadores únicos; o ID
+da assinatura permite várias faturas legítimas. O histórico possui vínculo
+opcional, mantendo registros antigos intactos. Confirmação e revalidação usam
+transação e lock ministerial, recontando pessoas ativas e todas as igrejas.
+
+O administrador autorizado pode revalidar sem checkout ou cobrança adicional.
+A ativação exige plano ativo compatível, vínculo conciliado e período pago
+comprovado ainda vigente. Período futuro aguarda seu início; período vencido
+exige resolução comercial, sem ativação retroativa. A assinatura anterior mantém
+somente seus direitos e período comprovados, sem extensão artificial. Pioneiro
+continua gratuito e sem vencimento por tempo, distinto de trial e cortesia.
+
+A continuidade de renovação paga é reconciliada localmente ao resolver direitos
+operacionais, antes da decisão de acesso. O serviço seleciona, por Ministério,
+pagamento confirmado ainda pendente de ativação, com período vigente e vínculos
+compatíveis, e reutiliza `revalidar_alteracao_paga` sob o lock ministerial. Não
+exige visita à gestão; sem acesso ao sistema, não há tarefa periódica nova, e a
+próxima resolução de direitos faz a avaliação. Não há ativação antecipada,
+consulta Stripe ou nova cobrança nesse caminho. Consultas genéricas de assinatura
+continuam sem esse efeito de reconciliação; cancelamentos efetivos e limites
+continuam protegidos.
+
+**Estado da candidata:** implementação comercial e migrations 0044–0046 estão
+no commit local do Grupo 1; auxiliares e regressões, no Grupo 2. C3 conserva o
+aceite HTTP integrado parcialmente pendente. C4 conserva pendentes a vinculação
+local da fixture, processamento legítimo do evento inicial e ensaios integrados
+de renovação, falha/recuperação, cancelamento e idempotência. Há evidências offline
+e de concorrência PostgreSQL descartável aprovadas, sem aprovação de produção.
+
+**Contratação restaurada na P3.8D:** primeira assinatura sem recorrência
+conflitante usa Checkout de assinatura, com cartão e o Price configurado.
+Nova contratação após cancelamento só é admitida quando não restam direitos
+pagos locais e o provedor confirma o cancelamento anterior. Não se reativa a
+assinatura cancelada. Não é necessário existir Pioneiro para contratar.
+
+`services_contratacao_stripe` grava uma intenção em `AlteracaoAssinaturaPaga`
+antes de chamar Stripe. A migration 0046 acrescenta parâmetros imutáveis do
+checkout e o instante da tentativa, sem mudar planos ou assinaturas existentes.
+Cada operação possui chaves estáveis distintas para Customer e Checkout.
+O serviço não deve ser envolvido em transação externa; o registro precisa estar
+commitado antes do HTTP. As fases seguintes retomam o lock ministerial, verificam
+Customer, assinaturas, faturas abertas e checkouts recorrentes abertos. As listas
+são paginadas; resultado incompleto impede criação. Sessão conhecida é retomada,
+e uma sessão própria encontrada após timeout é conciliada, sem nova criação.
+Somente expiração confirmada permite que um POST posterior crie outra intenção.
+
+#### HTTP sob locks — avaliação histórica P3.12
+
+Na avaliação P3.12, o protocolo mantinha locks durante comunicação externa:
+
+- `services_contratacao_stripe.iniciar_contratacao_paga`: criação/consulta de
+  Customer e consulta de Checkout na retomada; listagem paginada de subscriptions,
+  invoices abertas e checkouts; consulta da assinatura anterior e criação de
+  Checkout. Essas chamadas estão dentro dos blocos atômicos posteriores à
+  preparação durável e ao lock do Ministério/intenção.
+- `views._gerenciar_assinatura`: consulta de Checkout no retorno de sucesso e
+  listagem de invoices quando a execução ocorre na chamada recursiva sob lock
+  (POST ou GET com reconciliação/expiração). A listagem em GET comum não usa esse
+  lock. A recursão mantém o lock até renderizar a resposta.
+- `views.stripe_webhook`: `Webhook.construct_event` verifica a assinatura
+  localmente, antes da transação; não é HTTP. O processamento comercial utiliza
+  o payload recebido, sem consulta remota. A abertura do portal de cobrança e a
+  listagem da view legada não possuem bloco atômico próprio.
+
+**Proposta técnica registrada na P3.12:**
+
+1. Preparação curta: Ministério antes da intenção; revalidar estado comercial e
+   capacidade; persistir parâmetros imutáveis, IDs, versão e posse da tentativa.
+2. Comunicação sem transação: usar os mesmos parâmetros e chaves idempotentes;
+   recuperar uma sessão conhecida antes de criar outra. Timeout mantém resultado
+   incerto, sem permitir uma intenção concorrente ou nova chave de cobrança.
+3. Finalização curta: readquirir Ministério/intenção, conferir versão, Customer,
+   plano, ciclo e resultado Stripe, sem sobrescrever webhooks ou cancelamentos
+   intervenientes. Revalidar capacidade na confirmação; preservar pagamentos
+   incompatíveis e histórico. Resultado obsoleto exige conciliação.
+4. Separar consultas de exibição da reconciliação mutante e renderizar depois de
+   liberar os locks. Falha de listagem não desfaz confirmação financeira válida.
+
+A implementação exige definir e testar exclusão persistente entre tentativas,
+expiração/retomada da posse, janela de validade da idempotência e recuperação após
+queda entre resposta Stripe e commit local. Deve-se avaliar a suficiência do
+esquema atual antes de propor migration. Apenas remover `atomic()` ou mover
+chamadas para fora do lock não garante esses invariantes. Trata-se de alteração
+coordenada entre contratação, views e reconciliação; foi mantida pendente para
+evitar regressão financeira. Nenhum contrato Stripe ou bloqueio comercial foi
+alterado na P3.12.
+
+A validação futura requer mocks que comprovem HTTP fora de transação, falhas em
+cada fronteira, retry com chave estável, webhook concorrente/fora de ordem,
+alteração de consumo e duas contratações simultâneas em PostgreSQL descartável.
+Só depois cabe homologação Stripe de teste autorizada, sem presumir garantias
+do SQLite ou de uma chave idempotente após sua janela de retenção.
+
+#### P3.14A — comunicação Stripe fora dos locks
+
+O fluxo atual separa preparação, comunicação e finalização. A preparação grava
+a intenção e os parâmetros antes do HTTP. Cada gravação posterior adquire
+Ministério antes da intenção, relê os estados e encerra a transação antes de
+consultar ou criar Customer, Checkout, subscriptions ou invoices, inclusive
+paginação. O serviço rejeita uma transação externa de aplicação.
+
+As chaves de Customer e Checkout são persistidas em `requisicao_checkout`, com
+o mesmo formato anterior; não há novo modelo, migration ou lease. Retentativas
+da mesma intenção utilizam os mesmos parâmetros e chaves, inclusive quando duas
+requisições chegam simultaneamente ao provedor. Não se presume entrega única.
+Conflito temporário `idempotency_key_in_use` permite retry; divergência de
+parâmetros exige conciliação. A janela conservadora de 23h permanece: resultado
+antigo incerto não autoriza outra cobrança.
+
+A finalização relê a intenção sob lock. Confirmação recebida por webhook prevalece
+sobre resposta ou timeout tardio; uma exceção definitiva também não é apagada por
+outra tentativa. IDs retornados são preservados para recuperação. Alteração de
+consumo durante o HTTP não concede capacidade: o pagamento confirmado continua
+registrado e sujeito à regularização existente, sem novo checkout.
+
+Na gestão da assinatura, Checkout e invoices são consultados antes da transação
+de reconciliação. A listagem de invoices é materializada fora do lock e descartada
+se o Customer local mudar. Falha dessa consulta de exibição não desfaz pagamento
+reconciliado. Webhooks continuam usando o payload recebido, sem HTTP remoto.
+
+Permanecem os bloqueios de alterações de assinatura paga, ciclo, créditos e
+recorrências ambíguas. Operações manuais no provedor não respeitam locks locais:
+as inspeções remotas não constituem exclusão global contra esses agentes.
+Concorrência real após esta mudança requer nova execução autorizada dos testes
+PostgreSQL; idempotência e recuperação remotas exigem homologação Stripe de teste
+separada. A P3.14A não autoriza operações externas nem publicação.
+
+Falha de comunicação, rate limit ou indisponibilidade local de persistência
+permite retry com os mesmos parâmetros e chave. Configuração inválida, vínculos
+divergentes e resultados incertos antigos exigem conciliação. O prazo técnico
+de retry automático é conservador (23h), pois chaves Stripe podem ser removidas
+após 24h. Não trocar silenciosamente preço, ciclo, cupom ou Customer no retry.
+Checkout usa validade de uma hora; esse prazo não é o período pago da assinatura.
+
+O adaptador fixa `2025-06-30.basil`, versão do SDK instalado. Confirmação aceita
+campos legados e Basil (`subscription.items` para períodos, `invoice.parent`
+para vínculo e `line.pricing` para Price). Metadados vinculam o webhook à intenção
+mesmo antes da gravação local do ID do Checkout. Renovação com nova fatura gera
+outro pagamento; não reutiliza a intenção inicial já faturada. Capacidade é
+recontada na confirmação. Nenhum direito é concedido na criação do Checkout.
+
+**Cenários ainda bloqueados:** upgrade/downgrade de assinatura paga, troca de
+ciclo ou substituição de direitos ainda válidos precisam de decisão sobre
+proration, créditos, faturamento e momento de efetivação. A API permite reutilizar
+assinatura e item existentes com `payment_behavior=pending_if_incomplete`, mas
+isso não define a política comercial de `proration_behavior`. Nenhum novo
+Checkout substitui uma recorrência vigente, inclusive `incomplete`, `past_due`,
+`unpaid`, `paused` ou `trialing`. Cupons neste adaptador, Customer com saldo/crédito,
+Price desconhecido e faturas compostas ou com proration exigem conciliação,
+preservando pagamentos sem ativação automática.
+Troca manual para gratuito também fica bloqueada quando há ID de recorrência
+conhecido sem recibo de cancelamento confirmado. Gratuidade local não deve
+ocultar cobrança ainda não conciliada no provedor. Cadastro e contratação
+gratuitos sem esse conflito continuam disponíveis pelas regras existentes.
+
+O backend não cancela nem pausa a recorrência remota pelo simples acúmulo de
+falhas; não há estorno ou `pause_collection` automático nesse fluxo. A suspensão
+dos módulos pagos após a carência é local e não interrompe cobranças do provedor,
+que podem continuar sendo emitidas até o encerramento remoto efetivo.
+Mudanças de recorrência precisam de política aprovada e homologação Stripe
+isolada autorizada. Locks reais e disputa entre conexões exigem PostgreSQL
+descartável autorizado. Operações manuais/externas no Stripe não participam do
+lock local: a prevenção de duplicidade cobre o fluxo gerenciado e não é uma
+restrição universal de unicidade na conta Stripe. As migrations não foram aplicadas ao banco local ou
+produtivo. A P3.8 permanece parcialmente homologada.
+
+Referências oficiais da integração:
+[idempotência](https://docs.stripe.com/api/idempotent_requests),
+[Checkout](https://docs.stripe.com/api/checkout/sessions/create),
+[alterações pendentes](https://docs.stripe.com/billing/subscriptions/pending-updates),
+[proration](https://docs.stripe.com/billing/subscriptions/prorations),
+[períodos Basil](https://docs.stripe.com/changelog/basil/2025-03-31/deprecate-subscription-current-period-start-and-end),
+[invoice.parent](https://docs.stripe.com/changelog/basil/2025-03-31/adds-new-parent-field-to-invoicing-objects).
+
 ---
+
+### Inicialização explícita do Pioneiro — P3.9
+
+O catálogo inicial aprovado está declarado em
+`configuracao/services_pioneiro.py`. Ele serve para instalações novas; não é um
+limite fixo substituto para os valores de planos configurados administrativamente.
+
+| Atributo | Valor inicial aprovado |
+|---|---|
+| Identificador canônico | `codigo_plano='pioneiro'` |
+| Nome exibido | Pioneiro (choice persistida `nome='pioneiro'`) |
+| Preço mensal / anual | R$ 0,00 / R$ 0,00 |
+| Pessoas ativas / igrejas | 100 / 1 |
+| Secretaria, Agenda, Eventos, Escola Bíblica, Financeiro | Habilitados |
+| Comunicação em massa | Desabilitada |
+| Tickets / suporte prioritário | Habilitado / desabilitado |
+| Ativo / visível / liberação pública / contratação pública | Sim / sim / sim / sim |
+| Ordem de exibição/liberação | 1 |
+| Expiração temporal própria | Nenhuma |
+
+Os preços promocionais “de”, campos adicionais do modelo, são explicitamente
+zerados conforme a fonte histórica 0017: não se anuncia desconto para um plano
+gratuito. Descrição nasce vazia e IDs Stripe nascem nulos; esses campos neutros
+não criam cobrança ou permissões. Nenhum default permissivo de módulo é herdado.
+Campo comercial futuro sem valor explícito interrompe a inicialização.
+
+**Procedimento para uma instalação local nova**, com schema já preparado pelo
+procedimento autorizado e banco/ambiente previamente conferidos:
+
+```powershell
+.venv/Scripts/python.exe manage.py inicializar_pioneiro --settings=core.settings_local
+```
+
+O comando não aplica migrations e não chama Stripe. Não executá-lo como parte de
+startup, signals, migrations ou cadastro público. Sua execução é uma operação
+explícita de configuração; ambientes produtivos continuam exigindo autorização
+operacional própria. Nenhum comando de escrita foi executado no SQLite local
+durante esta implementação.
+
+O serviço é transacional e usa somente o código como identidade. Se ausente,
+cria exatamente o catálogo acima. Se já estiver conforme, preserva o mesmo ID
+sem salvar. Se estiver inativo ou diferente, retorna erro com campos divergentes
+e preserva todos os valores: cabe à administração revisar/corrigir explicitamente.
+Não existe opção de forçar sobrescrita. Conflito de nome com outro código ou
+código duplicado em estrutura legada interrompe a operação. A unicidade do banco
+protege contra duplicidade; não são modificados outros planos, Ministérios ou
+assinaturas. Migrações antigas de ajuste não são reaplicadas como inicializador.
+
+No cadastro público, a concessão exige código Pioneiro, plano ativo, preços
+mensal e anual zerados e capacidade compatível. A decisão bloqueia a linha do
+plano dentro da transação existente. Limites e módulos de planos existentes
+continuam configuráveis; a concessão não exige que coincidam com o catálogo de
+instalação nova. Sem plano válido, o Ministério permanece pendente sem assinatura
+gratuita, mantendo a Igreja identificada e os bloqueios de aprovação.
+
+Cadastro elegível concede assinatura gratuita sem data de expiração, ativa o
+Ministério pela regra existente e mantém os guards e a resolução de atuação.
+Não exige cartão. Nenhum bloqueio de contratação/recorrência da P3.8D é alterado.
+Não há migration nova para a P3.9. Os testes comparam o schema Plano nos estados
+0044, 0045 e 0046 sem executar essas migrations; isso não substitui homologação
+SQL nem concorrência real em PostgreSQL.
 
 # 17. Validação e Integridade
 

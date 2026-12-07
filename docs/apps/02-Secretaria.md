@@ -169,6 +169,15 @@ Nenhuma funcionalidade da Secretaria deve assumir que o simples conhecimento de 
 
 O `igreja_id` e o contexto ativo devem ser tratados de forma consistente pelas camadas técnicas responsáveis.
 
+Na alternância de status de pessoas, `StatusPessoa.nome` identifica `Ativo` e
+`Inativo`, sem distinção de maiúsculas. Não existe uma flag
+`considerar_ativo_relatorios` no modelo atual. A rota preserva a policy
+`secretaria_pessoas` e o escopo de igrejas permitido. No POST, bloqueia primeiro
+o Ministério e depois relê a pessoa sob lock; a gravação usa
+`salvar_pessoa_com_capacidade`, inclusive na reativação. Inativar no teto continua
+permitido. Falha de capacidade ou de histórico reverte a operação, e transições
+concluídas mantêm o histórico anterior e registram o usuário responsável.
+
 ---
 
 # 6. Regras de Acesso
