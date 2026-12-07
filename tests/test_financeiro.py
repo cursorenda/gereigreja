@@ -27,7 +27,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, LIDERANCA_FINANCEIRA, PASTOR_LOCAL, PASTOR_REGIONAL, TESOUREIRO
-from configuracao.models import Departamento, DepartamentoCapacidade, Igreja, Ministerio, PerfilUsuario, Plano
+from configuracao.models import AssinaturaMinisterio, Departamento, DepartamentoCapacidade, Igreja, Ministerio, PerfilUsuario, Plano
 from configuracao.models import Ministerio as CurrentMinisterio
 from eventos.models import Evento
 from financeiro.models import (
@@ -10931,13 +10931,28 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
         pastor_explicito_para_teste(self.pastor)
         grupo_tesoureiro, _ = Group.objects.get_or_create(name=TESOUREIRO)
         self.pastor.groups.add(grupo_tesoureiro)
-        Plano.objects.get_or_create(
+        self.pioneiro, _ = Plano.objects.get_or_create(
             nome='pioneiro',
             defaults={
                 'codigo_plano': 'pioneiro',
                 'permite_modulo_financeiro': True,
                 'ativo': True,
             },
+        )
+        # Somente esta fixture multi-Igreja usa o contrato sintético; o Pioneiro não muda.
+        self.plano = Plano.objects.create(
+            nome='ministerio', codigo_plano='fixture_escopo_financeiro',
+            preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'),
+            ativo=True, limite_membros=2,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True, permite_modulo_financeiro=True,
+            permite_modulo_agenda=False, permite_modulo_eventos=False,
+            permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        self.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio, plano=self.plano, status='ativa', ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1), data_fim=agora + timedelta(days=29),
         )
         DepartamentoFinanceiroService.garantir_departamentos_padrao_para_igreja(self.igreja_a)
         DepartamentoFinanceiroService.garantir_departamentos_padrao_para_igreja(self.igreja_b)
@@ -10994,12 +11009,14 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
         self.assertEqual(scope_ids, {self.igreja_a.pk, self.igreja_b.pk})
         self.assertNotIn(self.igreja_c.pk, scope_ids)
         self.assertNotIn(self.igreja_outro_ministerio.pk, scope_ids)
+        self.assertEqual(request.session['contexto_atuacao'], f'tesouraria-ministerial:ministerio:{self.ministerio.pk}')
 
         self.client.force_login(usuario)
-        session = self.client.session
-        session['contexto_atuacao'] = request.session['contexto_atuacao']
-        session.pop('igreja_ativa_id', None)
-        session.save()
+        ativacao = self.client.post(reverse('contas:contexto_atuacao'), {
+            'chave': request.session['contexto_atuacao'],
+        })
+        self.assertEqual(ativacao.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], request.session['contexto_atuacao'])
 
         response = self.client.get(reverse('financeiro:painel_lideranca_financeiro'))
 
@@ -11008,6 +11025,51 @@ class EscopoFinanceiroPastorLocalTest(TestCase):
             set(response.context['igrejas_permitidas_filtro'].values_list('pk', flat=True)),
             {self.igreja_a.pk, self.igreja_b.pk},
         )
+
+    def test_pioneiro_insuficiente_revoga_atuacao_ministerial_sem_mutacao_financeira(self):
+        from configuracao.services_assinatura import assinatura_esta_regular
+        from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+
+        self.assertEqual(Igreja.objects.filter(ministerio=self.ministerio).count(), 4)
+        self.assertEqual(self.pioneiro.limite_igrejas, 1)
+        self.assertEqual(self.plano.limite_igrejas, 4)
+        self.assertTrue(assinatura_esta_regular(self.assinatura, self.ministerio))
+        self.pastor.groups.add(Group.objects.get_or_create(name=LIDERANCA_FINANCEIRA)[0])
+        chave = f'tesouraria-ministerial:ministerio:{self.ministerio.pk}'
+        ativacao = self.client.post(reverse('contas:contexto_atuacao'), {'chave': chave})
+        self.assertEqual(ativacao.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], chave)
+        conta = ContaBancaria.objects.create(
+            igreja=self.igreja_a, nome_identificacao='Caixa protegido da revogação',
+            tipo='caixa_fisico', saldo_inicial=Decimal('100.00'),
+        )
+        categoria = CategoriaDespesa.objects.create(ministerio=self.ministerio, nome='Revogação')
+        despesa = Despesas.objects.create(
+            igreja=self.igreja_a, conta_bancaria=conta, categoria=categoria,
+            descricao='Despesa preservada após revogação', data=date(2026, 8, 10), valor=Decimal('10.00'),
+        )
+        grupos_antes = set(self.pastor.groups.values_list('pk', flat=True))
+        fechamentos_antes = FechamentoCaixa.objects.count()
+        self.assinatura.delete()
+        self.assertFalse(assinatura_esta_regular(None, self.ministerio))
+        request = self.factory.get(reverse('financeiro:painel_lideranca_financeiro'))
+        request.user = self.pastor
+        request.session = {'contexto_atuacao': chave}
+        request.igreja_ativa = self.igreja_a
+
+        self.assertIsNone(obter_contexto_atuacao_ativo(request))
+        self.assertNotIn('contexto_atuacao', request.session)
+        response = self.client.post(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('contexto_atuacao', self.client.session)
+        despesa.refresh_from_db()
+        conta.refresh_from_db()
+        self.assertEqual(despesa.valor, Decimal('10.00'))
+        self.assertEqual(conta.saldo_atual, Decimal('90.00'))
+        self.assertEqual(FechamentoCaixa.objects.count(), fechamentos_antes)
+        self.assertEqual(set(self.pastor.groups.values_list('pk', flat=True)), grupos_antes)
+        self.assertFalse(AssinaturaMinisterio.objects.filter(ministerio=self.ministerio).exists())
 
     def test_escopo_canonico_nao_expande_pastor_local_para_subordinadas(self):
         self.assertQuerySetEqual(

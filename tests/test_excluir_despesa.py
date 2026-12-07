@@ -1,13 +1,15 @@
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from contas.constants import PASTOR_LOCAL
-from configuracao.models import Igreja, Ministerio, PerfilUsuario, Plano
+from contas.constants import PASTOR_LOCAL, TESOUREIRO
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from financeiro.models import CategoriaDespesa, ContaBancaria, Despesas
 
 
@@ -16,6 +18,7 @@ class ExcluirDespesaViewTest(TestCase):
         user_model = get_user_model()
         self.admin = user_model.objects.create_user(username='admin-excluir-despesa')
         self.pastor = user_model.objects.create_user(username='pastor-excluir-despesa')
+        self.tesoureiro = user_model.objects.create_user(username='tesoureiro-excluir-despesa')
         self.sem_escopo = user_model.objects.create_user(username='sem-escopo-excluir-despesa')
 
         self.ministerio = Ministerio.objects.create(
@@ -67,6 +70,24 @@ class ExcluirDespesaViewTest(TestCase):
             },
         )
 
+        perfil_tesoureiro = PerfilUsuario.objects.create(user=self.tesoureiro, ministerio=self.ministerio)
+        perfil_tesoureiro.igrejas_permitidas.add(self.igreja_permitida)
+        self.tesoureiro.groups.add(Group.objects.get_or_create(name=TESOUREIRO)[0])
+        self.plano = Plano.objects.create(
+            nome='ministerio', codigo_plano='fixture_exclusao_despesa',
+            preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'),
+            ativo=True, limite_membros=2,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True, permite_modulo_financeiro=True,
+            permite_modulo_agenda=False, permite_modulo_eventos=False,
+            permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        self.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio, plano=self.plano, status='ativa', ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1), data_fim=agora + timedelta(days=29),
+        )
+
         self.categoria = CategoriaDespesa.objects.create(
             ministerio=self.ministerio,
             nome='Categoria Exclusao Despesa',
@@ -105,11 +126,18 @@ class ExcluirDespesaViewTest(TestCase):
             fechado=fechado,
         )
 
-    def _autenticar_com_igreja_ativa(self, usuario, igreja):
+    def _autenticar_com_igreja_ativa(self, usuario, igreja, *, tipo_atuacao=None):
         self.client.force_login(usuario)
         session = self.client.session
         session['igreja_ativa_id'] = igreja.pk
         session.save()
+        if tipo_atuacao is not None:
+            contextos = [ctx for ctx in resolver_contextos_atuacao(usuario)
+                         if ctx.tipo == tipo_atuacao and ctx.igreja_id == igreja.pk]
+            self.assertEqual(len(contextos), 1)
+            response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
 
     def test_post_permitido_exclui_despesa_aberta_retorna_redirect_e_reverte_saldo(self):
         despesa = self._criar_despesa(
@@ -117,7 +145,7 @@ class ExcluirDespesaViewTest(TestCase):
             self.conta_permitida,
             descricao='Despesa permitida',
         )
-        self._autenticar_com_igreja_ativa(self.pastor, self.igreja_permitida)
+        self._autenticar_com_igreja_ativa(self.tesoureiro, self.igreja_permitida, tipo_atuacao='tesoureiro')
 
         response = self.client.post(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
 
@@ -133,7 +161,7 @@ class ExcluirDespesaViewTest(TestCase):
             self.conta_mesmo_ministerio,
             descricao='Despesa mesmo ministerio fora do escopo',
         )
-        self._autenticar_com_igreja_ativa(self.pastor, self.igreja_permitida)
+        self._autenticar_com_igreja_ativa(self.tesoureiro, self.igreja_permitida, tipo_atuacao='tesoureiro')
 
         response = self.client.post(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
 
@@ -146,7 +174,7 @@ class ExcluirDespesaViewTest(TestCase):
             self.conta_outro_ministerio,
             descricao='Despesa outro ministerio',
         )
-        self._autenticar_com_igreja_ativa(self.pastor, self.igreja_permitida)
+        self._autenticar_com_igreja_ativa(self.tesoureiro, self.igreja_permitida, tipo_atuacao='tesoureiro')
 
         response = self.client.post(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
 
@@ -160,7 +188,7 @@ class ExcluirDespesaViewTest(TestCase):
             fechado=True,
             descricao='Despesa fechada',
         )
-        self._autenticar_com_igreja_ativa(self.pastor, self.igreja_permitida)
+        self._autenticar_com_igreja_ativa(self.tesoureiro, self.igreja_permitida, tipo_atuacao='tesoureiro')
 
         response = self.client.post(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
 
@@ -170,7 +198,7 @@ class ExcluirDespesaViewTest(TestCase):
 
     def test_get_retorna_redirect_seguro_sem_none(self):
         despesa = self._criar_despesa(self.igreja_permitida, self.conta_permitida)
-        self._autenticar_com_igreja_ativa(self.pastor, self.igreja_permitida)
+        self._autenticar_com_igreja_ativa(self.tesoureiro, self.igreja_permitida, tipo_atuacao='tesoureiro')
 
         response = self.client.get(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
 
@@ -186,3 +214,28 @@ class ExcluirDespesaViewTest(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Despesas.objects.filter(pk=despesa.pk).exists())
+
+    def test_atuacao_pastoral_nao_concede_exclusao_financeira(self):
+        despesa = self._criar_despesa(self.igreja_permitida, self.conta_permitida)
+        self._autenticar_com_igreja_ativa(self.pastor, self.igreja_permitida, tipo_atuacao='pastor-local')
+        grupos_antes = set(self.pastor.groups.values_list('pk', flat=True))
+
+        response = self.client.post(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Despesas.objects.filter(pk=despesa.pk).exists())
+        self.conta_permitida.refresh_from_db()
+        self.assertEqual(self.conta_permitida.saldo_atual, Decimal('90.00'))
+        self.assertEqual(set(self.pastor.groups.values_list('pk', flat=True)), grupos_antes)
+
+    def test_tesoureiro_sem_atuacao_nao_exclui_nem_altera_saldo(self):
+        despesa = self._criar_despesa(self.igreja_permitida, self.conta_permitida)
+        self._autenticar_com_igreja_ativa(self.tesoureiro, self.igreja_permitida)
+
+        response = self.client.post(reverse('financeiro:excluir_despesa', args=[despesa.pk]))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('contexto_atuacao', self.client.session)
+        self.assertTrue(Despesas.objects.filter(pk=despesa.pk).exists())
+        self.conta_permitida.refresh_from_db()
+        self.assertEqual(self.conta_permitida.saldo_atual, Decimal('90.00'))
