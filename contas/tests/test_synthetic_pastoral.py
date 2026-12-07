@@ -9,6 +9,8 @@ from django.test import TestCase
 
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.services_pastoral_authority import decidir_autoridade_pastoral
+from contas.tests.test_services_contextos import contratar_dataset_local_para_teste
+from configuracao.models import AssinaturaMinisterio, Ministerio
 from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
 from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
 from secretaria.models import (Pessoa, PessoaUsuarioVinculo, ReconciliacaoPastoralIdentidade,
@@ -27,6 +29,9 @@ class SyntheticPastoralBuildersTests(TestCase):
     def build(self):
         call_command('popular_demo', settings='core.settings_test', stdout=StringIO())
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        ministry = Ministerio.objects.get(administrador_principal__username='admin_ministerio_local')
+        if not AssinaturaMinisterio.objects.filter(ministerio=ministry).exists():
+            contratar_dataset_local_para_teste(ministry)
         preparar_qa_local(password='isolated-test-only', permitir_settings_test=True)
 
     def snapshot(self):

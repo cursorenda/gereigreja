@@ -35,7 +35,7 @@ class PopularAmbienteLocalTests(TestCase):
         with self.assertRaises(CommandError):
             validar_ambiente_local()
 
-    def test_pastoral_seed_is_idempotent_and_matches_comparator(self):
+    def test_pastoral_seed_is_idempotent_and_remains_explicit_only_without_contract(self):
         from contas.services_pastoral_transition import comparar_fontes_pastorais
         self.preparar()
         pastor = get_user_model().objects.get(username='pastor_local_teste')
@@ -46,7 +46,13 @@ class PopularAmbienteLocalTests(TestCase):
         before = list(ResponsabilidadePastoral.objects.values())
         self.preparar()
         self.assertEqual(list(ResponsabilidadePastoral.objects.values()), before)
-        self.assertEqual(comparar_fontes_pastorais(pastor, person.igreja.ministerio).classification, 'MATCH')
+        comparison = comparar_fontes_pastorais(pastor, person.igreja.ministerio)
+        self.assertEqual(comparison.classification, 'EXPLICIT_ONLY')
+        self.assertEqual(comparison.explicit_active_church_ids, (person.igreja_id,))
+        self.assertEqual(comparison.legacy_church_ids, ())
+        from configuracao.models import AssinaturaMinisterio
+        self.assertFalse(AssinaturaMinisterio.objects.filter(ministerio=person.igreja.ministerio).exists())
+        self.assertFalse(usuario_pode_usar_modulo(pastor, 'financeiro'))
 
     def test_different_active_pastor_is_never_replaced(self):
         self.preparar()
@@ -137,6 +143,8 @@ class PopularAmbienteLocalTests(TestCase):
     def test_politicas_de_secretaria_preservam_escopo_operacional(self):
         self.preparar()
         ministerio = Ministerio.objects.get(nome_fantasia=MINISTERIO_NOME)
+        from contas.tests.test_services_contextos import contratar_dataset_local_para_teste
+        contratar_dataset_local_para_teste(ministerio, incluir_qa=False)
         sede = Igreja.objects.get(ministerio=ministerio, nome_igreja=SEDE_NOME)
         regional = Igreja.objects.get(ministerio=ministerio, nome_igreja=REGIONAL_NOME)
         congregacao = Igreja.objects.get(ministerio=ministerio, nome_igreja=CONGREGACAO_NOME)

@@ -293,6 +293,8 @@ class SyntheticPastoralIntegrationTests(TestCase):
         from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
         call_command('popular_demo', settings='core.settings_test', stdout=StringIO())
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        from contas.tests.test_services_contextos import contratar_dataset_local_para_teste
+        contratar_dataset_local_para_teste(Ministerio.objects.get(administrador_principal__username='admin_ministerio_local'))
         qa, _ = preparar_qa_local(password='isolated-test-only', permitir_settings_test=True)
         demo = get_user_model().objects.get(username='acesso_demonstracao')
         pastor = get_user_model().objects.get(username='pastor_local_teste')

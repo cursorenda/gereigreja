@@ -2,6 +2,7 @@
 from tests.support.pessoa_usuario import (criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste)
 
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -21,6 +22,29 @@ from contas.services_contextos import preparar_vinculos_contextos
 from escola_biblica.models import AnoLetivo, Classe, Turma
 from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
 from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
+
+
+def contratar_dataset_local_para_teste(ministerio, *, incluir_qa=True):
+    """Pré-condição explícita do teste, nunca chamada pelo builder produtivo."""
+    from django.conf import settings
+    from secretaria.management.commands.popular_ambiente_local import USUARIOS
+
+    if not settings.SETTINGS_MODULE.startswith('core.settings_test'):
+        raise ValidationError('Contrato sintético exclusivo de testes.')
+    plano = Plano.objects.create(
+        nome='ministerio', codigo_plano=f'fixture_dataset_{ministerio.pk}',
+        preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'), ativo=True,
+        limite_igrejas=ministerio.igrejas.count(),
+        limite_membros=len(USUARIOS) + int(incluir_qa),
+        permite_modulo_secretaria=True, permite_modulo_financeiro=True,
+        permite_modulo_eventos=incluir_qa, permite_modulo_escola_biblica=incluir_qa,
+        permite_modulo_agenda=False, permite_modulo_comunicacao=False,
+    )
+    agora = timezone.now()
+    return AssinaturaMinisterio.objects.create(
+        ministerio=ministerio, plano=plano, status='ativa', ciclo_pagamento='mensal',
+        data_inicio=agora - timedelta(days=1), data_fim=agora + timedelta(days=29),
+    )
 
 
 class ContextShowcaseBuilderTests(TestCase):
@@ -208,6 +232,56 @@ class ContextShowcaseBuilderTests(TestCase):
 
 
 class LocalContextShowcaseCommandTests(TestCase):
+    def snapshot_dataset(self):
+        from secretaria.models import (
+            PessoaUsuarioVinculo, ResponsabilidadePastoral,
+            ReconciliacaoPastoralIdentidade, ReconciliacaoPastoralIgreja,
+        )
+        return [list(model.objects.order_by('pk').values()) for model in (
+            get_user_model(), Group, PerfilUsuario, Pessoa, PessoaUsuarioVinculo,
+            ResponsabilidadePastoral, ReconciliacaoPastoralIdentidade,
+            ReconciliacaoPastoralIgreja, Plano, AssinaturaMinisterio,
+            DepartamentoVinculo, MembroCargo, Turma,
+            get_user_model().groups.through, PerfilUsuario.igrejas_permitidas.through,
+            Turma.membros.through,
+        )]
+
+    def test_qa_without_contract_rolls_back_and_foreign_contract_does_not_cover_it(self):
+        from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
+        from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
+
+        preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        ministry = Ministerio.objects.get(administrador_principal__username='admin_ministerio_local')
+        self.assertEqual(ministry.igrejas.count(), 4)
+        self.assertFalse(AssinaturaMinisterio.objects.filter(ministerio=ministry).exists())
+        owner = get_user_model().objects.create_user(username='foreign-contract-owner')
+        foreign = Ministerio.objects.create(nome_fantasia='Foreign contract fixture', administrador_principal=owner)
+        for foreign_covered in (False, True):
+            with self.subTest(foreign_covered=foreign_covered):
+                if foreign_covered:
+                    contratar_dataset_local_para_teste(foreign)
+                before = self.snapshot_dataset()
+                with self.assertRaisesMessage(ValidationError, 'Policy, assinatura ou vínculos não permitem'):
+                    preparar_qa_local(password='isolated-qa-only', permitir_settings_test=True)
+                self.assertEqual(before, self.snapshot_dataset())
+                self.assertFalse(get_user_model().objects.filter(username='qa_contextos_local').exists())
+                self.assertFalse(AssinaturaMinisterio.objects.filter(ministerio=ministry).exists())
+
+    def test_uncontracted_module_is_not_granted_by_qa(self):
+        from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
+        from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
+
+        preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        ministry = Ministerio.objects.get(administrador_principal__username='admin_ministerio_local')
+        subscription = contratar_dataset_local_para_teste(ministry)
+        plan = subscription.plano
+        plan.permite_modulo_financeiro = False
+        plan.save(update_fields=['permite_modulo_financeiro'])
+        before = self.snapshot_dataset()
+        with self.assertRaisesMessage(ValidationError, 'Policy, assinatura ou vínculos não permitem'):
+            preparar_qa_local(password='isolated-qa-only', permitir_settings_test=True)
+        self.assertEqual(before, self.snapshot_dataset())
+
     def test_synthetic_pastoral_preparation_rejects_cross_tenant_person(self):
         from contas.services_contextos import preparar_responsabilidade_pastoral_sintetica
         from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
@@ -230,6 +304,7 @@ class LocalContextShowcaseCommandTests(TestCase):
         from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
 
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        contratar_dataset_local_para_teste(Ministerio.objects.get(administrador_principal__username='admin_ministerio_local'))
         user, contexts = preparar_qa_local(password='isolated-qa-test-only', permitir_settings_test=True)
         self.assertEqual(len(contexts), 11)
         self.assertEqual({c.tipo for c in contexts}, set(_TIPOS_INTEGRADOS) - {'pastor-local'})
@@ -238,6 +313,15 @@ class LocalContextShowcaseCommandTests(TestCase):
         self.assertEqual(user.pk, again.pk)
         self.assertEqual(contexts, repeated)
         self.assertEqual(Pessoa.objects.count(), count)
+        subscription = AssinaturaMinisterio.objects.get(ministerio=user.perfil.ministerio)
+        self.assertEqual(subscription.ciclo_pagamento, 'mensal')
+        self.assertEqual(subscription.plano.limite_igrejas, 4)
+        self.assertEqual(subscription.plano.limite_membros, 7)
+        self.assertEqual(Pessoa.objects.filter(igreja__ministerio=user.perfil.ministerio).count(), 7)
+        self.assertEqual(AssinaturaMinisterio.objects.filter(ministerio=user.perfil.ministerio).count(), 1)
+        self.assertFalse(subscription.id_transacao_gateway)
+        from configuracao.services_assinatura import erros_capacidade_plano
+        self.assertEqual(erros_capacidade_plano(user.perfil.ministerio, subscription.plano), [])
         from secretaria.models import ResponsabilidadePastoral
         self.assertFalse(ResponsabilidadePastoral.objects.filter(pessoa__usuario=user).exists())
 
@@ -249,6 +333,7 @@ class LocalContextShowcaseCommandTests(TestCase):
         from django.core.management.base import CommandError
 
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        contratar_dataset_local_para_teste(Ministerio.objects.get(administrador_principal__username='admin_ministerio_local'))
         user, _ = preparar_qa_local(password='isolated-qa-test-only', permitir_settings_test=True)
         current = ResponsabilidadePastoral.objects.get(data_fim__isnull=True)
         owner = current.igreja.ministerio.administrador_principal
@@ -267,6 +352,7 @@ class LocalContextShowcaseCommandTests(TestCase):
         from contas.services_pastoral_transition import comparar_fontes_pastorais
 
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
+        contratar_dataset_local_para_teste(Ministerio.objects.get(administrador_principal__username='admin_ministerio_local'))
         user, _ = preparar_qa_local(password='isolated-qa-test-only', permitir_settings_test=True)
         pastor = get_user_model().objects.get(username='pastor_local_teste')
         church = Pessoa.objects.get(usuario=pastor).igreja

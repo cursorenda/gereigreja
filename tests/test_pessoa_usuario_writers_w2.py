@@ -233,6 +233,9 @@ class ControlledEnvironmentsW2Tests(TestCase):
 
     def test_qa_exact_eleven_and_history_idempotent(self):
         self.seed()
+        builder_test_fixtures.contratar_dataset_local_para_teste(
+            Ministerio.objects.get(nome_fantasia=MINISTERIO_NOME),
+        )
         user, contexts = preparar_qa_local(password='isolated-qa-w2', permitir_settings_test=True)
         person = Pessoa.objects.get(usuario=user)
         link = PessoaUsuarioVinculo.objects.get(pessoa=person, fim__isnull=True)
