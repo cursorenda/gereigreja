@@ -3,6 +3,7 @@ from tests.support.pessoa_usuario import (
     operador_tecnico_pessoa_usuario_para_teste,
 )
 from datetime import timedelta
+from decimal import Decimal
 from collections import Counter
 import re
 from unittest.mock import patch
@@ -17,10 +18,12 @@ from django.urls import reverse
 from django.utils import timezone
 
 from comunicacao.models import Aviso
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
+from configuracao.services_assinatura import contar_pessoas_ativas, erros_capacidade_plano
 from contas.constants import ADMIN_MINISTERIO, PROFESSOR_EBD
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from secretaria.models import Cargo, Membro, MembroCargo, StatusPessoa, TipoPessoa
-from escola_biblica.models import Aluno, AnoLetivo, Avaliacao, Classe, Frequencia, Licao, OfertaClasse, PeriodoEBD, TransferenciaAluno, Turma
+from escola_biblica.models import Aluno, AnoLetivo, Avaliacao, CadastroAluno, Classe, Frequencia, Licao, OfertaClasse, PeriodoEBD, TransferenciaAluno, Turma
 from escola_biblica.services_chamada import construir_chave_bloqueio_chamada
 
 
@@ -54,6 +57,24 @@ class ChamadaPresencaFluxoTest(TestCase):
 
         perfil = PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.add(self.igreja)
+        # Duas Igrejas iniciais e uma adicional nos cenários de cópia/transferência.
+        # Aluno EBD não é Pessoa; apenas a fixture de professor cria uma Pessoa ativa.
+        self.plano = Plano.objects.create(
+            nome='ministerio', codigo_plano='fixture_chamada_ebd',
+            preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'), ativo=True,
+            limite_igrejas=3, limite_membros=1,
+            permite_modulo_escola_biblica=True,
+            permite_modulo_secretaria=False, permite_modulo_agenda=False,
+            permite_modulo_eventos=False, permite_modulo_financeiro=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        self.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio, plano=self.plano, status='ativa', ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1), data_fim=agora + timedelta(days=29),
+        )
+        self.assertEqual(self.ministerio.igrejas.count(), 2)
+        self.assertEqual(erros_capacidade_plano(self.ministerio, self.plano), [])
 
         self.ano_letivo = AnoLetivo.objects.create(ano=timezone.localdate().year, ativo=True)
         PeriodoEBD.objects.create(
@@ -66,9 +87,17 @@ class ChamadaPresencaFluxoTest(TestCase):
 
         self.client.force_login(self.user)
         self.user.groups.add(Group.objects.get_or_create(name='Superintendente EBD')[0])
-        self.client.post(reverse('contas:contexto_atuacao'), {
-            'chave': f'superintendente-ebd:igreja:{self.igreja.pk}',
-        })
+        self._ativar_contexto(self.user, 'superintendente-ebd', self.igreja)
+
+    def _ativar_contexto(self, user, tipo, igreja):
+        contextos = [ctx for ctx in resolver_contextos_atuacao(user)
+                     if ctx.tipo == tipo and ctx.igreja_id == igreja.pk]
+        self.assertEqual(len(contextos), 1)
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], igreja.pk)
+        self.assertEqual(self.client.session['_auth_user_id'], str(user.pk))
 
     def _assert_query_budget_get(self, url, max_queries):
         with CaptureQueriesContext(connection) as ctx:
@@ -84,17 +113,19 @@ class ChamadaPresencaFluxoTest(TestCase):
         )
         return response
 
-    def _criar_turma(self, nome, qtd_alunos=1, criar_licao=True):
-        classe = Classe.objects.create(igreja=self.igreja, nome=f'Classe {nome}')
+    def _criar_turma(self, nome, qtd_alunos=1, criar_licao=True, *, igreja=None):
+        igreja = igreja if igreja is not None else self.igreja
+        classe = Classe.objects.create(igreja=igreja, nome=f'Classe {nome}')
         turma = Turma.objects.create(
             nome=f'Turma {nome}',
-            igreja=self.igreja,
+            igreja=igreja,
             classe=classe,
             ano_letivo=self.ano_letivo,
         )
 
         for i in range(qtd_alunos):
             Aluno.objects.create(nome=f'Aluno {nome} {i}', turma=turma)
+        self.assertEqual(erros_capacidade_plano(igreja.ministerio, self.plano), [])
 
         if criar_licao:
             Licao.objects.create(
@@ -105,6 +136,131 @@ class ChamadaPresencaFluxoTest(TestCase):
             )
 
         return turma
+
+    def _snapshot_ebd(self):
+        return [list(model.objects.order_by('pk').values()) for model in (
+            Classe, Turma, CadastroAluno, Aluno, Licao, Frequencia, OfertaClasse,
+            Avaliacao, TransferenciaAluno, Membro, MembroCargo, Aviso,
+            Plano, AssinaturaMinisterio, Turma.membros.through,
+            PerfilUsuario, PerfilUsuario.igrejas_permitidas.through,
+            get_user_model().groups.through,
+        )]
+
+    def _payload_chamada(self, aluno):
+        return {
+            'form-TOTAL_FORMS': '1', 'form-INITIAL_FORMS': '0',
+            'form-MIN_NUM_FORMS': '0', 'form-MAX_NUM_FORMS': '1000',
+            'form-0-aluno_id': str(aluno.pk), 'form-0-nome': aluno.nome,
+            'form-0-presente': 'on', 'valor_oferta': '10,00',
+        }
+
+    def test_ebd_nao_contratada_revoga_contexto_sem_gravar_chamada(self):
+        turma = self._criar_turma('modulo-nao-contratado')
+        self.plano.permite_modulo_escola_biblica = False
+        self.plano.save(update_fields=['permite_modulo_escola_biblica'])
+        antes = self._snapshot_ebd()
+
+        leitura = self.client.get(reverse('escola_biblica:chamada_presenca', args=[turma.pk]))
+        escrita = self.client.post(reverse('escola_biblica:chamada_presenca', args=[turma.pk]),
+                                   self._payload_chamada(turma.alunos.get()))
+
+        self.assertEqual(leitura.status_code, 403)
+        self.assertEqual(escrita.status_code, 403)
+        self.assertNotIn('contexto_atuacao', self.client.session)
+        self.assertFalse(any(ctx.tipo == 'superintendente-ebd' for ctx in resolver_contextos_atuacao(self.user)))
+        self.assertEqual(self._snapshot_ebd(), antes)
+
+    def test_sem_atuacao_get_segue_ao_seletor_e_post_nao_grava(self):
+        turma = self._criar_turma('sem-atuacao')
+        session = self.client.session
+        session.pop('contexto_atuacao')
+        session.save()
+        self.assertTrue(any(ctx.tipo == 'superintendente-ebd' for ctx in resolver_contextos_atuacao(self.user)))
+        antes = self._snapshot_ebd()
+
+        leitura = self.client.get(reverse('escola_biblica:chamada_presenca', args=[turma.pk]))
+        escrita = self.client.post(reverse('escola_biblica:chamada_presenca', args=[turma.pk]),
+                                   self._payload_chamada(turma.alunos.get()))
+
+        self.assertRedirects(leitura, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self.assertEqual(escrita.status_code, 403)
+        self.assertNotIn('contexto_atuacao', self.client.session)
+        self.assertEqual(self._snapshot_ebd(), antes)
+
+    def test_atuacao_administrativa_nao_substitui_atuacao_ebd(self):
+        turma = self._criar_turma('atuacao-incompativel')
+        contexto, = [ctx for ctx in resolver_contextos_atuacao(self.user) if ctx.tipo == 'admin-ministerio']
+        ativacao = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contexto.chave})
+        self.assertEqual(ativacao.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        antes = self._snapshot_ebd()
+
+        leitura = self.client.get(reverse('escola_biblica:chamada_presenca', args=[turma.pk]))
+        escrita = self.client.post(reverse('escola_biblica:chamada_presenca', args=[turma.pk]),
+                                   self._payload_chamada(turma.alunos.get()))
+
+        self.assertEqual(leitura.status_code, 403)
+        self.assertEqual(escrita.status_code, 403)
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        self.assertEqual(self._snapshot_ebd(), antes)
+
+    def test_outra_igreja_do_ministerio_nao_entra_no_dashboard_nem_na_chamada(self):
+        permitida = self._criar_turma('igreja-permitida')
+        outra = Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Outra igreja protegida EBD')
+        protegida = self._criar_turma('igreja-nao-permitida', igreja=outra)
+        dashboard = self.client.get(reverse('escola_biblica:dashboard'))
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertContains(dashboard, permitida.nome)
+        self.assertNotContains(dashboard, protegida.nome)
+        antes = self._snapshot_ebd()
+
+        leitura = self.client.get(reverse('escola_biblica:chamada_presenca', args=[protegida.pk]))
+        escrita = self.client.post(reverse('escola_biblica:chamada_presenca', args=[protegida.pk]),
+                                   self._payload_chamada(protegida.alunos.get()))
+
+        self.assertEqual(leitura.status_code, 404)
+        self.assertEqual(escrita.status_code, 404)
+        self.assertEqual(self.client.session['contexto_atuacao'], f'superintendente-ebd:igreja:{self.igreja.pk}')
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja.pk)
+        self.assertEqual(self._snapshot_ebd(), antes)
+
+    def test_outro_ministerio_com_contrato_e_atuacao_legitima_nao_acessa_chamada(self):
+        protegida = self._criar_turma('ministerio-protegido')
+        User = get_user_model()
+        owner = User.objects.create_user(username='outro-owner-ebd')
+        user = User.objects.create_user(username='outro-superintendente-ebd')
+        ministerio = Ministerio.objects.create(
+            nome_fantasia='Outro ministerio EBD', administrador_principal=owner, ativo=True,
+        )
+        igreja = Igreja.objects.get(ministerio=ministerio)
+        perfil = PerfilUsuario.objects.create(user=user, ministerio=ministerio)
+        perfil.igrejas_permitidas.add(igreja)
+        user.groups.add(Group.objects.get(name='Superintendente EBD'))
+        AssinaturaMinisterio.objects.create(
+            ministerio=ministerio, plano=self.plano, status='ativa', ciclo_pagamento='mensal',
+            data_inicio=self.assinatura.data_inicio, data_fim=self.assinatura.data_fim,
+        )
+        propria = self._criar_turma('outro-ministerio-legitima', igreja=igreja)
+        self.client.force_login(user)
+        self._ativar_contexto(user, 'superintendente-ebd', igreja)
+        chamada_propria = self.client.get(reverse('escola_biblica:chamada_presenca', args=[propria.pk]))
+        self.assertEqual(chamada_propria.status_code, 200)
+        self.assertContains(chamada_propria, propria.alunos.get().nome)
+        self.assertNotContains(chamada_propria, protegida.alunos.get().nome)
+        dashboard = self.client.get(reverse('escola_biblica:dashboard'))
+        self.assertContains(dashboard, propria.nome)
+        self.assertNotContains(dashboard, protegida.nome)
+        antes = self._snapshot_ebd()
+
+        leitura = self.client.get(reverse('escola_biblica:chamada_presenca', args=[protegida.pk]))
+        escrita = self.client.post(reverse('escola_biblica:chamada_presenca', args=[protegida.pk]),
+                                   self._payload_chamada(protegida.alunos.get()))
+
+        self.assertEqual(leitura.status_code, 404)
+        self.assertEqual(escrita.status_code, 404)
+        self.assertEqual(self.client.session['contexto_atuacao'], f'superintendente-ebd:igreja:{igreja.pk}')
+        self.assertEqual(self.client.session['igreja_ativa_id'], igreja.pk)
+        self.assertEqual(self._snapshot_ebd(), antes)
 
     def _seed_frequencias_turma(self, turma, semanas=8):
         alunos = list(turma.alunos.all())
@@ -164,6 +320,7 @@ class ChamadaPresencaFluxoTest(TestCase):
         self.assertEqual(response.status_code, 302)
         freq = Frequencia.objects.get(aluno=aluno, data=timezone.localdate())
         self.assertEqual(freq.pontos_total, 12)
+        self.assertEqual(freq.aluno.turma.igreja_id, self.igreja.pk)
         oferta = OfertaClasse.objects.get(turma=turma, data=timezone.localdate())
         self.assertEqual(str(oferta.valor), '12.34')
 
@@ -244,11 +401,11 @@ class ChamadaPresencaFluxoTest(TestCase):
         cargo = Cargo.objects.create(nome='Professor EBD', is_ebd=True)
         MembroCargo.objects.create(membro=membro, cargo=cargo, data_inicio=timezone.localdate())
         turma_do_professor.membros.add(membro)
+        self.assertEqual(contar_pessoas_ativas(self.ministerio), 1)
+        self.assertEqual(erros_capacidade_plano(self.ministerio, self.plano), [])
 
         self.client.force_login(professor_user)
-        self.client.post(reverse('contas:contexto_atuacao'), {
-            'chave': f'professor-ebd:igreja:{self.igreja.pk}',
-        })
+        self._ativar_contexto(professor_user, 'professor-ebd', self.igreja)
         permitida = self.client.get(reverse('escola_biblica:chamada_presenca', args=[turma_do_professor.id]))
         bloqueada = self.client.get(reverse('escola_biblica:chamada_presenca', args=[outra_turma.id]))
 
