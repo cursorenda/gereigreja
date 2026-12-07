@@ -2,7 +2,9 @@
 from django import forms
 from django.db import models
 from django.contrib.auth.models import User, Group
-from configuracao.models import Ministerio, Igreja # Importar Igreja
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from configuracao.models import Ministerio, Igreja, ESTADO_CHOICES
 from .models import Convite
 
 # --- FORMULÁRIO DE REGISTRO ---
@@ -45,8 +47,23 @@ class RegistroForm(forms.Form):
         required=True, # Nome do ministério é obrigatório
         widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ex: Ministério Exemplo Central'})
     )
-    # Adicionar outros campos opcionais do ministério se desejar coletar no registro
-    # Ex: telefone_org = forms.CharField(required=False, ...)
+    nome_igreja = forms.CharField(
+        label="Nome da primeira Igreja", max_length=255,
+        widget=forms.TextInput(attrs={'class': 'form-control'})
+    )
+    tipo_igreja = forms.ChoiceField(
+        label="Tipo da Igreja",
+        choices=[('', 'Selecione'), ('sede', 'Sede'), ('independente', 'Independente')],
+        widget=forms.Select(attrs={'class': 'form-select'})
+    )
+    cidade_igreja = forms.CharField(
+        label="Cidade da Igreja", max_length=100,
+        widget=forms.TextInput(attrs={'class': 'form-control'})
+    )
+    estado_igreja = forms.ChoiceField(
+        label="Estado da Igreja", choices=[('', 'Selecione')] + ESTADO_CHOICES,
+        widget=forms.Select(attrs={'class': 'form-select'})
+    )
 
     # Campo de consentimento LGPD
     aceito_termos = forms.BooleanField(
@@ -62,6 +79,31 @@ class RegistroForm(forms.Form):
     )
 
     # Validações
+    def clean_cidade_igreja(self):
+        cidade = self.cleaned_data['cidade_igreja']
+        if not any(caractere.isalpha() for caractere in cidade) or any(
+            not (caractere.isalnum() or caractere in " -.'’")
+            for caractere in cidade
+        ):
+            raise forms.ValidationError('Informe um nome de cidade válido.')
+        return cidade
+
+    def clean(self):
+        cleaned_data = super().clean()
+        senha = cleaned_data.get('senha')
+        if senha:
+            usuario = User(
+                username=cleaned_data.get('email', ''),
+                email=cleaned_data.get('email', ''),
+                first_name=cleaned_data.get('primeiro_nome', ''),
+                last_name=cleaned_data.get('ultimo_nome', ''),
+            )
+            try:
+                validate_password(senha, user=usuario)
+            except ValidationError as erro:
+                self.add_error('senha', erro)
+        return cleaned_data
+
     def clean_email(self):
         """ Verifica se o email já está em uso. """
         email = self.cleaned_data.get('email')

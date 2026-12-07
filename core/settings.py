@@ -351,6 +351,7 @@ RAILWAY_WORKSPACE_ID = os.environ.get('RAILWAY_WORKSPACE_ID', '')
 STRIPE_PUBLISHABLE_KEY = os.environ.get('STRIPE_PUBLISHABLE_KEY')
 STRIPE_SECRET_KEY = os.environ.get('STRIPE_SECRET_KEY')
 STRIPE_WEBHOOK_SECRET = os.environ.get('STRIPE_WEBHOOK_SECRET')
+STRIPE_BILLING_PORTAL_CONFIGURATION_ID = os.environ.get('STRIPE_BILLING_PORTAL_CONFIGURATION_ID', '')
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',

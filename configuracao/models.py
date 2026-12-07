@@ -142,6 +142,10 @@ class HistoricoAssinatura(models.Model):
     data_registro = models.DateTimeField(auto_now_add=True)
     observacao = models.TextField(blank=True, null=True)
 
+    alteracao_paga = models.ForeignKey('AlteracaoAssinaturaPaga', null=True, blank=True,
+        on_delete=models.PROTECT, related_name='historicos')
+    stripe_invoice_id = models.CharField(max_length=255, null=True, blank=True, unique=True)
+
     class Meta:
         ordering = ['-data_inicio']
 
@@ -230,17 +234,8 @@ class Ministerio(models.Model):
         Retorna True se o ministério está dentro dos limites do plano gratuito (busca o limite do plano pioneiro cadastrado).
         Usa apenas membros com status 'Ativo' — mesma métrica do enforcement do plano.
         """
-        from secretaria.models import Membro
-        total_membros = Membro.objects.filter(
-            igreja__ministerio=self,
-            status_pessoa__nome__iexact='Ativo',
-        ).count()
-        try:
-            plano_pioneiro = Plano.objects.get(codigo_plano='pioneiro')
-            limite = plano_pioneiro.limite_membros
-        except Plano.DoesNotExist:
-            limite = 50 # fallback seguro
-        return limite == 0 or total_membros <= limite
+        from .services_assinatura import obter_pioneiro_compativel
+        return obter_pioneiro_compativel(self)[0] is not None
     nome_fantasia = models.CharField(
         max_length=150,
         verbose_name="Nome Fantasia"
@@ -1276,6 +1271,49 @@ class AtualizacaoSistema(models.Model):
 # ---------------------------------------------------------------------------
 # MÉTRICAS DE FUNIL — rastreia os eventos-chave da jornada de conversão
 # ---------------------------------------------------------------------------
+class AlteracaoAssinaturaPaga(models.Model):
+    """Pagamento e intenção comercial separados dos direitos da assinatura vigente."""
+    ministerio = models.ForeignKey(Ministerio, on_delete=models.PROTECT, related_name='alteracoes_pagas')
+    plano_solicitado = models.ForeignKey(Plano, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    assinatura_anterior = models.ForeignKey(AssinaturaMinisterio, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    plano_anterior = models.ForeignKey(Plano, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    fim_anterior = models.DateTimeField(null=True, blank=True)
+    subscription_anterior_id = models.CharField(max_length=255, blank=True, default='')
+    stripe_checkout_id = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    requisicao_checkout = models.JSONField(default=dict, blank=True)
+    checkout_tentado_em = models.DateTimeField(null=True, blank=True)
+    stripe_invoice_id = models.CharField(max_length=255, null=True, blank=True, unique=True)
+    stripe_subscription_id = models.CharField(max_length=255, blank=True, default='', db_index=True)
+    stripe_customer_id = models.CharField(max_length=255, blank=True, default='')
+    stripe_criado_em = models.PositiveBigIntegerField(default=0)
+    valor_minor = models.PositiveBigIntegerField(null=True, blank=True)
+    moeda = models.CharField(max_length=3, default='brl')
+    ciclo_pagamento = models.CharField(max_length=10, blank=True, default='')
+    periodo_inicio = models.DateTimeField(null=True, blank=True)
+    periodo_fim = models.DateTimeField(null=True, blank=True)
+    estado_pagamento = models.CharField(max_length=20, default='aguardando', choices=[
+        ('aguardando', 'Aguardando confirmação'), ('confirmado', 'Confirmado'), ('falhou', 'Falhou')])
+    estado_sincronizacao = models.CharField(max_length=20, default='pendente', choices=[
+        ('pendente', 'Pendente'), ('confirmada', 'Vínculo de cobrança confirmado'), ('excecao', 'Requer resolução comercial')])
+    estado_regularizacao = models.CharField(max_length=20, default='pendente', choices=[
+        ('pendente', 'Regularize o consumo'), ('compativel', 'Capacidade compatível'), ('vencida', 'Período pago vencido')])
+    estado_ativacao = models.CharField(max_length=20, default='pendente', choices=[
+        ('pendente', 'Aguardando ativação'), ('ativada', 'Ativada'), ('excecao', 'Requer resolução comercial')])
+    detalhe = models.TextField(blank=True, default='')
+    criado_em = models.DateTimeField(auto_now_add=True)
+    atualizado_em = models.DateTimeField(auto_now=True)
+    ativado_em = models.DateTimeField(null=True, blank=True)
+
+
+class EventoStripeProcessado(models.Model):
+    """Recibo técnico atômico; não substitui histórico financeiro ou comercial."""
+    evento_id = models.CharField(max_length=255, unique=True)
+    ministerio = models.ForeignKey(Ministerio, on_delete=models.PROTECT, related_name='eventos_stripe_processados')
+    tipo = models.CharField(max_length=100)
+    objeto_id = models.CharField(max_length=255, blank=True, default='')
+    processado_em = models.DateTimeField(auto_now_add=True)
+
+
 class EventoFunil(models.Model):
     TIPO_CHOICES = [
         ('visita_landing', 'Visita à Landing Page'),

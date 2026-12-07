@@ -11,7 +11,7 @@ from django.db.models.signals import post_save
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import Igreja, Ministerio, PerfilUsuario, Plano
 from contas.constants import SECRETARIO_LOCAL
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
@@ -29,6 +29,7 @@ class _TokenPessoaParser(HTMLParser):
 
 class SecretariaEdicaoConcorrenciaTests(TestCase):
     def setUp(self):
+        Plano.objects.create(codigo_plano='pioneiro', nome='Entrada gratuita', limite_igrejas=0)
         user_model = get_user_model()
 
         self.usuario = user_model.objects.create_user(

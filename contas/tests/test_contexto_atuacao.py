@@ -14,7 +14,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from configuracao.models import Departamento, DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario
+from configuracao.models import Departamento, DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario, Plano
 from configuracao.services_assinatura import usuario_pode_usar_modulo
 from core.middleware import VerificarGruposUsuarioMiddleware
 from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
@@ -215,6 +215,7 @@ class ContextoAtuacaoTests(TestCase):
         self.assertIsNone(obter_contexto_atuacao(self.user, chave))
 
     def test_cenario_representativo_so_leitura_e_consultas_limitadas(self):
+        Plano.objects.create(codigo_plano='pioneiro', nome='Entrada gratuita')
         self.adicionar_grupos(grupos.PASTOR_LOCAL, grupos.TESOUREIRO, grupos.MEMBRO_COMUM)
         self.perfil.igrejas_permitidas.add(self.igreja_b)
         from tests.support.pastoral import pastor_explicito_para_teste

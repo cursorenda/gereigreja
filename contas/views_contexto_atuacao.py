@@ -4,11 +4,14 @@ from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
+from .contexto_atuacao import obter_ministerio_exclusivo
+from .contexto_atuacao_enforcement import precisa_regularizacao_comercial
 
 from .contexto_atuacao_sessao import (
     ativar_contexto_atuacao,
     contextos_integrados_da_requisicao,
     obter_contexto_atuacao_ativo,
+    limpar_contexto_atuacao,
 )
 
 
@@ -20,6 +23,11 @@ def selecionar_contexto_atuacao(request):
     if request.user.is_superuser:
         return redirect('admin:index')
 
+    ministerio = obter_ministerio_exclusivo(request.user)
+    if ministerio is not None and not ministerio.ativo:
+        limpar_contexto_atuacao(request)
+        return redirect('contas:aguardando_aprovacao')
+
     if request.method == 'POST':
         contexto = ativar_contexto_atuacao(request, request.POST.get('chave'))
         if contexto is not None:
@@ -30,5 +38,7 @@ def selecionar_contexto_atuacao(request):
     contextos = contextos_integrados_da_requisicao(request)
     obter_contexto_atuacao_ativo(request)
     if not contextos:
+        if precisa_regularizacao_comercial(request.user):
+            return redirect('configuracao:gerenciar_assinatura')
         return redirect('contas:aguardando_acesso')
     return render(request, 'contas/contexto_atuacao.html', {'contextos_atuacao': contextos})

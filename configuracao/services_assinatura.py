@@ -9,6 +9,27 @@ logger = logging.getLogger(__name__)
 STATUS_ASSINATURA_REGULAR = {'ativa', 'gratuita'}
 
 
+def consultar_dados_stripe_assinatura(ministerio, checkout_id=''):
+    """Snapshot remoto sem locks; quem grava deve reler o contexto local."""
+    import stripe
+    from .services_contratacao_stripe import exigir_http_sem_transacao
+    exigir_http_sem_transacao()
+    dados = {'checkout': None, 'customer_id': ministerio.stripe_customer_id, 'invoices': []}
+    if checkout_id:
+        try:
+            dados['checkout'] = stripe.checkout.Session.retrieve(checkout_id,
+                expand=['subscription', 'subscription.latest_invoice'])
+        except Exception as exc:
+            logger.warning('Falha ao consultar checkout para Ministério %s: %s', ministerio.pk, exc)
+    if dados['customer_id']:
+        try:
+            resposta = stripe.Invoice.list(customer=dados['customer_id'], limit=10)
+            dados['invoices'] = list(resposta.data if hasattr(resposta, 'data') else resposta.get('data', []))
+        except Exception as exc:
+            logger.warning('Falha ao consultar faturas para Ministério %s: %s', ministerio.pk, exc)
+    return dados
+
+
 def _timestamp_to_date(ts):
     if not ts:
         return None
@@ -106,8 +127,86 @@ def obter_ministerio_do_usuario(user) -> Optional[Ministerio]:
     return ministerio
 
 
+def recorrencia_paga_nao_conciliada(assinatura):
+    """ID conhecido sem recibo de encerramento não equivale a gratuidade."""
+    from .models import EventoStripeProcessado
+    return bool(assinatura and assinatura.id_transacao_gateway and not
+        EventoStripeProcessado.objects.filter(ministerio_id=assinatura.ministerio_id,
+            tipo='customer.subscription.deleted', objeto_id=assinatura.id_transacao_gateway).exists())
+
+
+def situacao_inadimplencia(assinatura):
+    """Interpretação sem escrita: carência, suspensão ou ausência de pendência."""
+    if not assinatura:
+        return None
+    if is_trial_ativo(assinatura) or assinatura.is_periodo_cortesia_valido():
+        return None
+    if assinatura.status == 'pendente_pagamento':
+        return 'carencia' if assinatura_em_graca_inadimplencia(assinatura) else 'suspensa'
+    if assinatura.status == 'vencida' and recorrencia_paga_nao_conciliada(assinatura):
+        return 'suspensa'
+    return None
+
+
+def _reconciliar_renovacao_para_direitos(assinatura, ministerio):
+    """Reconcilia somente a continuidade paga no caminho de autorização.
+
+    A consulta genérica permanece sem efeitos. Não há HTTP. O Ministério é o
+    primeiro lock; a seleção é repetida sob ele para serializar acessos, webhooks
+    e mudanças de capacidade. O serviço existente mantém a avaliação comercial.
+    """
+    from django.db import OperationalError, transaction
+    from django.utils import timezone
+    from .models import AlteracaoAssinaturaPaga, EventoStripeProcessado
+    from .services_alteracoes_pagas import revalidar_alteracao_paga
+
+    agora = timezone.now()
+
+    def candidatos(atual, tenant):
+        consulta = AlteracaoAssinaturaPaga.objects.none()
+        if (not atual or atual.ministerio_id != tenant.pk
+                or atual.status not in {'ativa', 'pendente_pagamento', 'vencida'}
+                or not atual.id_transacao_gateway or not tenant.stripe_customer_id
+                or not atual.data_fim or atual.data_fim > agora):
+            return consulta
+        if EventoStripeProcessado.objects.filter(ministerio=tenant,
+                tipo='customer.subscription.deleted', objeto_id=atual.id_transacao_gateway).exists():
+            return consulta
+        return AlteracaoAssinaturaPaga.objects.filter(
+            ministerio=tenant, plano_solicitado_id=atual.plano_id,
+            stripe_subscription_id=atual.id_transacao_gateway,
+            stripe_customer_id=tenant.stripe_customer_id,
+            estado_pagamento='confirmado', estado_ativacao='pendente',
+            estado_sincronizacao='confirmada', ciclo_pagamento=atual.ciclo_pagamento,
+            periodo_inicio__gte=atual.data_fim, periodo_inicio__lte=agora,
+            periodo_fim__gt=agora, valor_minor__gt=0, moeda='brl',
+            stripe_invoice_id__isnull=False).exclude(stripe_invoice_id='').order_by(
+                '-periodo_inicio', '-stripe_criado_em', '-pk')
+
+    if not candidatos(assinatura, ministerio).exists():
+        return assinatura, False
+    try:
+        with transaction.atomic():
+            tenant = bloquear_ministerio_capacidade(pk=ministerio.pk)
+            atual = obter_assinatura_ministerio(tenant)
+            candidato = candidatos(atual, tenant).first()
+            if candidato and not erros_capacidade_plano(tenant, candidato.plano_solicitado):
+                revalidar_alteracao_paga(ministerio_id=tenant.pk, alteracao_id=candidato.pk)
+                atual = obter_assinatura_ministerio(tenant)
+            return atual, False
+    except OperationalError:
+        # O savepoint acima desfaz a tentativa. Não usar estado parcialmente
+        # reconciliado nem ocultar erros de validação ou programação.
+        logger.exception('Falha transacional na reconciliação local do Ministério %s', ministerio.pk)
+        return assinatura, True
+
+
 def assinatura_esta_regular(assinatura: Optional[AssinaturaMinisterio], ministerio: Ministerio) -> bool:
     """Regra central de elegibilidade de assinatura para acesso ao sistema."""
+    from django.utils import timezone
+    assinatura, falhou = _reconciliar_renovacao_para_direitos(assinatura, ministerio)
+    if falhou:
+        return False
     # Liberação BETA individual sempre libera acesso independente do status da assinatura
     from configuracao.models import LiberacaoPlanoMinisterio
     if LiberacaoPlanoMinisterio.objects.filter(
@@ -125,10 +224,20 @@ def assinatura_esta_regular(assinatura: Optional[AssinaturaMinisterio], minister
         return True
 
     if assinatura.status in STATUS_ASSINATURA_REGULAR:
+        if assinatura.status == 'ativa' and assinatura.data_fim and assinatura.data_fim <= timezone.now():
+            from .models import AlteracaoAssinaturaPaga
+            if AlteracaoAssinaturaPaga.objects.filter(assinatura_anterior=assinatura,
+                    plano_anterior=assinatura.plano, estado_pagamento='confirmado',
+                    estado_ativacao__in=['pendente', 'excecao']).exists():
+                return False
         return True
 
     if assinatura.is_periodo_cortesia_valido():
         return True
+
+    situacao = situacao_inadimplencia(assinatura)
+    if situacao is not None:
+        return situacao == 'carencia'
 
     # Grace period por inadimplência: acesso mantido enquanto dentro do prazo
     if assinatura_em_graca_inadimplencia(assinatura):
@@ -336,14 +445,21 @@ def iniciar_trial(ministerio: Ministerio) -> AssinaturaMinisterio:
 def ministerio_pode_usar_modulo(ministerio: Ministerio, modulo: str) -> bool:
     """Valida acesso a modulos por plano contratado.
 
-    O status da assinatura (vencida, gratuita etc.) nao bloqueia modulos —
-    isso e responsabilidade do middleware/decorator de acesso ao sistema.
-    Aqui apenas verificamos se o plano permite o modulo solicitado.
+    A suspensão por inadimplência é aplicada também aqui, sem depender da
+    navegação pela gestão. Demais regras de acesso continuam nos decorators;
+    o plano não substitui as permissões individuais.
     """
     modulo = (modulo or '').lower().strip()
+    assinatura, falhou = _reconciliar_renovacao_para_direitos(
+        obter_assinatura_ministerio(ministerio), ministerio)
+    if falhou:
+        return False
     plano = obter_plano_efetivo_ministerio(ministerio)
     if not plano:
-        return True
+        return False
+
+    if situacao_inadimplencia(assinatura) == 'suspensa' and not assinatura_esta_regular(assinatura, ministerio):
+        return False
 
     modulo_para_campo = {
         'secretaria': 'permite_modulo_secretaria',
@@ -408,7 +524,11 @@ def obter_plano_efetivo_ministerio(ministerio: Ministerio) -> Optional[Plano]:
     if assinatura and assinatura.plano:
         return assinatura.plano
 
-    return Plano.objects.filter(codigo_plano='pioneiro', ativo=True).first()
+    # Consultar módulos não concede capacidade nem assinatura. Excesso de uso
+    # impede novas concessões, mas deve preservar leitura e redução de consumo.
+    from .services_pioneiro import pioneiro_gratuito_valido
+    pioneiro = Plano.objects.filter(codigo_plano='pioneiro', ativo=True).first()
+    return pioneiro if pioneiro_gratuito_valido(pioneiro) else None
 
 
 def obter_liberacao_plano_ministerio(ministerio: Optional[Ministerio], plano: Plano) -> Optional[LiberacaoPlanoMinisterio]:
@@ -488,6 +608,108 @@ def contar_pessoas_ativas(ministerio: Ministerio) -> int:
     ).count()
 
 
+def erros_capacidade_plano(ministerio: Ministerio, plano: Optional[Plano]) -> list[str]:
+    """Compara o uso atual com ambas as capacidades, sem alterar dados ou acesso."""
+    if plano is None or not plano.ativo:
+        return ['Nenhum plano ativo foi configurado. Escolha um plano disponível.']
+    if _ministerio_eh_demo(ministerio):
+        return []
+    erros = []
+    pessoas = contar_pessoas_ativas(ministerio)
+    igrejas = ministerio.igrejas.count()
+    if plano.limite_membros and pessoas > plano.limite_membros:
+        erros.append(f'Limite de pessoas ativas excedido ({pessoas}/{plano.limite_membros}). Escolha um plano com capacidade suficiente.')
+    if plano.limite_igrejas and igrejas > plano.limite_igrejas:
+        erros.append(f'Limite de igrejas excedido ({igrejas}/{plano.limite_igrejas}). Escolha um plano com capacidade suficiente.')
+    return erros
+
+
+def obter_pioneiro_compativel(ministerio):
+    """Fallback gratuito somente com configuração ativa e consumo compatível."""
+    plano = Plano.objects.filter(codigo_plano='pioneiro', ativo=True).first()
+    from .services_pioneiro import pioneiro_gratuito_valido
+    if not pioneiro_gratuito_valido(plano):
+        return None, ['Pioneiro indisponível. Escolha um plano disponível ou contate o suporte para regularizar a assinatura.']
+    erros = erros_capacidade_plano(ministerio, plano)
+    return (None, erros) if erros else (plano, [])
+
+
+def checkout_confirmado(session):
+    """Um retorno de URL não comprova conclusão comercial da contratação."""
+    assinatura = session.get('subscription')
+    if hasattr(assinatura, 'get') and assinatura.get('status') not in ('active', 'trialing'):
+        return False
+    return bool(session.get('mode') == 'subscription' and session.get('status') == 'complete'
+                and session.get('payment_status') in ('paid', 'no_payment_required')
+                and session.get('subscription'))
+
+
+def validar_capacidade_pessoa(pessoa, *, update_fields=None):
+    """Valida apenas aumento real de pessoas ativas; edição/inativação é preservada.
+
+    Deve ser chamada depois da autorização e dentro da transação de gravação.
+    Transferência dentro do Ministério não consome uma segunda vaga.
+    """
+    from secretaria.models import Pessoa
+
+    anterior = Pessoa.objects.filter(pk=pessoa.pk).values(
+        'igreja_id', 'igreja__ministerio_id', 'status_pessoa_id', 'status_pessoa__nome',
+    ).first() if pessoa.pk else None
+    campos = set(update_fields) if update_fields is not None else None
+    igreja_id = (anterior['igreja_id'] if anterior and campos is not None
+                 and not campos.intersection({'igreja', 'igreja_id'}) else pessoa.igreja_id)
+    status_id = (anterior['status_pessoa_id'] if anterior and campos is not None
+                 and not campos.intersection({'status_pessoa', 'status_pessoa_id'}) else pessoa.status_pessoa_id)
+    from .models import Igreja
+    from secretaria.models import StatusPessoa
+    ministerio = Igreja.objects.select_related('ministerio').get(pk=igreja_id).ministerio
+    ativo = StatusPessoa.objects.filter(pk=status_id, nome__iexact='Ativo').exists()
+    ja_contada = anterior and anterior['igreja__ministerio_id'] == ministerio.pk and (
+        anterior['status_pessoa__nome'] or '').lower() == 'ativo'
+    if ativo and not ja_contada:
+        validar_capacidade_ativacoes(ministerio)
+
+
+def validar_capacidade_ativacoes(ministerio, quantidade=1):
+    from django.core.exceptions import ValidationError
+    if quantidade <= 0:
+        return
+    if not ministerio_pode_adicionar_pessoa_ativa(ministerio, quantidade):
+        limite = obter_limite_pessoas_ativas(ministerio)
+        if limite is None:
+            raise ValidationError('Plano efetivo não configurado. Regularize a assinatura para ativar pessoas.')
+        raise ValidationError(f'Limite de pessoas ativas do plano atingido ({contar_pessoas_ativas(ministerio)}/{limite}). Regularize a assinatura ou escolha um plano com maior capacidade.')
+
+
+def bloquear_ministerio_capacidade(**lookup):
+    """Primeiro lock do protocolo comercial; exige transação do chamador.
+
+    A autorização e a resolução do tenant devem preceder esta chamada. Não
+    bloqueia tabelas relacionadas e não substitui a validação de capacidade.
+    """
+    from django.db import transaction
+    from django.db.transaction import TransactionManagementError
+    if not transaction.get_connection().in_atomic_block:
+        raise TransactionManagementError('O lock de capacidade exige transaction.atomic().')
+    return Ministerio.objects.select_for_update(of=('self',)).get(**lookup)
+
+
+def salvar_pessoa_com_capacidade(pessoa, **kwargs):
+    """Revalida a capacidade na gravação serializada por Ministério."""
+    from django.db import transaction
+    from secretaria.models import Pessoa
+    with transaction.atomic():
+        campos = kwargs.get('update_fields')
+        if pessoa.pk and campos is not None and not {'igreja', 'igreja_id'}.intersection(campos):
+            ministerio_id = Pessoa.objects.values_list('igreja__ministerio_id', flat=True).get(pk=pessoa.pk)
+        else:
+            ministerio_id = pessoa.igreja.ministerio_id
+        bloquear_ministerio_capacidade(pk=ministerio_id)
+        validar_capacidade_pessoa(pessoa, update_fields=kwargs.get('update_fields'))
+        pessoa.save(**kwargs)
+    return pessoa
+
+
 def obter_limite_pessoas_ativas(ministerio: Ministerio) -> Optional[int]:
     """Retorna o limite de pessoas ativas do plano efetivo; None significa sem limite conhecido."""
     if _ministerio_eh_demo(ministerio):
@@ -509,7 +731,9 @@ def ministerio_pode_adicionar_pessoa_ativa(ministerio: Ministerio, quantidade: i
         return False
 
     limite = obter_limite_pessoas_ativas(ministerio)
-    if limite is None or limite == 0:
+    if limite is None:
+        return False
+    if limite == 0:
         return True
 
     total_ativos = contar_pessoas_ativas(ministerio)
@@ -524,7 +748,7 @@ def ministerio_pode_criar_igreja(ministerio: Ministerio) -> bool:
 
     plano = obter_plano_efetivo_ministerio(ministerio)
     if not plano:
-        return True
+        return False
 
     limite = plano.limite_igrejas
     if not limite or limite == 0:

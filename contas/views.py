@@ -1,6 +1,7 @@
 from contas.contexto_atuacao_enforcement import (
     ADMIN_SECRETARIA_MINISTERIAL,
     resposta_contexto_ministerial,
+    precisa_regularizacao_comercial,
 )
 from configuracao.signals import garantir_perfilusuario
 # c:\Gereigreja\contas\views.py
@@ -27,6 +28,7 @@ from django.contrib.auth.views import LoginView
 from django.core.exceptions import PermissionDenied # Importar PermissionDenied
 from django.http import Http404, HttpResponse, JsonResponse # Importar Http404, HttpResponse, JsonResponse
 from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
 import logging
 import json
 from io import BytesIO
@@ -53,6 +55,7 @@ from contas.constants import (
 
 from .models import Convite, PermissionRequest
 from .contexto_atuacao_sessao import ativar_contexto_atuacao, contextos_integrados, limpar_contexto_atuacao
+from .contexto_atuacao import obter_ministerio_exclusivo
 from .forms import (
     RegistroForm,
     ConviteForm,
@@ -93,6 +96,11 @@ class RoleAwareLoginView(LoginView):
         user = self.request.user
 
         limpar_contexto_atuacao(self.request)
+        ministerio = obter_ministerio_exclusivo(user)
+        if ministerio is not None and not ministerio.ativo:
+            return reverse('contas:aguardando_aprovacao')
+        if precisa_regularizacao_comercial(user):
+            return reverse('configuracao:gerenciar_assinatura')
         contextos = contextos_integrados(user)
         if len(contextos) == 1:
             contexto = ativar_contexto_atuacao(self.request, contextos[0].chave)
@@ -382,6 +390,20 @@ def registrar_usuario_e_org(request):
                         administrador_principal=novo_usuario,
                         ativo=False
                     )
+                    # O signal global cria a unidade e seus registros derivados.
+                    # Exigir uma única unidade preserva seu ID e falha atomicamente
+                    # se a criação automática estiver ausente ou inconsistente.
+                    igreja_inicial = Igreja.objects.get(ministerio=nova_ministerio)
+                    igreja_inicial.nome_igreja = form.cleaned_data['nome_igreja']
+                    igreja_inicial.tipo_igreja = form.cleaned_data['tipo_igreja']
+                    igreja_inicial.cidade = form.cleaned_data['cidade_igreja']
+                    igreja_inicial.estado = form.cleaned_data['estado_igreja']
+                    igreja_inicial.igreja_superior = None
+                    igreja_inicial.full_clean()
+                    igreja_inicial.save(update_fields=[
+                        'nome_igreja', 'tipo_igreja', 'cidade', 'estado',
+                        'igreja_superior', 'data_atualizacao',
+                    ])
                     PerfilUsuario.objects.create(
                         user=novo_usuario,
                         ministerio=nova_ministerio
@@ -409,7 +431,7 @@ def registrar_usuario_e_org(request):
 
                     # --- LÓGICA PARA ATRIBUIR PLANO GRATUITO SE ELEGÍVEL ---
                     try:
-                        plano_pioneiro = Plano.objects.get(nome='pioneiro')
+                        plano_pioneiro = Plano.objects.select_for_update().get(codigo_plano='pioneiro')
                         # Verifica se o plano pioneiro está ativo E se a ministério é elegível
                         if plano_pioneiro.ativo and nova_ministerio.verificar_elegibilidade_plano_gratuito():
                             AssinaturaMinisterio.objects.create(
@@ -949,33 +971,19 @@ def alternar_status_usuario_org(request, user_pk):
 
     return redirect('contas:lista_usuarios')
 
-@login_required
+@never_cache
 def aguardando_aprovacao(request):
-    """
-    Página exibida para usuários cuja ministério ainda não foi ativada.
-    """
-    ministerio_usuario = None
-    if hasattr(request.user, 'perfil') and request.user.perfil:
-        ministerio_usuario = request.user.perfil.ministerio
-    
-    if not ministerio_usuario:
-        # Isso não deveria acontecer se o registro foi bem-sucedido
-        messages.error(request, "Não foi possível identificar seu ministério. Por favor, contate o suporte.")
-        return redirect('login') 
-
-    # Verificar se a ministério já foi ativada, e se sim, levar para configurar a igreja principal.
-    if ministerio_usuario.ativo:
-        messages.info(request, f"Seu ministério '{ministerio_usuario.nome_fantasia}' já está ativa!")
-        igreja_destino = Igreja.objects.filter(ministerio=ministerio_usuario).order_by('id').first()
-        if igreja_destino:
-            return redirect('configuracao:editar_igreja_config', igreja_id=igreja_destino.id)
-        return redirect('secretaria:index') # fallback seguro
-
-    context = {
-        'ministerio': ministerio_usuario,
-        'titulo_pagina': "Aguardando Aprovação da Ministério"
-    }
-    return render(request, 'contas/aguardando_aprovacao.html', context)
+    """Confirmação pública genérica; situação privada só da identidade autenticada."""
+    ministerio = None
+    if request.user.is_authenticated:
+        ministerio = obter_ministerio_exclusivo(request.user)
+        if ministerio is None or ministerio.ativo:
+            return redirect('contas:contexto_atuacao')
+        limpar_contexto_atuacao(request)
+    return render(request, 'contas/aguardando_aprovacao.html', {
+        'ministerio': ministerio,
+        'titulo_pagina': 'Aguardando aprovação' if ministerio else 'Cadastro recebido',
+    })
 
 
 # --- VIEW PARA USUÁRIOS SEM GRUPOS (AGUARDANDO PERMISSÕES) ---
@@ -985,6 +993,12 @@ def aguardando_acesso(request):
     Página exibida para usuários autenticados que não têm grupos/papéis atribuídos.
     Mostra informações do ministério e do administrador para contato.
     """
+    ministerio_pendente = obter_ministerio_exclusivo(request.user)
+    if ministerio_pendente is not None and not ministerio_pendente.ativo:
+        limpar_contexto_atuacao(request)
+        return redirect('contas:aguardando_aprovacao')
+    if precisa_regularizacao_comercial(request.user):
+        return redirect('configuracao:gerenciar_assinatura')
     if contextos_integrados(request.user):
         messages.info(request, "Suas permissões foram configuradas! Você já tem acesso ao sistema.")
         return redirect('contas:contexto_atuacao')

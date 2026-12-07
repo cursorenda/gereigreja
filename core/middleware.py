@@ -82,6 +82,7 @@ class VerificarGruposUsuarioMiddleware:
     # (para evitar loops de redirecionamento)
     URLS_PERMITIDAS = [
         '/contas/aguardando-acesso/',
+        '/contas/aguardando-aprovacao/',  # Somente orientação, sem acesso operacional.
         '/configuracao/perfil/',
         '/configuracao/perfil/editar/',
         '/contas/alterar-senha/',

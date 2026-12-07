@@ -9,6 +9,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponseRedirect
@@ -19,6 +20,7 @@ from django.utils.crypto import get_random_string
 
 from configuracao.models import Igreja, PerfilUsuario
 from configuracao.services_assinatura import contar_pessoas_ativas, ministerio_pode_adicionar_pessoa_ativa, obter_limite_pessoas_ativas
+from configuracao.services_assinatura import bloquear_ministerio_capacidade, salvar_pessoa_com_capacidade
 from contas.constants import MEMBRO_COMUM, SECRETARIO_LOCAL
 from core.decorators import page_access_required, verificar_assinatura_valida
 from core.utils import get_ministerio_or_error
@@ -211,7 +213,7 @@ def detalhe_membro(request, membro_id):
                 messages.error(request, f'Limite de pessoas ativas do plano atingido ({total_ativos}/{limite}). Faça upgrade para aprovar mais pessoas.')
                 return redirect('secretaria:detalhe_membro', membro_id=membro.pk)
             membro.status_pessoa = status_ativo
-            membro.save(user=request.user)
+            salvar_pessoa_com_capacidade(membro, user=request.user)
             messages.success(request, 'Cadastro aprovado e status alterado para Ativo.')
             return redirect('secretaria:detalhe_membro', membro_id=membro.pk)
 
@@ -350,7 +352,8 @@ def _editar_membro(request, membro_id):
     membros = Membro.objects.all()
     if request.method == 'POST' and 'submit_membro_form' in request.POST:
         # Refetch bloqueado antes de instanciar o form ou comparar a versão.
-        membros = membros.select_for_update()
+        bloquear_ministerio_capacidade(pk=ministerio.pk)
+        membros = membros.select_for_update(of=('self',))
     membro = get_object_or_404(membros, pk=membro_id, igreja__in=allowed_churches)
     original_tipo_id = membro.tipo_pessoa_id
     original_status_id = membro.status_pessoa_id
@@ -443,7 +446,7 @@ def _editar_membro(request, membro_id):
                                 },
                             )
                             with transaction.atomic():
-                                membro_editado.save(
+                                salvar_pessoa_com_capacidade(membro_editado,
                                     user=request.user,
                                     data_mudanca_tipo=data_mudanca_tipo,
                                     data_mudanca_status=data_mudanca_status,
@@ -645,7 +648,7 @@ def criar_membro(request):  # noqa: E302
                             'observacoes_ministeriais': (form.cleaned_data.get('observacoes_ministeriais') or '').strip(),
                         },
                     )
-                    novo_membro.save(
+                    salvar_pessoa_com_capacidade(novo_membro,
                         user=request.user,
                         data_mudanca_tipo=data_mudanca_tipo,
                         data_mudanca_status=data_mudanca_status,
@@ -692,27 +695,25 @@ def alternar_status_membro(request, membro_id):  # noqa: E302
 
     if request.method == 'POST':
         try:
-            status_ativo_novo = StatusPessoa.objects.get(nome=NOME_STATUSPESSOA_ATIVO)
-            status_inativo_novo = StatusPessoa.objects.get(nome=NOME_STATUSPESSOA_INATIVO)
-
-            acao = ""
-            if membro.status_pessoa and membro.status_pessoa.considerar_ativo_relatorios:
-                membro.status_pessoa = status_inativo_novo
-                acao = "inativado (para relatórios)"
-            else:
-                if not ministerio_pode_adicionar_pessoa_ativa(ministerio):
-                    limite = obter_limite_pessoas_ativas(ministerio)
-                    total_ativos = contar_pessoas_ativas(ministerio)
-                    messages.error(request, f'Limite de pessoas ativas do plano atingido ({total_ativos}/{limite}). Faça upgrade para ativar mais pessoas.')
-                    return redirect('secretaria:lista_membros')
-                membro.status_pessoa = status_ativo_novo
-                acao = "ativado (para relatórios)"
-
-            membro.save(update_fields=['status_pessoa'])
+            with transaction.atomic():
+                bloquear_ministerio_capacidade(pk=ministerio.pk)
+                membro = get_object_or_404(Membro.objects.select_for_update(of=('self',)),
+                    pk=membro_id, igreja__ministerio=ministerio, igreja__in=allowed_churches)
+                status_ativo_novo = StatusPessoa.objects.get(nome__iexact=NOME_STATUSPESSOA_ATIVO)
+                status_inativo_novo = StatusPessoa.objects.get(nome__iexact=NOME_STATUSPESSOA_INATIVO)
+                if membro.status_pessoa and membro.status_pessoa.nome.lower() == 'ativo':
+                    membro.status_pessoa = status_inativo_novo
+                    acao = "inativado (para relatórios)"
+                else:
+                    membro.status_pessoa = status_ativo_novo
+                    acao = "ativado (para relatórios)"
+                salvar_pessoa_com_capacidade(membro, update_fields=['status_pessoa'], user=request.user)
             messages.success(request, f'Membro "{membro.nome}" foi {acao} com sucesso.')
 
         except StatusPessoa.DoesNotExist:
             messages.error(request, f"Erro: Os status '{NOME_STATUSPESSOA_ATIVO}' ou '{NOME_STATUSPESSOA_INATIVO}' não foram encontrados no cadastro de Status de Pessoa. Verifique os nomes e o cadastro.")
+        except ValidationError as exc:
+            messages.error(request, ' '.join(exc.messages))
         except Exception as e:
             logger.exception(f"Erro ao alternar status do membro {membro_id} para ministério {ministerio.id}")
             messages.error(request, f"Ocorreu um erro ao alternar o status do membro: {e}")

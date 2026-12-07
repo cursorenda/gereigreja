@@ -1,5 +1,6 @@
 # context_onboarding.py
 import logging
+from contas.contexto_atuacao import obter_ministerio_exclusivo
 
 from configuracao.models_onboarding import OnboardingStatus
 from configuracao.utils_onboarding import (
@@ -11,6 +12,11 @@ from configuracao.utils_onboarding import (
 
 logger = logging.getLogger("onboarding")
 
+
+def _formatar_endereco(objeto, campos):
+    partes = [str(getattr(objeto, campo, '') or '').strip() for campo in campos]
+    return ', '.join(parte for parte in partes if parte) or 'Não informado'
+
 def onboarding_context(request):
     mostrar_assistente = False
     onboarding_etapa = None
@@ -18,6 +24,14 @@ def onboarding_context(request):
     igreja_dados = None
     if request.user.is_authenticated:
         try:
+            ministerio = obter_ministerio_exclusivo(request.user)
+            if ministerio is None or not ministerio.ativo:
+                return {
+                    'mostrar_assistente': False,
+                    'onboarding_etapa': None,
+                    'onboarding_ministerio_dados': None,
+                    'onboarding_igreja_dados': None,
+                }
             onboarding, _ = OnboardingStatus.objects.get_or_create(usuario=request.user)
             if not etapa_igreja_concluida(request.user):
                 onboarding_etapa = 1
@@ -31,8 +45,7 @@ def onboarding_context(request):
                 mostrar_assistente = True
             # Coleta dados do ministério para exibir na etapa 1
             perfil = getattr(request.user, 'perfil', None)
-            if perfil and getattr(perfil, 'ministerio', None):
-                ministerio = perfil.ministerio
+            if perfil and perfil.ministerio_id == ministerio.pk:
                 ministerio_dados = {
                     'nome_fantasia': getattr(ministerio, 'nome_fantasia', ''),
                     'razao_social': getattr(ministerio, 'razao_social', ''),
@@ -40,7 +53,7 @@ def onboarding_context(request):
                     'responsavel': getattr(ministerio, 'administrador_principal', None),
                     'email': getattr(ministerio, 'email', ''),
                     'telefone': getattr(ministerio, 'telefone', ''),
-                    'endereco': f"{getattr(ministerio, 'rua', '')}, {getattr(ministerio, 'numero_casa', '')} {getattr(ministerio, 'bairro_distrito', '')} {getattr(ministerio, 'cidade', '')} {getattr(ministerio, 'estado', '')}",
+                    'endereco': _formatar_endereco(ministerio, ('rua', 'numero', 'complemento', 'bairro', 'cidade', 'estado')),
                 }
                 if ministerio_dados['responsavel']:
                     ministerio_dados['responsavel'] = str(ministerio_dados['responsavel'])
@@ -62,7 +75,7 @@ def onboarding_context(request):
                         'nome_igreja': igreja.nome_igreja,
                         'contexto_label': igreja_contexto_label,
                         'tipo_igreja': igreja.get_tipo_igreja_display() if hasattr(igreja, 'get_tipo_igreja_display') else '',
-                        'endereco': f"{igreja.rua or ''}, {igreja.numero_casa or ''} {getattr(igreja, 'bairro', '') or ''} {igreja.cidade or ''} {igreja.estado or ''}",
+                        'endereco': _formatar_endereco(igreja, ('rua', 'numero_casa', 'complemento', 'bairro_distrito', 'cidade', 'estado')),
                         'responsavel': igreja.pastor_local or '',
                         'telefone': igreja.telefone or '',
                         'email': igreja.email or '',

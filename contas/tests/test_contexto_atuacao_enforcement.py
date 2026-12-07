@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -6,8 +7,9 @@ from django.db import connection
 from django.test import Client, RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from secretaria.models import AcompanhamentoVisita, GrupoCasa, Membro, StatusPessoa, TipoPessoa
 from secretaria.services_pessoa_usuario import associar_usuario_a_pessoa
 
@@ -25,6 +27,22 @@ class ContextoAtuacaoEnforcementTests(TestCase):
         cls.user = user_model.objects.create_user(username='usuario-enforcement')
         cls.ministerio = Ministerio.objects.create(
             nome_fantasia='Ministério Enforcement', administrador_principal=principal, ativo=True,
+        )
+        # Estes testes isolam autorização/escopo; não simulam falta de plano.
+        # Zero é ilimitado no catálogo sintético e não substitui os testes de teto.
+        cls.plano = Plano.objects.create(
+            codigo_plano='fixture_enforcement', nome='fixture_enforcement',
+            preco_mensal=10, preco_anual=100, ativo=True,
+            limite_membros=0, limite_igrejas=0,
+            permite_modulo_secretaria=True, permite_modulo_financeiro=True,
+            permite_modulo_agenda=False, permite_modulo_eventos=False,
+            permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+            permite_suporte_tickets=False, suporte_prioritario=False,
+            is_visible=False, liberado_publicamente=False, contratacao_publica_liberada=False,
+        )
+        cls.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=cls.ministerio, plano=cls.plano,
+            status='ativa', data_inicio=timezone.now(),
         )
         cls.igreja_a = Igreja.objects.create(ministerio=cls.ministerio, nome_igreja='Igreja A')
         cls.igreja_b = Igreja.objects.create(ministerio=cls.ministerio, nome_igreja='Igreja B')
@@ -49,6 +67,64 @@ class ContextoAtuacaoEnforcementTests(TestCase):
         resposta = self.client.post(self.seletor, {'chave': chave})
         self.assertEqual(resposta.status_code, 302)
         self.assertEqual(self.client.session[CONTEXTO_ATUACAO_SESSION_KEY], chave)
+
+    def test_acesso_direto_reconcilia_renovacao_paga_sem_visitar_gestao(self):
+        from configuracao.models import AlteracaoAssinaturaPaga, HistoricoAssinatura
+        from configuracao.services_alteracoes_pagas import registrar_confirmacao_paga
+        self.ministerio.stripe_customer_id = 'cus_enforcement_renovacao'
+        self.ministerio.save(update_fields=['stripe_customer_id'])
+        inicio = timezone.now().replace(microsecond=0) + timedelta(days=1)
+        self.assinatura.id_transacao_gateway = 'sub_enforcement_renovacao'
+        self.assinatura.ciclo_pagamento = 'mensal'
+        self.assinatura.data_fim = inicio
+        self.assinatura.save(update_fields=['id_transacao_gateway', 'data_fim', 'ciclo_pagamento'])
+        self.ativar(self.chave_pastor)
+        grupos = list(self.user.groups.order_by('pk').values_list('pk', flat=True))
+        with patch('configuracao.services_alteracoes_pagas.timezone.now', return_value=inicio - timedelta(hours=1)):
+            alteracao = registrar_confirmacao_paga(ministerio_id=self.ministerio.pk,
+                plano_id=self.plano.pk, invoice_id='in_enforcement_renovacao',
+                subscription_id='sub_enforcement_renovacao', customer_id='cus_enforcement_renovacao',
+                valor_minor=1000, moeda='brl', ciclo='mensal', periodo_inicio=inicio,
+                periodo_fim=inicio + timedelta(days=31))
+        self.assertEqual(alteracao.estado_ativacao, 'pendente')
+        with patch('requests.sessions.Session.request', side_effect=AssertionError('HTTP externo proibido')) as http, patch(
+                'configuracao.services_alteracoes_pagas.timezone.now', return_value=inicio + timedelta(days=3)):
+            resposta = self.client.get(self.secretaria)
+            self.assertEqual(resposta.status_code, 200)
+            self.assertEqual(self.client.get(self.secretaria).status_code, 200)
+            http.assert_not_called()
+        alteracao.refresh_from_db()
+        self.assinatura.refresh_from_db()
+        self.assertEqual(alteracao.estado_ativacao, 'ativada')
+        self.assertEqual(self.assinatura.data_fim, alteracao.periodo_fim)
+        self.assertEqual(AlteracaoAssinaturaPaga.objects.filter(ministerio=self.ministerio).count(), 1)
+        self.assertEqual(HistoricoAssinatura.objects.filter(stripe_invoice_id='in_enforcement_renovacao').count(), 1)
+        self.assertEqual(list(self.user.groups.order_by('pk').values_list('pk', flat=True)), grupos)
+        self.assertFalse(self.plano.permite_modulo_agenda)
+
+    def test_fixture_comercial_regular_sem_fabricar_atuacao(self):
+        from configuracao.services_assinatura import assinatura_esta_regular, obter_plano_efetivo_ministerio
+        from configuracao.models import AssinaturaMinisterio
+        assinatura = AssinaturaMinisterio.objects.filter(ministerio=self.ministerio).first()
+        self.assertIsNotNone(assinatura)
+        self.assertTrue(assinatura_esta_regular(assinatura, self.ministerio))
+        plano = obter_plano_efetivo_ministerio(self.ministerio)
+        self.assertTrue(plano.permite_modulo_secretaria)
+        self.assertTrue(plano.permite_modulo_financeiro)
+        self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, self.client.session)
+        self.assertFalse(self.user.is_superuser)
+        self.assertEqual(set(self.user.groups.values_list('name', flat=True)), {PASTOR_LOCAL, TESOUREIRO})
+        self.assertIn(self.chave_pastor, {c.chave for c in resolver_contextos_atuacao(self.user)})
+        self.assertIn(self.chave_tesoureiro, {c.chave for c in resolver_contextos_atuacao(self.user)})
+
+    def test_sem_plano_efetivo_nao_fabrica_atuacao_mesmo_com_grupos(self):
+        from configuracao.services_assinatura import obter_plano_efetivo_ministerio, usuario_pode_usar_modulo
+        self.assinatura.delete()
+        self.assertIsNone(obter_plano_efetivo_ministerio(self.ministerio))
+        self.assertFalse(usuario_pode_usar_modulo(self.user, 'secretaria'))
+        self.assertFalse(usuario_pode_usar_modulo(self.user, 'financeiro'))
+        self.assertEqual(resolver_contextos_atuacao(self.user), ())
+        self.assertNotIn(CONTEXTO_ATUACAO_SESSION_KEY, self.client.session)
 
     def test_secretaria_comum_preserva_limite_de_igreja_com_admin_acumulado(self):
         self.user.groups.add(Group.objects.get_or_create(name=ADMIN_MINISTERIO)[0])

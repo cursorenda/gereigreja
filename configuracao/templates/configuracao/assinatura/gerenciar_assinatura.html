@@ -7,6 +7,71 @@
 
 {% block content %}
 <div class="container-fluid px-4 mt-4">
+    {% if situacao_inadimplencia == 'carencia' %}
+    <div class="alert alert-warning" role="alert">
+        <strong>Pagamento pendente — período de carência.</strong>
+        O acesso contratado permanece durante a carência de sete dias iniciada na primeira falha.
+        Falhas adicionais não reiniciam esse prazo. Regularize pela gestão de cobrança.
+    </div>
+    {% elif situacao_inadimplencia == 'suspensa' and not liberacao_beta_ativa %}
+    <div class="alert alert-danger" role="alert">
+        <strong>Pagamento pendente — acesso operacional pago suspenso.</strong>
+        A carência terminou ou não há carência válida registrada. Login, faturas e regularização autorizada
+        permanecem disponíveis. Isso não confirma cancelamento da recorrência nem encerramento da dívida.
+    </div>
+    {% endif %}
+    {% if not plano_efetivo %}
+    <div class="alert alert-warning" role="alert">
+        <strong>Configuração comercial incompleta.</strong>
+        Nenhum plano efetivo foi encontrado. Os módulos comerciais e novas inclusões
+        dependentes de capacidade ficam indisponíveis. Escolha um plano disponível
+        ou entre em contato com o suporte para regularizar a configuração.
+    </div>
+    {% endif %}
+
+    {% if pessoas_regularizacao %}
+    <section class="card mb-3" aria-label="Redução de consumo">
+        <div class="card-body">
+            <h2 class="h5">Regularizar pessoas ativas</h2>
+            <p>A inativação preserva o cadastro. Revalide a contratação após corrigir o consumo.</p>
+            {% for pessoa in pessoas_regularizacao %}
+            <form method="post" class="mb-2">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="reduzir_consumo_pessoa">
+                <input type="hidden" name="pessoa_id" value="{{ pessoa.pk }}">
+                <span>{{ pessoa.nome_completo }} — {{ pessoa.igreja }}</span>
+                <button type="submit" class="btn btn-outline-secondary btn-sm">Inativar pessoa</button>
+            </form>
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+    {% for alteracao in alteracoes_pagas %}
+    <section class="card mb-3" aria-labelledby="alteracao-{{ alteracao.pk }}">
+        <div class="card-body">
+            <h2 class="h5" id="alteracao-{{ alteracao.pk }}">Contratação paga — {{ alteracao.plano_solicitado.get_nome_display|default:"Plano aguardando identificação" }}</h2>
+            <p class="mb-1">Pagamento: {{ alteracao.get_estado_pagamento_display }}.
+                Ativação: {{ alteracao.get_estado_ativacao_display }}.</p>
+            <p class="mb-1">Período pago: {{ alteracao.periodo_inicio|date:"d/m/Y H:i"|default:"Aguardando confirmação" }}
+                até {{ alteracao.periodo_fim|date:"d/m/Y H:i"|default:"Aguardando confirmação" }}.</p>
+            <p class="mb-1">{% if alteracao.estado_pagamento == 'confirmado' and alteracao.estado_ativacao == 'pendente' and alteracao.plano_solicitado and not alteracao.capacidade_excedida %}Consumo dentro dos limites do plano solicitado{% else %}{{ alteracao.get_estado_regularizacao_display }}{% endif %}.
+                Cobrança: {{ alteracao.get_estado_sincronizacao_display }}.</p>
+            <p>{{ alteracao.detalhe }}</p>
+            {% if alteracao.estado_pagamento == 'confirmado' and alteracao.estado_ativacao == 'pendente' and alteracao.estado_sincronizacao != 'excecao' %}
+            {% if alteracao.capacidade_excedida %}
+            <p>Regularize o consumo nos cadastros permitidos pela sua atuação e revalide durante o período pago.</p>
+            {% else %}
+            <p>Revalide a contratação durante o período pago. Nenhuma nova cobrança será criada.</p>
+            {% endif %}
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="revalidar_alteracao" value="{{ alteracao.pk }}">
+                <button type="submit" class="btn btn-primary">Revalidar sem nova cobrança</button>
+            </form>
+            {% endif %}
+        </div>
+    </section>
+    {% endfor %}
 
     {# ── CABEÇALHO ── #}
     <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
@@ -105,8 +170,23 @@
                         <p class="text-muted small mb-2">Plano da assinatura: <strong>{{ plano_assinatura.get_nome_display }}</strong></p>
                         {% endif %}
                         <p class="text-muted mb-3">
-                            {% if plano_efetivo %}{{ plano_efetivo.descricao }}
-                            {% elif assinatura_atual.plano %}{{ assinatura_atual.plano.descricao }}{% endif %}
+                            {% if plano_efetivo %}{{ plano_efetivo.descricao|default_if_none:"" }}
+                            {% elif assinatura_atual.plano %}{{ assinatura_atual.plano.descricao|default_if_none:"" }}{% endif %}
+                        </p>
+                        <p id="preco-plano-atual" class="mb-3">
+                            <span class="text-muted">Preço do plano da assinatura:</span>
+                            {% with plano_preco=assinatura_atual.plano %}
+                                {% if plano_preco and plano_preco.preco_mensal == 0 and plano_preco.preco_anual == 0 %}
+                                    <strong>Gratuito</strong>
+                                {% elif assinatura_atual.ciclo_pagamento == 'mensal' and plano_preco.preco_mensal > 0 %}
+                                    <strong>R$ {{ plano_preco.preco_mensal|floatformat:2|intcomma }}</strong><span>/mês</span>
+                                {% elif assinatura_atual.ciclo_pagamento == 'anual' and plano_preco.preco_anual > 0 %}
+                                    <strong>R$ {{ plano_preco.preco_anual|floatformat:2|intcomma }}</strong><span>/ano</span>
+                                {% else %}
+                                    <span>Preço não informado</span>
+                                {% endif %}
+                            {% endwith %}
+                            <small class="d-block text-muted">Consulte Faturas para os valores cobrados.</small>
                         </p>
 
                         <div class="row g-2 text-center mb-3">
@@ -121,7 +201,7 @@
                                         {% elif assinatura_atual.status == 'gratuita' %}
                                             <span class="badge bg-info"><i class="fas fa-gift me-1"></i>Gratuita</span>
                                         {% elif assinatura_atual.status == 'pendente_pagamento' %}
-                                            <span class="badge bg-warning"><i class="fas fa-hourglass-half me-1"></i>Pendente</span>
+                                            <span class="badge bg-warning"><i class="fas fa-hourglass-half me-1"></i>Pagamento pendente</span>
                                         {% elif assinatura_atual.status == 'vencida' %}
                                             <span class="badge bg-danger"><i class="fas fa-times-circle me-1"></i>Vencida</span>
                                         {% elif assinatura_atual.status == 'cancelada' %}
@@ -280,7 +360,7 @@
                     <div class="mt-2">
                         <span class="text-muted small d-block mb-2">Recursos do plano</span>
                         <ul class="list-unstyled mb-0" style="columns: 2; column-gap: 1rem;">
-                            {% with plano=plano_efetivo|default:assinatura_atual.plano %}
+                            {% with plano=plano_efetivo|default:plano_assinatura %}
                             {% if plano %}
                                 {% for modulo in plano.get_modulos_configurados %}
                                 <li class="mb-1">
@@ -378,7 +458,7 @@
             {# ── TAB: ALTERAR PLANO ── #}
             <div class="tab-pane fade show active p-3" id="secao-alterar-plano" role="tabpanel">
                 {% if planos_com_tipo %}
-                    <p class="text-muted mb-3">Selecione um plano abaixo. Planos anuais incluem desconto!</p>
+                    <p class="text-muted mb-3">Consulte os planos abaixo. Somente as opções habilitadas estão disponíveis para contratação.</p>
                     <div class="row row-cols-1 row-cols-md-2 row-cols-xl-4 g-3">
                         {% for item in planos_com_tipo %}
                         <div class="col">
@@ -407,6 +487,8 @@
                                     <span class="badge bg-secondary mt-1 small"><i class="fas fa-arrow-up me-1"></i>Upgrade</span>
                                     {% elif item.tipo == 'downgrade' %}
                                     <span class="badge bg-light text-muted border mt-1 small"><i class="fas fa-arrow-down me-1"></i>Downgrade</span>
+                                    {% elif item.tipo == 'disponivel' %}
+                                    <span class="badge bg-light text-muted border mt-1 small">Plano do catálogo</span>
                                     {% endif %}
                                 </div>
                                 <div class="card-body d-flex flex-column">
@@ -446,13 +528,11 @@
                                         </div>
                                         {% endif %}
 
+                                        {% if item.contratacao_disponivel %}
                                         <form method="POST" action="{% url 'configuracao:gerenciar_assinatura' %}" class="d-grid gap-2">
                                             {% csrf_token %}
                                             <input type="hidden" name="plano_id" value="{{ item.plano.id }}">
-                                            {% if item.plano.preco_mensal > 0 or item.plano.preco_anual > 0 %}
-                                            <input type="text" name="stripe_coupon" class="form-control form-control-sm" placeholder="Cupom de desconto (opcional)">
-                                            {% endif %}
-                                            {% if item.plano.preco_mensal == 0 %}
+                                            {% if item.plano.preco_mensal == 0 and item.mensal_disponivel %}
                                                 {% if item.excede_algum %}
                                                 <button type="button" class="btn btn-primary" disabled>
                                                     <i class="fas fa-lock me-1"></i>Assinar Gratuito
@@ -461,7 +541,7 @@
                                                 <button type="submit" name="ciclo_pagamento" value="mensal" class="btn btn-primary">Assinar Gratuito</button>
                                                 {% endif %}
                                             {% endif %}
-                                            {% if item.plano.preco_mensal > 0 %}
+                                            {% if item.plano.preco_mensal > 0 and item.mensal_disponivel %}
                                             <button type="submit" name="ciclo_pagamento" value="mensal"
                                                 class="btn btn-outline-primary btn-sm"
                                                 {% if item.excede_algum %}disabled title="Seu ministério excede os limites deste plano"{% endif %}>
@@ -469,7 +549,7 @@
                                                 Mensal — R$ {{ item.plano.preco_mensal|floatformat:2|intcomma }}
                                             </button>
                                             {% endif %}
-                                            {% if item.plano.preco_anual > 0 %}
+                                            {% if item.plano.preco_anual > 0 and item.anual_disponivel %}
                                             <button type="submit" name="ciclo_pagamento" value="anual"
                                                 class="btn btn-primary btn-sm"
                                                 {% if item.excede_algum %}disabled title="Seu ministério excede os limites deste plano"{% endif %}>
@@ -479,6 +559,12 @@
                                             </button>
                                             {% endif %}
                                         </form>
+                                        {% else %}
+                                        <p class="text-muted small mb-0">
+                                            {% if item.tipo == 'atual' %}Este é o seu plano atual. {% endif %}
+                                            Contratação indisponível para este plano no momento. Consulte a situação da assinatura acima.
+                                        </p>
+                                        {% endif %}
                                     </div>
                                 </div>
                             </div>
@@ -521,16 +607,16 @@
                         <tbody>
                             {% for invoice in invoices %}
                             <tr>
-                                <td>{{ invoice.created|date:"d/m/Y" }}</td>
+                                <td>{{ invoice.created|date:"d/m/Y"|default:"—" }}</td>
                                 <td>{% if invoice.invoice_number %}Fatura #{{ invoice.invoice_number }}{% else %}Cobrança{% endif %}</td>
                                 <td><strong>R$ {{ invoice.amount_paid|stripe_centavos_para_reais|floatformat:2|intcomma }}</strong></td>
                                 <td>
-                                    {% if invoice.paid %}
+                                    {% if invoice.paid or invoice.status == 'paid' %}
                                         <span class="badge bg-success">Paga</span>
                                     {% elif invoice.status == 'draft' %}
                                         <span class="badge bg-secondary">Rascunho</span>
                                     {% else %}
-                                        <span class="badge bg-warning text-dark">{{ invoice.status }}</span>
+                                        <span class="badge bg-warning text-dark">{% if invoice.status == 'open' %}Em aberto{% elif invoice.status == 'void' %}Anulada{% elif invoice.status == 'uncollectible' %}Não recebida{% else %}Status indisponível{% endif %}</span>
                                     {% endif %}
                                 </td>
                                 <td>

@@ -24,6 +24,7 @@ from configuracao.models import Igreja
 from core.decorators import page_access_required, verificar_assinatura_valida
 from core.utils import get_ministerio_or_error
 from configuracao.services_assinatura import contar_pessoas_ativas, ministerio_pode_adicionar_pessoa_ativa, obter_limite_pessoas_ativas
+from configuracao.services_assinatura import salvar_pessoa_com_capacidade
 from eventos.models import Evento
 from secretaria.forms import MembroForm
 from secretaria.forms_acompanhamento import AcompanhamentoVisitaForm
@@ -699,7 +700,7 @@ def cadastrar_visitante(request):
                 if not is_admin_org(request.user) and not allowed_churches.filter(pk=visitante.igreja_id).exists():
                     messages.error(request, "Erro: Igreja selecionada inválida para sua permissão.")
                 else:
-                    visitante.save(user=request.user)
+                    salvar_pessoa_com_capacidade(visitante, user=request.user)
                     messages.success(request, f"Visitante '{visitante.nome}' cadastrado com sucesso.")
                     if request.GET.get('opener') == 'recepcao':
                         import json
@@ -843,9 +844,10 @@ def criar_visitante_parcial(request):
                     }, status=400)
                 visitante.status_pessoa = default_status
             try:
-                visitante.save(user=request.user)
+                salvar_pessoa_com_capacidade(visitante, user=request.user)
             except Exception as e:
                 logger.exception('Erro ao salvar visitante via AJAX: %s', e)
+                return JsonResponse({'error': str(e)}, status=400)
 
             persisted = False
             try:

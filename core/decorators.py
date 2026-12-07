@@ -30,7 +30,15 @@ def verificar_assinatura_valida(view_func):
         try:
             ministerio = get_ministerio_or_error(request)
         except (PermissionDenied, Http404):
-            # Redireciona para login se ministério não encontrado ou inativo
+            # A pendência organizacional não é falha de autenticação.
+            from contas.contexto_atuacao import obter_ministerio_exclusivo
+            from contas.contexto_atuacao_sessao import limpar_contexto_atuacao
+
+            ministerio_pendente = obter_ministerio_exclusivo(request.user)
+            if ministerio_pendente is not None and not ministerio_pendente.ativo:
+                limpar_contexto_atuacao(request)
+                return redirect('contas:aguardando_aprovacao')
+            # Preserva o tratamento dos demais erros de identidade/organização.
             return redirect('login')
 
         assinatura = obter_assinatura_ministerio(ministerio)

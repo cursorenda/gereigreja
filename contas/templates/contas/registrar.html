@@ -1,120 +1,247 @@
 {% extends 'base_publico.html' %}
 {% load static %}
-
-{% block title %}Registrar Nova Conta e Ministério{% endblock %}
-
-{% block content %}
+{% block title %}Crie sua conta | GereIgreja{% endblock %}
+{% block extra_css %}
 <style>
-.auth-card .card-header { background: linear-gradient(135deg, var(--gi-color-brand-700) 0%, var(--gi-color-brand-900) 100%); color: #fff; border-bottom: 0; }
-.auth-card .card-header h1 { color: #fff !important; }
-.auth-card .btn-primary { background-color: var(--gi-color-brand-700); border-color: var(--gi-color-brand-700); }
-.auth-card .btn-primary:hover { background-color: var(--gi-color-brand-900); border-color: var(--gi-color-brand-900); }
-.auth-card a { color: var(--gi-color-brand-700); }
-.auth-card a:hover { color: var(--gi-color-brand-900); }
+.registration { max-width: 760px; margin: 0 auto; }
+.registration [hidden] { display: none !important; }
+.registration-brand { color: var(--gi-color-brand-900); font-size: 1.25rem; font-weight: 700; letter-spacing: -.03em; }
+.registration-header { margin: 1rem 0 1.75rem; text-align: center; }
+.registration-header h1 { font-size: clamp(1.65rem, 4vw, 2.2rem); letter-spacing: -.035em; margin: .75rem 0; }
+.registration-header p, .registration-muted { color: var(--gi-color-text-muted); }
+.registration-card { padding: clamp(1.25rem, 4vw, 2.5rem); background: var(--gi-color-surface); border: 1px solid var(--gi-color-border); border-radius: var(--gi-radius-lg); box-shadow: var(--gi-shadow-md); }
+.registration-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; list-style: none; padding: 0; margin: 0 0 1rem; }
+.registration-steps li { display: flex; align-items: center; gap: .6rem; padding: .65rem .35rem; border-bottom: 3px solid var(--gi-color-border); font-size: .875rem; line-height: 1.3; }
+.registration-step-number { display: grid; place-items: center; flex: 0 0 1.9rem; width: 1.9rem; height: 1.9rem; border: 1px solid var(--gi-color-border); border-radius: 50%; font-weight: 700; }
+.registration-steps [aria-current="step"] { border-color: var(--gi-color-brand-700); font-weight: 700; }
+.registration-steps [aria-current="step"] .registration-step-number { background: var(--gi-color-brand-900); border-color: var(--gi-color-brand-900); color: var(--gi-color-surface); }
+.registration-steps [data-complete="true"] { border-color: var(--gi-color-brand-700); }
+.registration-steps [data-complete="true"] .registration-step-number { background: var(--gi-color-brand-soft); border-color: var(--gi-color-brand-700); color: var(--gi-color-brand-900); }
+.registration-status { margin-bottom: 1.75rem; font-size: .8125rem; color: var(--gi-color-text-muted); }
+.registration fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.registration legend { float: none; width: auto; font-size: 1.35rem; font-weight: 600; letter-spacing: -.02em; margin-bottom: .5rem; }
+.registration .form-control, .registration .form-select { min-height: 48px; }
+.registration .form-label { font-weight: 600; font-size: .875rem; margin-bottom: .5rem; }
+.registration .form-check-input { min-width: 1rem; min-height: 1rem; }
+.registration .form-check-label { font-size: .875rem; line-height: 1.65; }
+.registration .btn { min-height: 48px; padding: .7rem 1.4rem; }
+.registration :is(input, select, button, a, legend):focus-visible { outline: 3px solid var(--gi-color-brand-900); outline-offset: 3px; box-shadow: 0 0 0 5px var(--gi-focus-ring); }
+.registration-actions { display: flex; justify-content: space-between; gap: .75rem; padding-top: 1.5rem; margin-top: 1rem; border-top: 1px solid var(--gi-color-border); }
+.registration-actions .registration-primary { margin-left: auto; }
+.registration-footer { text-align: center; font-size: .875rem; margin: 1.5rem 0; }
+.registration-error { font-size: .875rem; margin: .4rem 0 0; }
+@media (max-width: 575.98px) {
+    .registration-header { margin-top: 0; }
+    .registration-steps li { flex-direction: column; align-items: flex-start; gap: .5rem; font-size: .75rem; }
+    .registration-actions { flex-wrap: wrap; }
+    .registration-actions .btn { flex: 1 1 auto; }
+}
 </style>
-<div class="container">
-    <div class="row justify-content-center">
-        <div class="col-lg-7"> {# Um pouco mais largo para mais campos #}
-            <div class="card shadow-lg border-0 rounded-lg mt-5 auth-card">
-                <div class="card-header"><h1 class="text-center font-weight-light my-4">Criar Conta e Registrar Ministério</h1></div>
-                <div class="card-body">
-                    {# Mensagens de erro do servidor (se houver) #}
-
-
-                    {# Exibir erros gerais do formulário (non_field_errors) #}
-                    {% if form.non_field_errors %}
-                        <div class="alert alert-danger" role="alert">
-                            {% for error in form.non_field_errors %}
-                                {{ error }}{% if not forloop.last %}<br>{% endif %}
-                            {% endfor %}
+{% endblock %}
+{% block content %}
+<div class="registration">
+    <header class="registration-header">
+        <div class="registration-brand">GereIgreja</div>
+        <h1>Um novo começo para sua gestão</h1>
+        <p class="mb-0">Crie sua conta e organize os primeiros dados do seu Ministério.</p>
+    </header>
+    <div class="registration-card">
+        <ol class="registration-steps" aria-label="Etapas do cadastro" hidden>
+            <li aria-current="step"><span class="registration-step-number" aria-hidden="true">1</span><span>Sua conta<span class="visually-hidden" data-step-status></span></span></li>
+            <li><span class="registration-step-number" aria-hidden="true">2</span><span>Ministério<span class="visually-hidden" data-step-status></span></span></li>
+            <li><span class="registration-step-number" aria-hidden="true">3</span><span>Primeira igreja<span class="visually-hidden" data-step-status></span></span></li>
+        </ol>
+        <p id="registration-status" class="registration-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
+        {% for message in messages %}
+            <div class="alert {% if message.tags == 'error' %}alert-danger{% else %}alert-info{% endif %}" role="alert">{{ message }}</div>
+        {% endfor %}
+        {% if form.errors %}
+            <div class="alert alert-danger" id="registration-errors" role="alert">
+                <p class="mb-1 fw-semibold">Revise os campos indicados para continuar.</p>
+                <ul class="mb-0">
+                    {% for field in form %}{% if field.errors %}<li><a href="#{{ field.id_for_label }}" data-error-link>{{ field.label }}</a></li>{% endif %}{% endfor %}
+                    {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+                </ul>
+            </div>
+        {% endif %}
+        <form method="post" id="registration-form">
+            {% csrf_token %}
+            <fieldset data-registration-step="0">
+                <legend tabindex="-1">Sua conta</legend>
+                <p class="registration-muted small mb-4">Seus dados de acesso. Todos os campos são obrigatórios.</p>
+                <div class="row">
+                    {% for field in form %}
+                        {% if field.name == 'primeiro_nome' or field.name == 'ultimo_nome' or field.name == 'email' or field.name == 'senha' or field.name == 'confirmar_senha' %}
+                            <div class="{% if field.name == 'email' %}col-12{% else %}col-md-6{% endif %} mb-3">
+                                <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                {{ field }}
+                                {% if field.name == 'senha' %}<p class="registration-muted small mt-2 mb-0" id="password-hint">Use uma senha pessoal e segura. Evite sequências, dados pessoais e senhas comuns.</p>{% endif %}
+                                {% if field.errors %}<div class="registration-error text-danger" id="{{ field.id_for_label }}-errors" data-server-error>{% for error in field.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+                            </div>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <fieldset data-registration-step="1">
+                <legend tabindex="-1">Seu Ministério</legend>
+                <p class="registration-muted small mb-4">Como a sua organização é conhecida?</p>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.nome_fantasia_org.id_for_label }}">{{ form.nome_fantasia_org.label }}</label>
+                    {{ form.nome_fantasia_org }}
+                    <p class="registration-muted small mt-2 mb-0" id="ministry-hint">O Ministério reúne sua organização. A primeira igreja pode ter outro nome.</p>
+                    {% if form.nome_fantasia_org.errors %}<div class="registration-error text-danger" id="{{ form.nome_fantasia_org.id_for_label }}-errors" data-server-error>{% for error in form.nome_fantasia_org.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+                </div>
+            </fieldset>
+            <fieldset data-registration-step="2">
+                <legend tabindex="-1">Sua primeira igreja</legend>
+                <p class="registration-muted small mb-4">Informe os dados reais da sua sede ou igreja independente no Brasil. Todos os campos são obrigatórios.</p>
+                {% for field in form %}
+                    {% if field.name == 'nome_igreja' or field.name == 'tipo_igreja' %}
+                        <div class="mb-3">
+                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                            {{ field }}
+                            {% if field.errors %}<div class="registration-error text-danger" id="{{ field.id_for_label }}-errors" data-server-error>{% for error in field.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
                         </div>
                     {% endif %}
-
-                    <form method="post">
-                        {% csrf_token %}
-
-                        <h5 class="mb-3">Seus Dados</h5>
-                        <div class="row mb-3">
-                            <div class="col-md-6">
-                                <div class="form-floating mb-3 mb-md-0">
-                                    {{ form.primeiro_nome }}
-                                    <label for="{{ form.primeiro_nome.id_for_label }}">{{ form.primeiro_nome.label }}</label>
-                                </div>
-                                 {% if form.primeiro_nome.errors %}<div class="invalid-feedback d-block">{{ form.primeiro_nome.errors|striptags }}</div>{% endif %}
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-floating">
-                                    {{ form.ultimo_nome }}
-                                    <label for="{{ form.ultimo_nome.id_for_label }}">{{ form.ultimo_nome.label }}</label>
-                                </div>
-                                 {% if form.ultimo_nome.errors %}<div class="invalid-feedback d-block">{{ form.ultimo_nome.errors|striptags }}</div>{% endif %}
-                            </div>
-                        </div>
-                        <div class="form-floating mb-3">
-                            {{ form.email }}
-                            <label for="{{ form.email.id_for_label }}">{{ form.email.label }}</label>
-                        </div>
-                         {% if form.email.errors %}<div class="invalid-feedback d-block">{{ form.email.errors|striptags }}</div>{% endif %}
-
-                        <div class="row mb-3">
-                            <div class="col-md-6">
-                                <div class="form-floating mb-3 mb-md-0">
-                                    {{ form.senha }}
-                                    <label for="{{ form.senha.id_for_label }}">{{ form.senha.label }}</label>
-                                </div>
-                                 {% if form.senha.errors %}<div class="invalid-feedback d-block">{{ form.senha.errors|striptags }}</div>{% endif %}
-                            </div>
-                            <div class="col-md-6">
-                                <div class="form-floating mb-3 mb-md-0">
-                                    {{ form.confirmar_senha }}
-                                    <label for="{{ form.confirmar_senha.id_for_label }}">{{ form.confirmar_senha.label }}</label>
-                                </div>
-                                 {% if form.confirmar_senha.errors %}<div class="invalid-feedback d-block">{{ form.confirmar_senha.errors|striptags }}</div>{% endif %}
-                            </div>
-                        </div>
-
-                        <hr class="my-4">
-
-                        <h5 class="mb-3">Dados do Ministério</h5>
-                        <div class="form-floating mb-3">
-                            {{ form.nome_fantasia_org }}
-                            <label for="{{ form.nome_fantasia_org.id_for_label }}">{{ form.nome_fantasia_org.label }}</label>
-                        </div>
-                         {% if form.nome_fantasia_org.errors %}<div class="invalid-feedback d-block">{{ form.nome_fantasia_org.errors|striptags }}</div>{% endif %}
-
-                        {# Adicionar outros campos do ministério aqui se foram adicionados ao form #}
-
-                        <hr class="my-4">
-
-                        {# Consentimento LGPD - Termos de Uso e Política de Privacidade #}
-                        <div class="form-check mb-3">
-                            <input type="checkbox" class="form-check-input" id="id_aceito_termos" name="aceito_termos" required>
-                            <label class="form-check-label" for="id_aceito_termos">
-                                Li e aceito os 
-                                <a href="{% url 'termos_condicoes' %}" target="_blank" rel="noopener noreferrer">Termos de Uso</a>
-                                e a
-                                <a href="{% url 'politica_privacidade' %}" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>
-                                <span class="text-danger">*</span>
-                            </label>
-                            {% if form.aceito_termos.errors %}
-                                <div class="invalid-feedback d-block">
-                                    {{ form.aceito_termos.errors|striptags }}
-                                </div>
-                            {% endif %}
-                        </div>
-
-                        <div class="mt-4 mb-0">
-                            <div class="d-grid">
-                                <button type="submit" class="btn btn-primary btn-block">Criar Conta e Registrar Ministério</button>
-                            </div>
-                        </div>
-                    </form>
+                {% endfor %}
+                <div class="row">
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label" for="{{ form.estado_igreja.id_for_label }}">{{ form.estado_igreja.label }}</label>
+                        {{ form.estado_igreja }}
+                        {% if form.estado_igreja.errors %}<div class="registration-error text-danger" id="{{ form.estado_igreja.id_for_label }}-errors" data-server-error>{% for error in form.estado_igreja.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+                    </div>
+                    <div class="col-md-8 mb-3">
+                        <label class="form-label" for="{{ form.cidade_igreja.id_for_label }}">{{ form.cidade_igreja.label }}</label>
+                        {{ form.cidade_igreja }}
+                        {% if form.cidade_igreja.errors %}<div class="registration-error text-danger" id="{{ form.cidade_igreja.id_for_label }}-errors" data-server-error>{% for error in form.cidade_igreja.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+                    </div>
                 </div>
-                <div class="card-footer text-center py-3">
-                    <div class="small"><a href="{% url 'login' %}">Já tem uma conta? Faça login</a></div> {# Link para página de login #}
+                <div class="form-check mt-3">
+                    <input type="checkbox" class="form-check-input" id="id_aceito_termos" name="aceito_termos" required{% if form.aceito_termos.value %} checked{% endif %}>
+                    <label class="form-check-label" for="id_aceito_termos">Li e aceito os <a href="{% url 'termos_condicoes' %}" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e a <a href="{% url 'politica_privacidade' %}" target="_blank" rel="noopener noreferrer">Política de Privacidade</a>.</label>
+                    {% if form.aceito_termos.errors %}<div class="registration-error text-danger" id="id_aceito_termos-errors" data-server-error>{% for error in form.aceito_termos.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
                 </div>
+            </fieldset>
+            <div class="registration-actions">
+                <button type="button" class="btn btn-outline-primary" id="registration-back" hidden>Voltar</button>
+                <button type="button" class="btn btn-primary registration-primary" id="registration-next" hidden>Continuar</button>
+                <button type="submit" class="btn btn-primary registration-primary" id="registration-submit">Criar conta e começar</button>
             </div>
-        </div>
+            <noscript><p class="registration-muted small mt-3 mb-0">Preencha as três seções acima e envie seu cadastro ao final.</p></noscript>
+        </form>
     </div>
+    <p class="registration-footer">Já tem uma conta? <a href="{% url 'login' %}">Entrar no GereIgreja</a></p>
 </div>
-{% endblock content %}
+{% endblock %}
+{% block extra_js %}
+<script>
+(() => {
+    'use strict';
+    const form = document.getElementById('registration-form');
+    const steps = Array.from(form.querySelectorAll('[data-registration-step]'));
+    const progress = document.querySelector('.registration-steps');
+    const markers = Array.from(progress.children);
+    const status = document.getElementById('registration-status');
+    const back = document.getElementById('registration-back');
+    const next = document.getElementById('registration-next');
+    const submit = document.getElementById('registration-submit');
+    const labels = ['Sua conta', 'Ministério', 'Primeira igreja'];
+    let current = 0;
+    let submitting = false;
+
+    const controls = step => Array.from(step.querySelectorAll('input, select'));
+    const field = name => form.elements.namedItem(name);
+    const confirmation = field('confirmar_senha');
+    function checkConfirmation() {
+        confirmation.setCustomValidity(confirmation.value && confirmation.value !== field('senha').value ? 'As senhas não coincidem.' : '');
+    }
+    function showStep(index, moveFocus = true) {
+        current = index;
+        steps.forEach((step, i) => { step.hidden = i !== index; });
+        markers.forEach((marker, i) => {
+            marker.removeAttribute('aria-current');
+            if (i === index) marker.setAttribute('aria-current', 'step');
+            marker.dataset.complete = String(i < index);
+            marker.querySelector('[data-step-status]').textContent = i < index ? ' — concluída' : '';
+        });
+        status.textContent = 'Etapa ' + (index + 1) + ' de 3 — ' + labels[index];
+        back.hidden = index === 0;
+        next.hidden = index === steps.length - 1;
+        submit.hidden = index !== steps.length - 1;
+        if (moveFocus) steps[index].querySelector('legend').focus();
+    }
+    function validateStep(index) {
+        checkConfirmation();
+        const invalid = controls(steps[index]).find(control => !control.checkValidity());
+        if (!invalid) return true;
+        showStep(index, false);
+        invalid.setAttribute('aria-invalid', 'true');
+        invalid.focus();
+        invalid.reportValidity();
+        return false;
+    }
+    next.addEventListener('click', () => {
+        if (!submitting && validateStep(current)) showStep(current + 1);
+    });
+    back.addEventListener('click', () => {
+        if (!submitting && current > 0) showStep(current - 1);
+    });
+    form.addEventListener('input', event => {
+        const control = event.target;
+        if (control === field('senha') || control === confirmation) checkConfirmation();
+        control.removeAttribute('aria-invalid');
+    });
+    form.addEventListener('submit', event => {
+        if (submitting) { event.preventDefault(); return; }
+        if (current < steps.length - 1) {
+            event.preventDefault();
+            if (validateStep(current)) showStep(current + 1);
+            return;
+        }
+        for (let i = 0; i < steps.length; i++) {
+            if (!validateStep(i)) { event.preventDefault(); return; }
+        }
+        submitting = true;
+        form.setAttribute('aria-busy', 'true');
+        [back, next, submit].forEach(button => { button.disabled = true; });
+        submit.textContent = 'Criando sua conta…';
+        status.textContent = 'Enviando seu cadastro. Aguarde.';
+    });
+    form.querySelectorAll('[data-server-error]').forEach(error => {
+        const control = document.getElementById(error.id.replace(/-errors$/, ''));
+        if (control) {
+            control.setAttribute('aria-invalid', 'true');
+            control.setAttribute('aria-describedby', error.id);
+        }
+    });
+    const hints = {senha: 'password-hint', nome_fantasia_org: 'ministry-hint'};
+    Object.entries(hints).forEach(([name, id]) => {
+        const control = field(name);
+        control.setAttribute('aria-describedby', [id, control.getAttribute('aria-describedby')].filter(Boolean).join(' '));
+    });
+    const autocomplete = {primeiro_nome: 'given-name', ultimo_nome: 'family-name', email: 'email', senha: 'new-password', confirmar_senha: 'new-password', nome_fantasia_org: 'organization', estado_igreja: 'address-level1', cidade_igreja: 'address-level2'};
+    Object.entries(autocomplete).forEach(([name, value]) => { field(name).autocomplete = value; });
+    document.querySelectorAll('#registration-errors [data-error-link]').forEach(link => {
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            const control = document.getElementById(link.hash.slice(1));
+            showStep(steps.indexOf(control.closest('[data-registration-step]')), false);
+            control.focus();
+        });
+    });
+    window.addEventListener('pageshow', () => {
+        submitting = false;
+        form.removeAttribute('aria-busy');
+        [back, next, submit].forEach(button => { button.disabled = false; });
+        submit.textContent = 'Criar conta e começar';
+        showStep(current, false);
+    });
+    // Sem JavaScript, todas as seções e o envio nativo continuam disponíveis.
+    form.noValidate = true;
+    progress.hidden = false;
+    status.hidden = false;
+    const firstError = steps.findIndex(step => step.querySelector('[data-server-error]'));
+    showStep(firstError >= 0 ? firstError : 0, firstError >= 0);
+})();
+</script>
+{% endblock %}

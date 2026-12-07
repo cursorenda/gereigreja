@@ -160,10 +160,7 @@ class ElegibilidadeGratuitaTestCase(TestCase):
     def setUp(self):
         self.plano_pioneiro = criar_plano(limite_membros=10)
         self.ministerio, self.admin = criar_ministerio()
-        self.igreja = Igreja.objects.create(
-            ministerio=self.ministerio,
-            nome_igreja='Igreja Teste',
-        )
+        self.igreja = self.ministerio.igrejas.get()
 
     def test_sem_membros_e_elegivel(self):
         self.assertTrue(self.ministerio.verificar_elegibilidade_plano_gratuito())
@@ -202,13 +199,13 @@ class ElegibilidadeGratuitaTestCase(TestCase):
             criar_membro(self.igreja, nome_suffix=str(i))
         self.assertTrue(self.ministerio.verificar_elegibilidade_plano_gratuito())
 
-    def test_sem_plano_pioneiro_usa_fallback_50(self):
-        """Sem plano cadastrado, fallback é 50."""
+    def test_sem_plano_pioneiro_nao_presume_capacidade(self):
+        """Ausência de configuração não concede elegibilidade gratuita."""
         self.plano_pioneiro.delete()
-        # 49 membros ativos → elegível
+        # A quantidade não substitui a configuração ausente.
         for i in range(49):
             criar_membro(self.igreja, nome_suffix=str(i))
-        self.assertTrue(self.ministerio.verificar_elegibilidade_plano_gratuito())
+        self.assertFalse(self.ministerio.verificar_elegibilidade_plano_gratuito())
         # 51 membros ativos → não elegível
         criar_membro(self.igreja, nome_suffix='50')
         criar_membro(self.igreja, nome_suffix='51')
@@ -223,10 +220,7 @@ class AssinaturaEstaRegularTestCase(TestCase):
     def setUp(self):
         self.plano = criar_plano(limite_membros=100)
         self.ministerio, self.admin = criar_ministerio()
-        self.igreja = Igreja.objects.create(
-            ministerio=self.ministerio,
-            nome_igreja='Igreja Base',
-        )
+        self.igreja = self.ministerio.igrejas.get()
         desativar_liberacoes_automaticas(self.ministerio)
 
     # --- 2.1 Sem assinatura ---
@@ -680,12 +674,12 @@ class ModuloTestCase(TestCase):
         )
         self.assertTrue(ministerio_pode_usar_modulo(self.ministerio, 'comunicacao'))
 
-    def test_sem_plano_efetivo_retorna_true(self):
-        """Sem plano nenhum → fail-open para módulos."""
+    def test_sem_plano_efetivo_retorna_false(self):
+        """Plano ausente é configuração comercial incompleta, não acesso ilimitado."""
         # Sem assinatura, sem plano pioneiro
         self.plano_sem_comunicacao.delete()
         self.plano_com_comunicacao.delete()
-        self.assertTrue(ministerio_pode_usar_modulo(self.ministerio, 'financeiro'))
+        self.assertFalse(ministerio_pode_usar_modulo(self.ministerio, 'financeiro'))
 
 
 # ===========================================================================

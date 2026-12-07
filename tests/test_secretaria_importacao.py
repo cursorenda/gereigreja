@@ -12,12 +12,13 @@ from django.contrib.auth.models import Group, User, Permission
 from django.urls import reverse
 from openpyxl import Workbook
 from secretaria.models import Pessoa, Igreja, StatusPessoa, TipoPessoa
-from configuracao.models import PerfilUsuario
+from configuracao.models import PerfilUsuario, Plano
 from contas.constants import ADMIN_MINISTERIO, SECRETARIO_LOCAL
 from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
 
 class ImportacaoPessoasTest(TestCase):
     def setUp(self):
+        self.plano = Plano.objects.create(codigo_plano='pioneiro', nome='Entrada gratuita', limite_membros=3, limite_igrejas=0)
         principal = User.objects.create_user(username='principal', password='1234')
         self.user = User.objects.create_user(username='admin', password='1234')
         perm = Permission.objects.get(codename='add_pessoa')
@@ -76,6 +77,39 @@ class ImportacaoPessoasTest(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.assertTrue(Pessoa.objects.filter(nome="João Teste").exists())
         os.unlink(tmp_path)
+
+    def importar_linhas_limite(self, status='Ativo', cpf='123.456.789-09'):
+        caminho = self.gerar_excel([[cpf, 'Pessoa importada', '', '', '01/01/1990', 'M',
+            'Central', status, 'Membro', '', '', '', '', 'SP', '', '']])
+        self.addCleanup(os.unlink, caminho)
+        with open(caminho, 'rb') as arquivo:
+            return self.client.post(reverse('secretaria:importar_pessoas'), {'arquivo': arquivo})
+
+    def preencher_capacidade(self):
+        for i in range(3):
+            Pessoa.objects.create(nome=f'Existente {i}', igreja=self.outra_igreja,
+                                  tipo_pessoa=self.tipo, status_pessoa=self.status)
+
+    def test_importacao_ativa_bloqueada_no_teto_de_todas_as_igrejas(self):
+        self.preencher_capacidade()
+        resposta = self.importar_linhas_limite()
+        self.assertContains(resposta, 'Limite de pessoas ativas', status_code=200)
+        self.assertEqual(Pessoa.objects.count(), 3)
+
+    def test_importacao_inativa_permitida_no_teto(self):
+        self.preencher_capacidade()
+        StatusPessoa.objects.create(nome='Inativo')
+        self.assertEqual(self.importar_linhas_limite('Inativo').status_code, 302)
+        self.assertEqual(Pessoa.objects.count(), 4)
+
+    def test_importacao_reativacao_bloqueada_sem_alterar_registro(self):
+        self.preencher_capacidade()
+        inativo = StatusPessoa.objects.create(nome='Inativo')
+        pessoa = Pessoa.objects.create(cpf='123.456.789-09', nome='Preservada', igreja=self.igreja,
+                                      tipo_pessoa=self.tipo, status_pessoa=inativo)
+        self.assertContains(self.importar_linhas_limite(), 'Limite de pessoas ativas', status_code=200)
+        pessoa.refresh_from_db()
+        self.assertEqual((pessoa.nome, pessoa.status_pessoa_id), ('Preservada', inativo.pk))
 
     def test_importacao_erro_cpf(self):
         dados = [

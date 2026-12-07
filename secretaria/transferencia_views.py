@@ -182,12 +182,12 @@ def solicitar_transferencia(request):
             membro_id = form.cleaned_data['membro'].pk
             with transaction.atomic():
                 membro_atual = get_object_or_404(
-                    Membro.objects.select_for_update().select_related('igreja', 'igreja__ministerio')
+                    Membro.objects.select_for_update(of=('self',)).select_related('igreja', 'igreja__ministerio')
                     .filter(igreja__in=igrejas_origem),
                     pk=membro_id,
                 )
                 igreja_destino = get_object_or_404(
-                    Igreja.objects.select_for_update(),
+                    Igreja.objects.select_for_update(of=('self',)),
                     pk=form.cleaned_data['igreja_destino'].pk,
                 )
                 if (
@@ -277,7 +277,7 @@ def aprovar_transferencia(request, pk):
         with transaction.atomic():
             transferencia = get_object_or_404(
                 _transferencias_com_destino_no_escopo(request)
-                .select_for_update()
+                .select_for_update(of=('self',))
                 .select_related('igreja_origem', 'igreja_destino'),
                 pk=pk,
             )
@@ -286,7 +286,7 @@ def aprovar_transferencia(request, pk):
                 return redirect('secretaria:lista_transferencias')
 
             membro = get_object_or_404(
-                Membro.objects.select_for_update().select_related('igreja'),
+                Membro.objects.select_for_update(of=('self',)).select_related('igreja'),
                 pk=transferencia.membro_id,
             )
             if (
@@ -344,7 +344,7 @@ def recusar_transferencia(request, pk):
         with transaction.atomic():
             transferencia = get_object_or_404(
                 _transferencias_com_destino_no_escopo(request)
-                .select_for_update()
+                .select_for_update(of=('self',))
                 .select_related('membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante'),
                 pk=pk,
             )
@@ -408,7 +408,7 @@ def cancelar_transferencia(request, pk):
         with transaction.atomic():
             transferencia = get_object_or_404(
                 _transferencias_com_origem_no_escopo(request)
-                .select_for_update()
+                .select_for_update(of=('self',))
                 .select_related('membro', 'igreja_origem', 'igreja_destino', 'usuario_solicitante'),
                 pk=pk,
             )

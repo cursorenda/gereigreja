@@ -14,7 +14,7 @@ from django.urls import reverse
 from contas.constants import ADMIN_MINISTERIO, MEMBRO_COMUM, PASTOR_LOCAL, SECRETARIO_LOCAL, TESOUREIRO
 from contas.contexto_atuacao import obter_contexto_atuacao, resolver_contextos_atuacao
 from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
-from configuracao.models import Departamento, DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario
+from configuracao.models import Departamento, DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario, Plano
 from secretaria.models import Pessoa, StatusPessoa, TipoPessoa
 
 
@@ -23,6 +23,7 @@ User = get_user_model()
 
 class LoginRedirectPorPapelTests(TestCase):
     def setUp(self):
+        Plano.objects.create(codigo_plano='pioneiro', nome='Entrada gratuita', limite_igrejas=0)
         self.groups = {
             name: Group.objects.get_or_create(name=name)[0]
             for name in (ADMIN_MINISTERIO, MEMBRO_COMUM, PASTOR_LOCAL, SECRETARIO_LOCAL, TESOUREIRO)

@@ -101,11 +101,47 @@ def resposta_contexto_ministerial(request, tipos=ADMIN_MINISTERIAL, *, navegacio
     raise PermissionDenied('A atuação ativa não permite esta administração ministerial.')
 
 
-def contexto_ministerial_required(tipos=ADMIN_MINISTERIAL, *, navegacional=True):
+def precisa_regularizacao_comercial(user):
+    """Diagnóstico comercial restrito à administração já reconhecida do tenant.
+
+    Não cria atuação nem concede acesso a módulos. A exceção sem atuação só é
+    consumida pelas rotas de billing explicitamente marcadas abaixo.
+    """
+    from .constants import user_is_admin
+    from .contexto_atuacao import obter_ministerio_exclusivo
+    from configuracao.services_assinatura import (
+        assinatura_esta_regular, obter_assinatura_ministerio,
+        obter_plano_efetivo_ministerio,
+    )
+
+    if not getattr(user, 'is_authenticated', False) or user.is_superuser or not user_is_admin(user):
+        return False
+    ministerio = obter_ministerio_exclusivo(user)
+    perfil = getattr(user, 'perfil', None)
+    if (ministerio is None or not ministerio.ativo or ministerio.is_demo
+            or getattr(perfil, 'ministerio_id', None) != ministerio.pk):
+        return False
+    return (obter_plano_efetivo_ministerio(ministerio) is None
+            or not assinatura_esta_regular(obter_assinatura_ministerio(ministerio), ministerio))
+
+
+def contexto_ministerial_required(tipos=ADMIN_MINISTERIAL, *, navegacional=True, regularizacao_comercial=False):
     """Deve ficar dentro dos decorators de autorização canônica existentes."""
     def decorator(view):
         @wraps(view)
         def wrapped(request, *args, **kwargs):
+            if regularizacao_comercial:
+                from .constants import user_is_admin
+
+                if not user_is_admin(request.user):
+                    raise PermissionDenied('Administração do Ministério obrigatória para billing.')
+                from .contexto_atuacao import obter_ministerio_exclusivo
+
+                if not request.user.is_superuser and obter_ministerio_exclusivo(request.user) is None:
+                    raise PermissionDenied('Organização ministerial inequívoca obrigatória para billing.')
+                contexto = obter_contexto_atuacao_ativo(request)
+                if contexto is None and precisa_regularizacao_comercial(request.user):
+                    return view(request, *args, **kwargs)
             resposta = resposta_contexto_ministerial(request, tipos, navegacional=navegacional)
             if resposta is not None:
                 return resposta

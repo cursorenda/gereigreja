@@ -14,6 +14,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
 from contas.page_permissions import user_can_access_page
 from core.utils import get_igrejas_selecionaveis
+from configuracao.services_assinatura import bloquear_ministerio_capacidade, salvar_pessoa_com_capacidade
 
 from .forms_importacao import ImportacaoPessoasForm
 from .forms import validar_cpf
@@ -179,6 +180,7 @@ def importar_pessoas(request):
                 )
                 try:
                     with transaction.atomic():
+                        bloquear_ministerio_capacidade(pk=igreja.ministerio_id)
                         pessoa_obj = Pessoa.objects.filter(
                             cpf__in=[cpf_validado, cpf_mascarado, cpf_bruto],
                         ).first()
@@ -207,7 +209,7 @@ def importar_pessoas(request):
                         pessoa_obj.estado = estado
                         pessoa_obj.telefone = telefone
                         pessoa_obj.email = email
-                        pessoa_obj.save()
+                        salvar_pessoa_com_capacidade(pessoa_obj)
                     pessoas_criadas += 1
                 except (ValidationError, IntegrityError) as erro:
                     erros.append({

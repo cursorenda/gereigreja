@@ -15,7 +15,11 @@ from contas.constants import (
 )
 from core.decorators import user_passes_test_or_403, admin_ministerio_required, verificar_assinatura_valida  # Importar decorator que lança 403 e assinatura
 from configuracao.services_assinatura import (
+    bloquear_ministerio_capacidade,
     contar_pessoas_ativas,
+    erros_capacidade_plano,
+    obter_pioneiro_compativel,
+    checkout_confirmado,
     dias_restantes_graca,
     dias_restantes_trial,
     iniciar_trial,
@@ -25,6 +29,13 @@ from configuracao.services_assinatura import (
     ministerio_pode_criar_igreja,
     obter_limite_pessoas_ativas,
     obter_plano_efetivo_ministerio,
+    consultar_dados_stripe_assinatura,
+    recorrencia_paga_nao_conciliada,
+    situacao_inadimplencia,
+)
+from configuracao.services_alteracoes_pagas import (
+    registrar_checkout_confirmado, registrar_fatura_confirmada,
+    revalidar_alteracao_paga, evento_de_assinatura_vigente,
 )
 
 # --- NOVA VIEW: Perfil de qualquer usuário (admin/gestor pode ver o perfil de outro usuário) ---
@@ -1855,12 +1866,15 @@ def sincronizar_programacoes_padrao_igreja(request, igreja_id):
 @login_required
 @user_passes_test_or_403(pode_editar_configuracao_org) # Use a permissão apropriada
 @contexto_ministerial_required()
+@transaction.atomic
 def adicionar_igreja(request):
     ministerio = get_ministerio_or_error(request) # Usar a função auxiliar
+    if request.method == 'POST':
+        ministerio = bloquear_ministerio_capacidade(pk=ministerio.pk)
 
     if request.method == 'POST' and not ministerio_pode_criar_igreja(ministerio):
         plano = obter_plano_efetivo_ministerio(ministerio)
-        limite = plano.limite_igrejas if plano else 1
+        limite = plano.limite_igrejas if plano else 'plano não configurado'
         messages.error(request, f"Limite de igrejas do seu plano foi atingido ({limite}). Faça upgrade para adicionar mais igrejas.")
         return redirect('configuracao:gerenciar_assinatura')
 
@@ -2179,6 +2193,8 @@ def _anotar_tipo_planos(planos, plano_efetivo, pessoas_ativas=0, igrejas_ativas=
     for p in planos:
         if p.id == efetivo_id:
             tipo = 'atual'
+        elif efetivo_id is None:
+            tipo = 'disponivel'
         elif efetivo_ordem is not None and p.ordem_liberacao > efetivo_ordem:
             if not primeiro_upgrade_encontrado:
                 tipo = 'recomendado'
@@ -2199,41 +2215,10 @@ def _anotar_tipo_planos(planos, plano_efetivo, pessoas_ativas=0, igrejas_ativas=
     return resultado
 
 
-def _registrar_historico_mensalidade(
-    ministerio,
-    plano,
-    valor,
-    data_inicio,
-    data_fim=None,
-    observacao='',
-):
-    """Registra mensalidade no histórico com deduplicação por observação Stripe."""
-    from configuracao.models import HistoricoAssinatura
-
-    observacao = (observacao or '').strip()
-    if observacao:
-        ja_existe = HistoricoAssinatura.objects.filter(
-            ministerio=ministerio,
-            tipo='mensalidade',
-            observacao=observacao,
-        ).exists()
-        if ja_existe:
-            return
-
-    HistoricoAssinatura.objects.create(
-        ministerio=ministerio,
-        plano=plano,
-        tipo='mensalidade',
-        valor=valor,
-        status='paga',
-        data_inicio=data_inicio,
-        data_fim=data_fim,
-        observacao=observacao or None,
-    )
-
-
+@transaction.non_atomic_requests
 @login_required
-@contexto_ministerial_required()
+@admin_ministerio_required
+@contexto_ministerial_required(regularizacao_comercial=True)
 def gerenciar_assinatura(request):
     """
     Permite ao administrador do ministério visualizar os planos disponíveis,
@@ -2242,112 +2227,129 @@ def gerenciar_assinatura(request):
     ministerio = get_ministerio_or_error(request)
     if ministerio.is_demo:
         raise PermissionDenied('Operações de cobrança estão indisponíveis no ambiente Demo.')
+    # A intenção paga deve ser commitada antes de chamadas externas. O serviço
+    # gerencia seus próprios locks; não o incluir na transação de _gerenciar.
+    if request.method == 'POST' and request.POST.get('plano_id'):
+        from configuracao.services_contratacao_stripe import validar_ciclo_nova_contratacao, ContratacaoBloqueada
+        try:
+            validar_ciclo_nova_contratacao(request.POST.get('ciclo_pagamento'))
+        except ContratacaoBloqueada as exc:
+            messages.warning(request, str(exc))
+            return redirect('configuracao:gerenciar_assinatura')
+    if request.method == 'POST' and request.POST.get('plano_id') and not any(
+            request.POST.get(chave) for chave in ('action', 'revalidar_alteracao', 'ativar_trial', 'ativar_cortesia')):
+        from configuracao.services_contratacao_stripe import iniciar_contratacao_paga, ContratacaoBloqueada
+        try:
+            plano = Plano.objects.filter(pk=int(request.POST['plano_id'])).first()
+            if plano and plano.preco_mensal > 0:
+                if request.POST.get('stripe_coupon', '').strip():
+                    raise ContratacaoBloqueada('Contratação com cupom requer conciliação comercial; nenhum desconto foi ignorado ou cobrado automaticamente.')
+                retorno = request.build_absolute_uri(reverse('configuracao:gerenciar_assinatura'))
+                url = iniciar_contratacao_paga(ministerio_id=ministerio.pk, plano_id=plano.pk,
+                    ciclo=request.POST.get('ciclo_pagamento'), cancel_url=retorno,
+                    success_url=retorno + '?status=success&session_id={CHECKOUT_SESSION_ID}')
+                if url:
+                    return redirect(url)
+                messages.info(request, 'Checkout expirado confirmado. Solicite uma nova contratação se desejar continuar.')
+                return redirect('configuracao:gerenciar_assinatura')
+        except (ContratacaoBloqueada, ValueError) as exc:
+            messages.warning(request, str(exc))
+            return redirect('configuracao:gerenciar_assinatura')
+    dados_stripe = None
+    if request.method == 'GET':
+        from configuracao.services_contratacao_stripe import ContratacaoBloqueada
+        checkout_id = request.GET.get('session_id', '').strip() if request.GET.get('status') == 'success' else ''
+        try:
+            dados_stripe = consultar_dados_stripe_assinatura(ministerio, checkout_id)
+        except ContratacaoBloqueada as exc:
+            messages.warning(request, str(exc))
+            return redirect('configuracao:gerenciar_assinatura')
+    return _gerenciar_assinatura(request, ministerio, dados_stripe=dados_stripe)
+
+
+def _gerenciar_assinatura(request, ministerio, *, capacidade_bloqueada=False, dados_stripe=None):
+    ministerio.refresh_from_db()
+    if not ministerio.ativo or ministerio.is_demo:
+        raise PermissionDenied
     assinatura_atual = AssinaturaMinisterio.objects.filter(ministerio=ministerio).order_by('-data_inicio').first()
+    agora = timezone.now()
+    # POSTs e consultas com mutação comercial usam o mesmo lock das inclusões.
+    # A decisão usa a mesma assinatura e instante das expirações abaixo. Depois
+    # de esperar pelo lock, releia tudo; não reaproveite o snapshot anterior.
+    mutacao = request.method == 'POST' or (
+        request.GET.get('status') == 'success' and bool(request.GET.get('session_id', '').strip())
+    )
+    if not mutacao and assinatura_atual:
+        mutacao = bool(
+            (assinatura_atual.status == 'pendente_pagamento' and assinatura_atual.data_fim_graca_inadimplencia
+             and agora > assinatura_atual.data_fim_graca_inadimplencia)
+            or (assinatura_atual.trial_ativo and assinatura_atual.data_inicio_trial
+                and agora >= assinatura_atual.data_inicio_trial + timedelta(days=assinatura_atual.dias_trial_totais or 14))
+        )
+    if mutacao and not capacidade_bloqueada:
+        with transaction.atomic():
+            ministerio = bloquear_ministerio_capacidade(pk=ministerio.pk)
+            return _gerenciar_assinatura(request, ministerio, capacidade_bloqueada=True, dados_stripe=dados_stripe)
 
     # Reconciliacao de sucesso de checkout para cobrir atraso/falha de webhook.
     checkout_status = request.GET.get('status')
     checkout_session_id = request.GET.get('session_id', '').strip()
-    if checkout_status == 'success' and checkout_session_id:
+    if checkout_status == 'success' and checkout_session_id and dados_stripe and dados_stripe['checkout'] is not None:
         try:
-            session = stripe.checkout.Session.retrieve(
-                checkout_session_id,
-                expand=['subscription', 'subscription.latest_invoice'],
-            )
+            session = dados_stripe['checkout']
             metadata = session.get('metadata', {}) or {}
             if str(metadata.get('ministerio_id', '')) == str(ministerio.id):
                 plano_id = metadata.get('plano_id')
                 ciclo_pagamento = metadata.get('ciclo_pagamento')
                 plano_checkout = Plano.objects.filter(id=plano_id).first()
-                if plano_checkout and ciclo_pagamento in ('mensal', 'anual'):
-                    data_inicio = timezone.now()
-                    subscription_obj = session.get('subscription') or {}
-                    current_period_end = subscription_obj.get('current_period_end')
-                    data_fim = data_inicio + (timedelta(days=365) if ciclo_pagamento == 'anual' else timedelta(days=30))
-                    if current_period_end:
-                        from datetime import datetime
-
-                        dt = datetime.fromtimestamp(current_period_end)
-                        data_fim = timezone.make_aware(dt, timezone.get_current_timezone()) if timezone.is_naive(dt) else dt
-
-                    assinatura_atual, _ = AssinaturaMinisterio.objects.update_or_create(
-                        ministerio=ministerio,
-                        defaults={
-                            'plano': plano_checkout,
-                            'data_inicio': data_inicio,
-                            'data_fim': data_fim,
-                            'ciclo_pagamento': ciclo_pagamento,
-                            'status': 'ativa',
-                            'periodo_cortesia_ativo': False,
-                            'trial_ativo': False,
-                            'tentativas_falha_pagamento': 0,
-                            'data_fim_graca_inadimplencia': None,
-                            'id_transacao_gateway': session.get('subscription'),
-                        },
-                    )
-
-                    stripe_customer_id = session.get('customer')
-                    if stripe_customer_id and ministerio.stripe_customer_id != stripe_customer_id:
-                        ministerio.stripe_customer_id = stripe_customer_id
-                        ministerio.save(update_fields=['stripe_customer_id'])
-
-                    amount_total = session.get('amount_total')
-                    valor_pago = Decimal('0.00')
-                    if amount_total is not None:
-                        valor_pago = (Decimal(str(amount_total)) / Decimal('100')).quantize(Decimal('0.01'))
-
-                    invoice_obj = (subscription_obj or {}).get('latest_invoice') or {}
-                    invoice_id = invoice_obj.get('id')
-                    obs = f"Checkout Stripe confirmado. session_id={checkout_session_id}; invoice_id={invoice_id or 'n/a'}"
-                    _registrar_historico_mensalidade(
-                        ministerio=ministerio,
-                        plano=plano_checkout,
-                        valor=valor_pago,
-                        data_inicio=data_inicio,
-                        data_fim=data_fim,
-                        observacao=obs,
-                    )
+                if plano_checkout and ciclo_pagamento in ('mensal', 'anual') and checkout_confirmado(session):
+                    alteracao = registrar_checkout_confirmado(ministerio, session)
+                    assinatura_atual = AssinaturaMinisterio.objects.filter(ministerio=ministerio).first()
+                    messages.info(request, alteracao.detalhe)
         except Exception as exc:
             logger.warning(f"Falha na reconciliacao de checkout success para ministerio {ministerio.id}: {exc}")
 
     # --- VERIFICAR EXPIRAÇÃO DE GRACE PERIOD ---
-    if assinatura_atual and assinatura_atual.status == 'pendente_pagamento' and assinatura_atual.data_fim_graca_inadimplencia:
-        if timezone.now() > assinatura_atual.data_fim_graca_inadimplencia:
+    if (assinatura_atual and assinatura_atual.status == 'pendente_pagamento'
+            and assinatura_atual.data_fim_graca_inadimplencia
+            and not recorrencia_paga_nao_conciliada(assinatura_atual)):
+        if agora > assinatura_atual.data_fim_graca_inadimplencia:
             # Grace period expirou: downgrade automático para Pioneiro
-            try:
-                plano_pioneiro = Plano.objects.get(codigo_plano='pioneiro')
+            plano_pioneiro, erros_pioneiro = obter_pioneiro_compativel(ministerio)
+            if plano_pioneiro:
                 assinatura_atual.plano = plano_pioneiro
                 assinatura_atual.status = 'gratuita'
                 assinatura_atual.tentativas_falha_pagamento = 0  # Reset contador
                 assinatura_atual.data_fim_graca_inadimplencia = None
-                assinatura_atual.save(update_fields=['plano', 'status', 'tentativas_falha_pagamento', 'data_fim_graca_inadimplencia'])
+                assinatura_atual.data_fim = None
+                assinatura_atual.save(update_fields=['plano', 'status', 'tentativas_falha_pagamento', 'data_fim_graca_inadimplencia', 'data_fim'])
                 logger.info(f"Grace period expirado para {ministerio.nome_fantasia}. Downgrade para Pioneiro.")
                 messages.info(request, "Seu período de carência expirou. Você foi downgradeado para o plano Pioneiro. Regularize seu pagamento para continuar com o plano anterior.")
-            except Plano.DoesNotExist:
-                logger.error(f"Plano Pioneiro não encontrado ao processar expiração de grace period para {ministerio.id}.")
+            else:
+                for erro in erros_pioneiro:
+                    messages.warning(request, erro)
 
     # --- VERIFICAR EXPIRAÇÃO DE TRIAL ---
     if assinatura_atual and assinatura_atual.trial_ativo and assinatura_atual.data_inicio_trial:
         dias_trial = assinatura_atual.dias_trial_totais or 14
         data_fim_trial = assinatura_atual.data_inicio_trial + timedelta(days=dias_trial)
-        if timezone.now() >= data_fim_trial:
-            try:
-                plano_pioneiro = Plano.objects.get(codigo_plano='pioneiro')
+        if agora >= data_fim_trial and not recorrencia_paga_nao_conciliada(assinatura_atual):
+            plano_pioneiro, erros_pioneiro = obter_pioneiro_compativel(ministerio)
+            if plano_pioneiro:
                 assinatura_atual.plano = plano_pioneiro
                 assinatura_atual.status = 'gratuita'
                 assinatura_atual.trial_ativo = False
-                assinatura_atual.save(update_fields=['plano', 'status', 'trial_ativo'])
+                assinatura_atual.data_fim = None
+                assinatura_atual.save(update_fields=['plano', 'status', 'trial_ativo', 'data_fim'])
                 messages.info(request, "Seu trial de 14 dias terminou. Você foi movido para o plano Pioneiro.")
-            except Plano.DoesNotExist:
-                logger.error(f"Plano Pioneiro não encontrado ao processar expiração de trial para {ministerio.id}.")
+            else:
+                for erro in erros_pioneiro:
+                    messages.warning(request, erro)
 
-    # Verifica se o plano gratuito está ativo e o limite foi excedido
+    # Excesso legado bloqueia aumento de consumo; não vence assinatura gratuita.
     if assinatura_atual and assinatura_atual.status == 'gratuita' and assinatura_atual.plano and assinatura_atual.plano.preco_mensal == 0:
-        total_membros = 0
-        for igreja in ministerio.igrejas.all():
-            total_membros += igreja.membros.count()
-        if assinatura_atual.plano.limite_membros and total_membros > assinatura_atual.plano.limite_membros:
-            assinatura_atual.status = 'vencida'
-            assinatura_atual.save()
+        for erro_capacidade in erros_capacidade_plano(ministerio, obter_plano_efetivo_ministerio(ministerio)):
+            messages.warning(request, erro_capacidade)
 
     planos_disponiveis = listar_planos_para_ministerio(ministerio)
 
@@ -2366,6 +2368,35 @@ def gerenciar_assinatura(request):
     historico_assinatura = ministerio.historicos_assinatura.select_related('plano').order_by('-data_inicio')
 
     if request.method == 'POST':
+        if request.POST.get('action') == 'reduzir_consumo_pessoa':
+            from secretaria.models import Pessoa, StatusPessoa
+            from configuracao.services_assinatura import salvar_pessoa_com_capacidade
+            try:
+                pessoa = Pessoa.objects.select_related('igreja').get(
+                    pk=int(request.POST.get('pessoa_id', '')), igreja__ministerio=ministerio)
+            except (ValueError, Pessoa.DoesNotExist):
+                raise Http404
+            if not _pode_reduzir_consumo_pessoa(request.user, pessoa.igreja):
+                raise PermissionDenied
+            inativo = StatusPessoa.objects.filter(nome__iexact='Inativo').first()
+            if inativo is None:
+                messages.error(request, 'Status Inativo não configurado. Solicite correção administrativa.')
+            else:
+                pessoa.status_pessoa = inativo
+                salvar_pessoa_com_capacidade(pessoa, update_fields=['status_pessoa'])
+                messages.success(request, 'Pessoa inativada. Revalide a contratação durante o período pago.')
+            return redirect('configuracao:gerenciar_assinatura')
+        if request.POST.get('revalidar_alteracao'):
+            from configuracao.models import AlteracaoAssinaturaPaga
+            try:
+                alteracao = revalidar_alteracao_paga(ministerio_id=ministerio.pk,
+                    alteracao_id=int(request.POST['revalidar_alteracao']))
+            except (AlteracaoAssinaturaPaga.DoesNotExist, ValueError):
+                raise Http404
+            messages.info(request, alteracao.detalhe)
+            return redirect('configuracao:gerenciar_assinatura')
+        if request.POST.get('action') == 'cancelar_assinatura':
+            return redirect('configuracao:billing_portal')
         # --- LÓGICA PARA ATIVAR TRIAL DE 14 DIAS ---
         if request.POST.get('ativar_trial') == 'true':
             if assinatura_atual and assinatura_atual.data_inicio_trial:
@@ -2416,69 +2447,6 @@ def gerenciar_assinatura(request):
             messages.error(request, "Nenhum plano foi selecionado.")
             return redirect('configuracao:gerenciar_assinatura')
         
-        # Validar cupom se fornecido
-        if stripe_coupon:
-            from configuracao.services_assinatura import validar_codigo_promocional
-            is_valido, erro = validar_codigo_promocional(stripe_coupon)
-            if not is_valido:
-                messages.error(request, f"❌ Cupom inválido: {erro}")
-                return redirect('configuracao:gerenciar_assinatura')
-
-        def _resolver_desconto_checkout(codigo_desconto):
-            """Resolve o desconto para o formato aceito pelo Checkout do Stripe.
-
-            Ordem de tentativa:
-            1) ID de promotion code (promo_...)
-            2) Código promocional legível (ex.: USUARIO10) -> busca PromotionCode por código
-            3) ID de cupom Stripe (Coupon ID)
-            4) Nome do cupom no Stripe (fallback para casos antigos)
-            """
-            if not codigo_desconto:
-                return None
-
-            codigo_limpo = codigo_desconto.strip()
-            if not codigo_limpo:
-                return None
-
-            if codigo_limpo.startswith('promo_'):
-                return {'promotion_code': codigo_limpo}
-
-            # Tenta como ID de promotion code (quando não veio com prefixo esperado)
-            try:
-                promo = stripe.PromotionCode.retrieve(codigo_limpo)
-                if promo and getattr(promo, 'active', False):
-                    return {'promotion_code': promo.id}
-            except Exception:
-                pass
-
-            try:
-                promotion_codes = stripe.PromotionCode.list(code=codigo_limpo, active=True, limit=1)
-                if getattr(promotion_codes, 'data', None):
-                    return {'promotion_code': promotion_codes.data[0].id}
-            except Exception as exc:
-                logger.warning(f"Falha ao consultar PromotionCode no Stripe para '{codigo_limpo}': {exc}")
-
-            # Tenta como Coupon ID
-            try:
-                coupon = stripe.Coupon.retrieve(codigo_limpo)
-                if coupon and getattr(coupon, 'valid', False):
-                    return {'coupon': coupon.id}
-            except Exception:
-                pass
-
-            # Fallback: alguns ambientes antigos salvam/expõem o NOME do cupom,
-            # mas o Checkout precisa do ID interno do Stripe.
-            try:
-                coupons = stripe.Coupon.list(limit=100)
-                for coupon in coupons.auto_paging_iter():
-                    if (getattr(coupon, 'name', '') or '').strip().lower() == codigo_limpo.lower():
-                        if getattr(coupon, 'valid', False):
-                            return {'coupon': coupon.id}
-                        return None
-            except Exception as exc:
-                logger.warning(f"Falha ao buscar cupom por nome no Stripe para '{codigo_limpo}': {exc}")
-
-            return None
         try:
             plano_escolhido = Plano.objects.get(id=plano_id_selecionado, ativo=True)
 
@@ -2489,88 +2457,51 @@ def gerenciar_assinatura(request):
                 messages.error(request, "Este plano ainda não está liberado para contratação no seu ministério.")
                 return redirect('configuracao:gerenciar_assinatura')
 
+            erros_capacidade = erros_capacidade_plano(ministerio, plano_escolhido)
+            if erros_capacidade:
+                for erro_capacidade in erros_capacidade:
+                    messages.error(request, erro_capacidade)
+                return redirect('configuracao:gerenciar_assinatura')
+
             # Se o plano é gratuito, verifica limite de membros antes de ativar
             if plano_escolhido.preco_mensal == 0:
-                total_membros = ministerio.membros.count()
-                if plano_escolhido.limite_membros and total_membros > plano_escolhido.limite_membros:
-                    messages.error(request, f"Este plano permite até {plano_escolhido.limite_membros} pessoas. Seu ministério possui {total_membros} pessoas. Faça um upgrade para um plano maior.")
+                from configuracao.services_pioneiro import pioneiro_gratuito_valido
+                if plano_escolhido.codigo_plano == 'pioneiro' and not pioneiro_gratuito_valido(plano_escolhido):
+                    messages.error(request, 'Pioneiro inválido para contratação gratuita. Contate a administração.')
                     return redirect('configuracao:gerenciar_assinatura')
-                assinatura, criada = AssinaturaMinisterio.objects.get_or_create(
-                    ministerio=ministerio,
-                    defaults={
-                        'plano': plano_escolhido,
-                        'data_inicio': timezone.now(),
-                        'status': 'gratuita',
-                        'ciclo_pagamento': ciclo_pagamento_selecionado,
-                        'data_fim': None,
-                    }
-                )
-                if not criada:
-                    assinatura.plano = plano_escolhido
-                    assinatura.data_inicio = timezone.now()
-                    assinatura.status = 'gratuita'
-                    assinatura.ciclo_pagamento = ciclo_pagamento_selecionado
-                    assinatura.data_fim = None
-                    assinatura.save()
+                from configuracao.services_contratacao_stripe import validar_troca_gratuita_sem_recorrencia, ContratacaoBloqueada
+                try:
+                    validar_troca_gratuita_sem_recorrencia(ministerio, assinatura_atual)
+                except ContratacaoBloqueada as exc:
+                    messages.warning(request, str(exc))
+                    return redirect('configuracao:gerenciar_assinatura')
+                # Savepoint: a captura de erro abaixo ocorre após o rollback.
+                with transaction.atomic():
+                    assinatura, criada = AssinaturaMinisterio.objects.get_or_create(
+                        ministerio=ministerio,
+                        defaults={
+                            'plano': plano_escolhido,
+                            'data_inicio': timezone.now(),
+                            'status': 'gratuita',
+                            'ciclo_pagamento': ciclo_pagamento_selecionado,
+                            'data_fim': None,
+                        }
+                    )
+                    if not criada:
+                        assinatura.plano = plano_escolhido
+                        assinatura.data_inicio = timezone.now()
+                        assinatura.status = 'gratuita'
+                        assinatura.ciclo_pagamento = ciclo_pagamento_selecionado
+                        assinatura.data_fim = None
+                        assinatura.save()
                 messages.success(request, "Plano gratuito ativado com sucesso!")
                 return redirect('configuracao:gerenciar_assinatura')
 
-            # Processamento normal de escolha de plano pago
-            if ciclo_pagamento_selecionado == 'anual':
-                stripe_price_id = plano_escolhido.stripe_price_id_anual
-            else: # 'mensal'
-                stripe_price_id = plano_escolhido.stripe_price_id_mensal
+            # P3.8C: somente lógica local segura. O adaptador de alteração da
+            # recorrência existente ainda não está homologado; não criar outra.
+            messages.warning(request, 'A alteração da cobrança precisa de sincronização com a assinatura existente. Nenhum checkout ou nova recorrência foi criado. Contate o suporte para esta operação comercial.')
+            return redirect('configuracao:gerenciar_assinatura')
 
-            if not stripe_price_id:
-                messages.error(request, "Este plano não está configurado para pagamento online. Contate o suporte.")
-                return redirect('configuracao:gerenciar_assinatura')
-
-            checkout_params = {
-                'line_items': [
-                    {
-                        'price': stripe_price_id,
-                        'quantity': 1,
-                    },
-                ],
-                'mode': 'subscription',
-                # Deixa o Stripe exibir automaticamente os métodos habilitados no
-                # Dashboard para a região do cliente (cartão, PIX, boleto etc.).
-                # Nota: PIX e boleto não suportam débito automático recorrente —
-                # renovações subsequentes serão cobradas apenas via cartão salvo.
-                'payment_method_types': ['card'],
-                'success_url': request.build_absolute_uri(reverse('configuracao:gerenciar_assinatura')) + '?status=success&session_id={CHECKOUT_SESSION_ID}',
-                'cancel_url': request.build_absolute_uri(reverse('configuracao:gerenciar_assinatura')) + '?status=cancelled',
-                'metadata': {
-                    'ministerio_id': ministerio.id,
-                    'user_id': request.user.id,
-                    'plano_id': plano_escolhido.id,
-                    'ciclo_pagamento': ciclo_pagamento_selecionado,
-                    'stripe_coupon': '',
-                    'stripe_coupon_input': stripe_coupon or '',
-                }
-            }
-            if stripe_coupon:
-                desconto = _resolver_desconto_checkout(stripe_coupon)
-                if desconto:
-                    checkout_params['discounts'] = [desconto]
-                    checkout_params['metadata']['stripe_coupon'] = desconto.get('promotion_code') or desconto.get('coupon') or stripe_coupon
-                else:
-                    messages.error(request, "❌ Cupom inválido no Stripe. Use um código promocional válido ou o ID do cupom.")
-                    return redirect('configuracao:gerenciar_assinatura')
-
-            checkout_session = stripe.checkout.Session.create(**checkout_params)
-
-            # --- FUNIL: checkout iniciado ---
-            from configuracao.services_assinatura import registrar_evento_funil
-            registrar_evento_funil(
-                'checkout_iniciado',
-                ministerio=ministerio,
-                plano=plano_escolhido,
-                ciclo_pagamento=ciclo_pagamento_selecionado,
-                valor=plano_escolhido.preco_anual if ciclo_pagamento_selecionado == 'anual' else plano_escolhido.preco_mensal,
-            )
-
-            return redirect(checkout_session.url, code=303)
         except Plano.DoesNotExist:
             messages.error(request, "O plano selecionado não é válido ou não está mais disponível.")
             return redirect('configuracao:gerenciar_assinatura')
@@ -2657,12 +2588,55 @@ def gerenciar_assinatura(request):
 
     grace_dias_restantes = dias_restantes_graca(assinatura_atual) if assinatura_atual else None
 
-    invoices = []
-    if ministerio.stripe_customer_id:
-        try:
-            invoices = stripe.Invoice.list(customer=ministerio.stripe_customer_id, limit=10)
-        except Exception as e:
-            logger.warning(f"Erro ao buscar faturas do Stripe para {ministerio.id}: {e}")
+    invoices = (dados_stripe['invoices'] if dados_stripe
+                and dados_stripe['customer_id'] == ministerio.stripe_customer_id else [])
+
+    # Somente apresentação: as operações continuam revalidadas pelo serviço no POST.
+    from configuracao.services_assinatura import assinatura_esta_regular
+    from configuracao.services_contratacao_stripe import (
+        ContratacaoBloqueada, _validar_local, validar_troca_gratuita_sem_recorrencia,
+    )
+    alteracoes_pagas = list(ministerio.alteracoes_pagas.select_related('plano_solicitado').order_by('-criado_em'))
+    for alteracao in alteracoes_pagas:
+        alteracao.capacidade_excedida = bool(
+            alteracao.plano_solicitado and erros_capacidade_plano(ministerio, alteracao.plano_solicitado)
+        )
+    planos_regularizacao = [plano_efetivo] if plano_efetivo else []
+    planos_regularizacao.extend(
+        a.plano_solicitado for a in alteracoes_pagas
+        if a.estado_pagamento == 'confirmado' and a.estado_ativacao == 'pendente'
+        and a.plano_solicitado and a.periodo_fim and a.periodo_fim > agora
+    )
+    excesso_pessoas = any(
+        p.limite_membros > 0 and pessoas_ativas > p.limite_membros
+        for p in planos_regularizacao
+    )
+    # Fallback de acesso gratuito não equivale a assinatura já contratada.
+    planos_com_tipo = _anotar_tipo_planos(
+        planos_disponiveis, plano_efetivo if assinatura_atual else None, pessoas_ativas, igrejas_ativas,
+    )
+    for item in planos_com_tipo:
+        plano = item['plano']
+        atual_regular = bool(
+            assinatura_atual and assinatura_atual.status in ('ativa', 'gratuita')
+            and item['tipo'] == 'atual' and assinatura_esta_regular(assinatura_atual, ministerio)
+        )
+        for ciclo in ('mensal', 'anual'):
+            disponivel = False
+            if ciclo == 'mensal' and not atual_regular and not item['excede_algum']:
+                try:
+                    # O POST só despacha contratação paga com mensalidade positiva.
+                    if plano.preco_mensal > 0 and getattr(plano, 'preco_' + ciclo) > 0:
+                        _validar_local(ministerio, plano, ciclo)
+                        disponivel = True
+                    elif ciclo == 'mensal' and plano.preco_anual == 0:
+                        validar_troca_gratuita_sem_recorrencia(ministerio, assinatura_atual)
+                        # Mesmo fallback de regularização gratuita já usado no POST.
+                        disponivel = status_irregular or ministerio_pode_contratar_plano(ministerio, plano)
+                except ContratacaoBloqueada:
+                    pass
+            item[ciclo + '_disponivel'] = disponivel
+        item['contratacao_disponivel'] = item['mensal_disponivel'] or item['anual_disponivel']
 
     context = {
         'ministerio': ministerio,
@@ -2681,26 +2655,49 @@ def gerenciar_assinatura(request):
         'plano_efetivo_por_liberacao': plano_efetivo_por_liberacao,
         'liberacao_beta_ativa': liberacao_beta_ativa,
         'pessoas_ativas': pessoas_ativas,
-        'limite_pessoas': limite_pessoas if limite_pessoas else '∞',
+        'limite_pessoas': 'Não configurado' if limite_pessoas is None else (limite_pessoas or '∞'),
         'percentual_pessoas': percentual_pessoas,
         'igrejas_ativas': igrejas_ativas,
-        'limite_igrejas': limite_igrejas if limite_igrejas else '∞',
+        'limite_igrejas': 'Não configurado' if plano_efetivo is None else (limite_igrejas or '∞'),
         'percentual_igrejas': percentual_igrejas,
         'grace_dias_restantes': grace_dias_restantes,
-        'invoices': invoices.data if invoices else [],
+        'situacao_inadimplencia': situacao_inadimplencia(assinatura_atual),
+        'invoices': invoices,
+        'alteracoes_pagas': alteracoes_pagas,
+        'pessoas_regularizacao': _pessoas_para_regularizacao(request.user, ministerio) if excesso_pessoas else [],
         'plano_efetivo_ordem': plano_efetivo.ordem_liberacao if plano_efetivo else 0,
         'plano_upgrade_recomendado_id': next(
             (p.id for p in planos_disponiveis
              if plano_efetivo and p.ordem_liberacao > plano_efetivo.ordem_liberacao),
             None
         ),
-        'planos_com_tipo': _anotar_tipo_planos(planos_disponiveis, plano_efetivo, pessoas_ativas, igrejas_ativas),
+        'planos_com_tipo': planos_com_tipo,
     }
     return render(request, 'configuracao/assinatura/gerenciar_assinatura.html', context)
 
 
+def _pode_reduzir_consumo_pessoa(user, igreja):
+    """Só redução em billing: autoridade canônica preservada durante suspensão."""
+    from contas.page_permissions import user_can_access_page, pode_acessar_secretaria
+    from configuracao.services_assinatura import obter_assinatura_ministerio
+    if user_can_access_page(user, 'secretaria_pessoas', igreja=igreja):
+        return True
+    plano = obter_plano_efetivo_ministerio(igreja.ministerio)
+    return bool(user_is_admin(user) and plano and plano.permite_modulo_secretaria
+        and situacao_inadimplencia(obter_assinatura_ministerio(igreja.ministerio)) == 'suspensa'
+        and pode_acessar_secretaria(user, igreja=igreja))
+
+
+def _pessoas_para_regularizacao(user, ministerio):
+    from secretaria.models import Pessoa
+    return [p for p in Pessoa.objects.filter(igreja__ministerio=ministerio,
+        status_pessoa__nome__iexact='Ativo').select_related('igreja')
+        if _pode_reduzir_consumo_pessoa(user, p.igreja)]
+
+
 @login_required
-@contexto_ministerial_required()
+@admin_ministerio_required
+@contexto_ministerial_required(regularizacao_comercial=True)
 def minha_assinatura(request):
     """Redireciona para a página unificada de assinatura."""
     return redirect('configuracao:gerenciar_assinatura')
@@ -2991,7 +2988,7 @@ def editar_meu_perfil(request):
 
 @login_required
 @admin_ministerio_required
-@contexto_ministerial_required()
+@contexto_ministerial_required(regularizacao_comercial=True)
 def abrir_billing_portal(request):
     """
     Cria uma sessão no Stripe Customer Portal e redireciona o cliente.
@@ -3010,10 +3007,19 @@ def abrir_billing_portal(request):
         )
         return redirect('configuracao:gerenciar_assinatura')
 
+    # Validação local do identificador aprovado; recursos externos ainda precisam
+    # de conferência administrativa. Nunca usar o portal padrão como fallback.
+    import re
+    configuracao_portal = getattr(settings, 'STRIPE_BILLING_PORTAL_CONFIGURATION_ID', '')
+    if not isinstance(configuracao_portal, str) or not re.fullmatch(r'bpc_[A-Za-z0-9]+', configuracao_portal):
+        messages.warning(request, 'Portal de cobrança indisponível. Consulte suas faturas e situação na gestão da assinatura ou contate o suporte.')
+        return redirect('configuracao:gerenciar_assinatura')
+
     try:
         return_url = request.build_absolute_uri(reverse('configuracao:gerenciar_assinatura'))
         portal_session = stripe.billing_portal.Session.create(
             customer=ministerio.stripe_customer_id,
+            configuration=configuracao_portal,
             return_url=return_url,
         )
         return redirect(portal_session.url, code=303)
@@ -3052,9 +3058,52 @@ def stripe_webhook(request):
         # Assinatura inválida
         return HttpResponse(status=400)
 
+    # Recebimento idempotente: efeito comercial e recibo compartilham a transação.
+    from configuracao.models import EventoStripeProcessado
+    tipo = event.get('type')
+    objeto = (event.get('data') or {}).get('object') or {}
+    if tipo == 'checkout.session.completed':
+        ministerio_id = (objeto.get('metadata') or {}).get('ministerio_id')
+        if not ministerio_id:
+            return HttpResponse(status=400)
+        lookup = {'pk': ministerio_id}
+    elif tipo in {'invoice.payment_failed', 'invoice.paid', 'customer.subscription.deleted', 'customer.subscription.updated'}:
+        customer = objeto.get('customer')
+        if not customer:
+            return HttpResponse(status=400)
+        lookup = {'stripe_customer_id': customer}
+    else:
+        return HttpResponse(status=200)
+    evento_id = event.get('id')
+    if not evento_id:
+        return HttpResponse(status=400)
+    try:
+        with transaction.atomic():
+            ministerio = bloquear_ministerio_capacidade(**lookup)
+            recibo = EventoStripeProcessado.objects.filter(evento_id=evento_id).first()
+            if recibo:
+                return HttpResponse(status=200 if recibo.ministerio_id == ministerio.pk and recibo.tipo == tipo else 400)
+            resposta = _processar_evento_stripe(event)
+            if resposta.status_code == 200:
+                EventoStripeProcessado.objects.create(evento_id=evento_id, ministerio=ministerio,
+                    tipo=tipo, objeto_id=objeto.get('id') or '')
+            elif resposta.status_code >= 400:
+                transaction.set_rollback(True)
+            return resposta
+    except Ministerio.DoesNotExist:
+        return HttpResponse(status=404)
+    except Exception:
+        logger.exception('Falha atômica no processamento do evento Stripe %s', evento_id)
+        return HttpResponse(status=500)
+
+
+def _processar_evento_stripe(event):
+
     # Lidar com o evento checkout.session.completed
     if event['type'] == 'checkout.session.completed':
         session = event['data']['object']
+        if not checkout_confirmado(session):
+            return HttpResponse(status=202)
         
         # Obter os metadados que enviamos
         metadata = session.get('metadata', {})
@@ -3071,35 +3120,11 @@ def stripe_webhook(request):
 
         try:
             with transaction.atomic():
-                ministerio = Ministerio.objects.get(id=ministerio_id)
+                ministerio = bloquear_ministerio_capacidade(pk=ministerio_id)
+                # Plano desativado após o checkout não pode apagar o pagamento.
                 plano_escolhido = Plano.objects.get(id=plano_id)
 
-                # Atualiza a ministério com os IDs do Stripe para gerenciamento futuro
-                ministerio.stripe_customer_id = stripe_customer_id
-                ministerio.save()
-
-                # Calcula a data de fim da assinatura
-                data_inicio = timezone.now()
-                if ciclo_pagamento == 'anual':
-                    data_fim = data_inicio + timedelta(days=365)
-                else:
-                    data_fim = data_inicio + timedelta(days=30)
-
-                # Atualiza ou cria a assinatura
-                assinatura, created = AssinaturaMinisterio.objects.update_or_create(
-                    ministerio=ministerio,
-                    defaults={
-                        'plano': plano_escolhido,
-                        'data_inicio': data_inicio,
-                        'data_fim': data_fim,
-                        'ciclo_pagamento': ciclo_pagamento,
-                        'status': 'ativa',
-                        'periodo_cortesia_ativo': False,
-                        'trial_ativo': False,
-                        'id_transacao_gateway': stripe_subscription_id,
-                    }
-                )
-                logger.info(f"Assinatura para a ministério '{ministerio.nome_fantasia}' foi ativada/atualizada via webhook do Stripe.")
+                alteracao = registrar_checkout_confirmado(ministerio, session, event.get('created') or 0)
 
                 # --- REGISTRAR USO DO CUPOM (se usado) ---
                 if stripe_coupon:
@@ -3109,16 +3134,7 @@ def stripe_webhook(request):
                         cupom.registrar_uso()
                         logger.info(f"Cupom {stripe_coupon} registrado como usado por {ministerio.nome_fantasia}")
                     except CodigoPromocional.DoesNotExist:
-                        logger.warning(f"Cupom {stripe_coupon} não encontrado no banco (stripe webhook). Tentando sincronizar do Stripe.")
-                        try:
-                            from configuracao.services_assinatura import validar_codigo_promocional
-                            ok, _ = validar_codigo_promocional(stripe_coupon)
-                            if ok:
-                                cupom_sync = CodigoPromocional.objects.get(codigo_stripe=stripe_coupon)
-                                cupom_sync.registrar_uso()
-                                logger.info(f"Cupom {stripe_coupon} sincronizado e registrado como usado por {ministerio.nome_fantasia}")
-                        except Exception as exc_sync:
-                            logger.warning(f"Não foi possível sincronizar cupom {stripe_coupon} no webhook: {exc_sync}")
+                        logger.warning('Cupom não cadastrado na confirmação %s; pagamento preservado, conciliação pendente.', session.get('id'))
 
                 # --- FUNIL: checkout completo ---
                 from configuracao.services_assinatura import registrar_evento_funil
@@ -3127,7 +3143,7 @@ def stripe_webhook(request):
                     ministerio=ministerio,
                     plano=plano_escolhido,
                     ciclo_pagamento=ciclo_pagamento,
-                    valor=assinatura.plano.preco_anual if ciclo_pagamento == 'anual' else assinatura.plano.preco_mensal,
+                    valor=Decimal(alteracao.valor_minor) / 100 if alteracao.valor_minor is not None else None,
                 )
 
         except (Ministerio.DoesNotExist, Plano.DoesNotExist) as e:
@@ -3145,57 +3161,46 @@ def stripe_webhook(request):
         if stripe_customer_id:
             try:
                 with transaction.atomic():
-                    ministerio = Ministerio.objects.get(stripe_customer_id=stripe_customer_id)
+                    ministerio = bloquear_ministerio_capacidade(stripe_customer_id=stripe_customer_id)
+                    if not evento_de_assinatura_vigente(ministerio, invoice, event.get('created') or 0):
+                        return HttpResponse(status=200)
                     assinatura = AssinaturaMinisterio.objects.filter(ministerio=ministerio).first()
                     if assinatura:
                         # Incrementar contador de falhas e registrar timestamp
+                        if assinatura.status == 'cancelada' or not recorrencia_paga_nao_conciliada(assinatura):
+                            return HttpResponse(status=200)
                         assinatura.tentativas_falha_pagamento += 1
                         assinatura.data_ultima_falha_pagamento = timezone.now()
                         
                         # Grace period: 7 dias para resolver o pagamento
-                        MAX_TENTATIVAS = 3
+                        # Falhas não representam cancelamento no provedor.
                         if assinatura.tentativas_falha_pagamento == 1:
                             # Primeira falha: inicia grace period
-                            assinatura.data_fim_graca_inadimplencia = timezone.now() + timedelta(days=7)
+                            if assinatura.data_fim_graca_inadimplencia is None:
+                                assinatura.data_fim_graca_inadimplencia = timezone.now() + timedelta(days=7)
                             assinatura.status = 'pendente_pagamento'
                             assinatura.save(update_fields=['status', 'tentativas_falha_pagamento', 'data_ultima_falha_pagamento', 'data_fim_graca_inadimplencia'])
                             
                             # Notificar ministério
                             from notificacoes.models import Notificacao
                             Notificacao.objects.create(
-                                usuario=ministerio.usuario_admin,
-                                titulo='⚠️ Falha de Pagamento — 7 Dias de Carência',
-                                mensagem=f'Seu pagamento não foi processado. Você tem 7 dias para regularizar antes de perder acesso.',
-                                tipo='alerta',
+                                user=ministerio.administrador_principal,
+                                ministerio=ministerio,
+                                message='Falha de pagamento. Você tem 7 dias de carência para regularizar a assinatura.',
+                                notification_type='alerta',
                                 url=reverse('configuracao:gerenciar_assinatura'),
                             )
                             logger.warning(
                                 f"Primeira falha de pagamento para {ministerio.nome_fantasia}. "
                                 f"Grace period iniciado (7 dias). subscription={stripe_subscription_id}"
                             )
-                        elif assinatura.tentativas_falha_pagamento < MAX_TENTATIVAS:
+                        else:
                             # Falha seguinte durante grace period
-                            assinatura.save(update_fields=['tentativas_falha_pagamento', 'data_ultima_falha_pagamento'])
+                            assinatura.status = 'pendente_pagamento'
+                            assinatura.save(update_fields=['status', 'tentativas_falha_pagamento', 'data_ultima_falha_pagamento'])
                             logger.warning(
                                 f"Falha de pagamento #{assinatura.tentativas_falha_pagamento} para {ministerio.nome_fantasia}. "
                                 f"subscription={stripe_subscription_id}"
-                            )
-                        else:
-                            # Excedeu tentativas: bloqueia acesso
-                            assinatura.status = 'cancelada'
-                            assinatura.save(update_fields=['status', 'tentativas_falha_pagamento', 'data_ultima_falha_pagamento'])
-                            
-                            from notificacoes.models import Notificacao
-                            Notificacao.objects.create(
-                                usuario=ministerio.usuario_admin,
-                                titulo='❌ Acesso Cancelado — Inadimplência',
-                                mensagem=f'Seu acesso foi suspenso após múltiplas falhas de pagamento. Contate o suporte para regularizar.',
-                                tipo='erro',
-                                url=reverse('configuracao:gerenciar_assinatura'),
-                            )
-                            logger.error(
-                                f"Assinatura cancelada por inadimplência: {ministerio.nome_fantasia} "
-                                f"(tentativas: {assinatura.tentativas_falha_pagamento}). subscription={stripe_subscription_id}"
                             )
             except Ministerio.DoesNotExist:
                 logger.warning(f"invoice.payment_failed: customer {stripe_customer_id} não encontrado no banco.")
@@ -3210,79 +3215,13 @@ def stripe_webhook(request):
         if stripe_customer_id:
             try:
                 with transaction.atomic():
-                    ministerio = Ministerio.objects.get(stripe_customer_id=stripe_customer_id)
-                    assinatura = AssinaturaMinisterio.objects.filter(ministerio=ministerio).first()
-                    if assinatura:
-                        # Pagamento confirmado, limpa estado de inadimplencia.
-                        assinatura.status = 'ativa'
-                        assinatura.tentativas_falha_pagamento = 0
-                        assinatura.data_ultima_falha_pagamento = None
-                        assinatura.data_fim_graca_inadimplencia = None
-                        assinatura.periodo_cortesia_ativo = False
-
-                        lines = (invoice.get('lines') or {}).get('data') or []
-                        if lines:
-                            period = (lines[0] or {}).get('period') or {}
-                            period_start = period.get('start')
-                            period_end = period.get('end')
-                            if period_start:
-                                from datetime import datetime
-
-                                dt_start = datetime.fromtimestamp(period_start)
-                                assinatura.data_inicio = timezone.make_aware(dt_start, timezone.get_current_timezone()) if timezone.is_naive(dt_start) else dt_start
-                            if period_end:
-                                from datetime import datetime
-
-                                dt_end = datetime.fromtimestamp(period_end)
-                                assinatura.data_fim = timezone.make_aware(dt_end, timezone.get_current_timezone()) if timezone.is_naive(dt_end) else dt_end
-
-                        assinatura.save(update_fields=[
-                            'status',
-                            'tentativas_falha_pagamento',
-                            'data_ultima_falha_pagamento',
-                            'data_fim_graca_inadimplencia',
-                            'periodo_cortesia_ativo',
-                            'data_inicio',
-                            'data_fim',
-                        ])
-
-                        amount_paid = invoice.get('amount_paid')
-                        valor_pago = Decimal('0.00')
-                        if amount_paid is not None:
-                            valor_pago = (Decimal(str(amount_paid)) / Decimal('100')).quantize(Decimal('0.01'))
-
-                        from datetime import datetime
-
-                        created_ts = invoice.get('created')
-                        data_inicio_hist = timezone.now()
-                        if created_ts:
-                            dt_created = datetime.fromtimestamp(created_ts)
-                            data_inicio_hist = timezone.make_aware(dt_created, timezone.get_current_timezone()) if timezone.is_naive(dt_created) else dt_created
-
-                        data_fim_hist = assinatura.data_fim
-                        observacao = f"Pagamento Stripe confirmado. invoice_id={invoice.get('id')}; subscription_id={stripe_subscription_id or 'n/a'}"
-                        _registrar_historico_mensalidade(
-                            ministerio=ministerio,
-                            plano=assinatura.plano,
-                            valor=valor_pago,
-                            data_inicio=data_inicio_hist,
-                            data_fim=data_fim_hist,
-                            observacao=observacao,
-                        )
-
-                        from configuracao.services_assinatura import registrar_evento_funil
-                        registrar_evento_funil(
-                            'pagamento_confirmado',
-                            ministerio=ministerio,
-                            plano=assinatura.plano,
-                            ciclo_pagamento=assinatura.ciclo_pagamento,
-                            valor=valor_pago,
-                            extra={
-                                'invoice_id': invoice.get('id') or '',
-                                'subscription_id': stripe_subscription_id or '',
-                                'billing_reason': invoice.get('billing_reason') or '',
-                            },
-                        )
+                    ministerio = bloquear_ministerio_capacidade(stripe_customer_id=stripe_customer_id)
+                    alteracao = registrar_fatura_confirmada(ministerio, invoice, event.get('created') or 0)
+                    from configuracao.services_assinatura import registrar_evento_funil
+                    registrar_evento_funil('pagamento_confirmado', ministerio=ministerio,
+                        plano=alteracao.plano_solicitado, ciclo_pagamento=alteracao.ciclo_pagamento,
+                        valor=Decimal(alteracao.valor_minor) / 100 if alteracao.valor_minor is not None else None,
+                        extra={'invoice_id': invoice.get('id') or '', 'subscription_id': stripe_subscription_id or ''})
             except Ministerio.DoesNotExist:
                 logger.warning(f"invoice.paid: customer {stripe_customer_id} não encontrado no banco.")
             except Exception as e:
@@ -3296,7 +3235,11 @@ def stripe_webhook(request):
         if stripe_customer_id:
             try:
                 with transaction.atomic():
-                    ministerio = Ministerio.objects.get(stripe_customer_id=stripe_customer_id)
+                    ministerio = bloquear_ministerio_capacidade(stripe_customer_id=stripe_customer_id)
+                    if not evento_de_assinatura_vigente(ministerio, subscription, event.get('created') or 0):
+                        return HttpResponse(status=200)
+                    ministerio.alteracoes_pagas.filter(stripe_subscription_id=subscription.get('id'), estado_ativacao='pendente').update(
+                        estado_sincronizacao='excecao', detalhe='Cancelamento da recorrência confirmado. Pagamento preservado; requer resolução comercial.')
                     assinatura = AssinaturaMinisterio.objects.filter(ministerio=ministerio).first()
                     if assinatura:
                         status_anterior = assinatura.status
@@ -3304,8 +3247,8 @@ def stripe_webhook(request):
                         ciclo_anterior = assinatura.ciclo_pagamento
                         
                         # Downgrade automático para o plano Pioneiro (gratuito)
-                        try:
-                            plano_pioneiro = Plano.objects.get(codigo_plano='pioneiro')
+                        plano_pioneiro, erros_pioneiro = obter_pioneiro_compativel(ministerio)
+                        if plano_pioneiro:
                             assinatura.plano = plano_pioneiro
                             assinatura.status = 'gratuita'
                             assinatura.data_fim = None
@@ -3313,12 +3256,11 @@ def stripe_webhook(request):
                             logger.info(
                                 f"Ministério '{ministerio.nome_fantasia}' downgradeado automaticamente para plano Pioneiro após cancelamento de assinatura."
                             )
-                        except Plano.DoesNotExist:
-                            # Se Pioneiro não existe, apenas marca como cancelada
+                        else:
+                            # Cancelamento confirmado, sem conceder fallback inválido.
                             assinatura.status = 'cancelada'
                             assinatura.save(update_fields=['status'])
-                            logger.error(f"Plano Pioneiro não encontrado. Assinatura marcada como cancelada sem downgrade.")
-                            return HttpResponse(status=500)
+                            logger.warning('Cancelamento sem fallback para Ministério %s: %s', ministerio.pk, erros_pioneiro)
                         from configuracao.services_assinatura import registrar_evento_funil
                         registrar_evento_funil(
                             'plano_cancelado',
@@ -3349,58 +3291,24 @@ def stripe_webhook(request):
         if stripe_customer_id and status_interno:
             try:
                 with transaction.atomic():
-                    ministerio = Ministerio.objects.get(stripe_customer_id=stripe_customer_id)
+                    ministerio = bloquear_ministerio_capacidade(stripe_customer_id=stripe_customer_id)
+                    if not evento_de_assinatura_vigente(ministerio, subscription, event.get('created') or 0):
+                        return HttpResponse(status=200)
                     assinatura = AssinaturaMinisterio.objects.filter(ministerio=ministerio).first()
                     if assinatura:
                         status_anterior = assinatura.status
                         plano_anterior = assinatura.plano
                         ciclo_anterior = assinatura.ciclo_pagamento
 
-                        # Tenta resolver plano/ciclo pelo price id atual da assinatura no Stripe
-                        novo_plano = None
-                        novo_ciclo = None
-                        itens = (subscription.get('items') or {}).get('data') or []
-                        if itens:
-                            price_obj = (itens[0] or {}).get('price') or {}
-                            stripe_price_id = price_obj.get('id')
-                            if stripe_price_id:
-                                novo_plano = Plano.objects.filter(stripe_price_id_mensal=stripe_price_id).first()
-                                if novo_plano:
-                                    novo_ciclo = 'mensal'
-                                else:
-                                    novo_plano = Plano.objects.filter(stripe_price_id_anual=stripe_price_id).first()
-                                    if novo_plano:
-                                        novo_ciclo = 'anual'
-
-                        if novo_plano:
-                            assinatura.plano = novo_plano
-                        if novo_ciclo:
-                            assinatura.ciclo_pagamento = novo_ciclo
-
-                        # Atualiza data_fim com base no período atual da assinatura
-                        current_period_end = subscription.get('current_period_end')
-                        if current_period_end:
-                            from datetime import datetime
-                            assinatura.data_fim = timezone.make_aware(
-                                datetime.fromtimestamp(current_period_end),
-                                timezone.get_current_timezone(),
-                            ) if timezone.is_naive(datetime.fromtimestamp(current_period_end)) else timezone.datetime.fromtimestamp(current_period_end, tz=timezone.utc)
+                        # Somente pagamento comprovado altera plano ou período.
+                        if status_interno == 'ativa':
+                            status_interno = assinatura.status
+                        elif stripe_status in ('past_due', 'unpaid'):
+                            status_interno = ('pendente_pagamento' if assinatura.status != 'cancelada'
+                                and recorrencia_paga_nao_conciliada(assinatura) else assinatura.status)
                         assinatura.status = status_interno
-                        assinatura.save(update_fields=['status', 'data_fim', 'plano', 'ciclo_pagamento'])
-
+                        assinatura.save(update_fields=['status'])
                         from configuracao.services_assinatura import registrar_evento_funil
-                        if novo_plano and plano_anterior and novo_plano.id != plano_anterior.id:
-                            registrar_evento_funil(
-                                'upgrade',
-                                ministerio=ministerio,
-                                plano=novo_plano,
-                                ciclo_pagamento=novo_ciclo or ciclo_anterior,
-                                valor=novo_plano.preco_anual if (novo_ciclo or ciclo_anterior) == 'anual' else novo_plano.preco_mensal,
-                                extra={
-                                    'plano_anterior': plano_anterior.codigo_plano,
-                                    'plano_novo': novo_plano.codigo_plano,
-                                },
-                            )
 
                         if status_interno == 'cancelada' and status_anterior != 'cancelada':
                             registrar_evento_funil(

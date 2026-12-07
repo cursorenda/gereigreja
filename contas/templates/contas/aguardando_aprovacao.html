@@ -1,55 +1,28 @@
-{% extends 'base_com_menu.html' %}
-{% load static %}
-
-{% block title %}{{ titulo_pagina }} - {{ block.super }}{% endblock %}
-
+{% extends 'base_publico.html' %}
+{% block title %}{{ titulo_pagina }} | GereIgreja{% endblock %}
 {% block content %}
-<div class="container mt-5">
-    <div class="row justify-content-center">
-        <div class="col-md-8 col-lg-6">
-            <div class="card shadow-sm">
-                <div class="card-header bg-warning text-dark">
-                    <h4 class="mb-0">{{ titulo_pagina }}</h4>
-                </div>
-                <div class="card-body text-center">
-                    <p class="lead">Olá, {{ request.user.get_full_name|default:request.user.username }}!</p>
-                    <p>O registro do seu ministério "<strong>{{ ministerio.nome_fantasia }}</strong>" foi concluído com sucesso.</p>
-                    <p>No momento, ela está aguardando a aprovação de um administrador do sistema Gereigreja.</p>
-                    <p>Você será notificado por e-mail assim que seu ministério for ativada.</p>
-                    <hr>
-                    <p class="mb-1">Enquanto isso, você pode:</p>
-                    <ul class="list-unstyled">
-                        <li>
-                            <a href="{% url 'configuracao:meu_perfil' %}" class="btn btn-sm btn-outline-primary my-1">
-                                <i class="fas fa-user-edit me-1"></i>Ver/Editar Meu Perfil
-                            </a>
-                        </li>
-                        {% if ministerio.assinatura %}
-                            <li>
-                                <a href="{% url 'configuracao:gerenciar_assinatura' %}" class="btn btn-sm btn-outline-info my-1">
-                                    <i class="fas fa-credit-card me-1"></i>Verificar Assinatura
-                                </a>
-                            </li>
-                        {% elif not ministerio.verificar_elegibilidade_plano_gratuito %}
-                             <li>
-                                <a href="{% url 'configuracao:gerenciar_assinatura' %}" class="btn btn-sm btn-outline-success my-1">
-                                    <i class="fas fa-file-signature me-1"></i>Configurar Assinatura
-                                </a>
-                            </li>
-                        {% endif %}
-                    </ul>
-                    <p class="mt-3">
-                        <a href="{% url 'logout' %}" class="btn btn-sm btn-secondary" onclick="event.preventDefault(); document.getElementById('logout-form-aguardando').submit();">
-                            <i class="fas fa-sign-out-alt me-1"></i>Sair
-                        </a>
-                    </p>
-                    <form id="logout-form-aguardando" method="post" action="{% url 'logout' %}" style="display: none;">
+<div class="row justify-content-center">
+    <div class="col-md-8 col-lg-6">
+        <div class="card my-4">
+            <div class="card-body p-4 text-center">
+                <h1 class="h3 mb-3">{{ titulo_pagina }}</h1>
+                {% if ministerio %}
+                    <p>Olá, {{ request.user.get_full_name|default:request.user.username }}.</p>
+                    <p>O Ministério <strong>{{ ministerio.nome_fantasia }}</strong> está aguardando aprovação de um administrador do GereIgreja.</p>
+                {% else %}
+                    <p>Seu cadastro foi recebido e está aguardando aprovação.</p>
+                    <p>Entre com a conta cadastrada para consultar a situação do seu acesso.</p>
+                {% endif %}
+                <p class="text-muted">O acesso aos módulos operacionais permanece bloqueado até a aprovação. Nenhuma configuração adicional da Igreja é necessária nesta tela.</p>
+                {% if request.user.is_authenticated %}
+                    <form method="post" action="{% url 'logout' %}">
                         {% csrf_token %}
+                        <button class="btn btn-outline-primary" type="submit">Sair</button>
                     </form>
-                </div>
-                <div class="card-footer text-muted small">
-                    Em caso de dúvidas, entre em contato com o suporte.
-                </div>
+                {% else %}
+                    <a class="btn btn-primary" href="{% url 'login' %}">Entrar para acompanhar</a>
+                {% endif %}
+                <p class="small text-muted mt-3 mb-0">Em caso de dúvidas, entre em contato com o suporte.</p>
             </div>
         </div>
     </div>

@@ -32,6 +32,7 @@ from django.shortcuts import render, redirect
 from secretaria.forms import PessoaBulkEditForm
 from core.decorators import page_access_required
 from ._helpers import igrejas_da_atuacao_secretaria
+from configuracao.services_assinatura import bloquear_ministerio_capacidade, validar_capacidade_ativacoes, salvar_pessoa_com_capacidade
 
 @page_access_required('secretaria_pessoas')
 @transaction.atomic
@@ -57,11 +58,20 @@ def bulk_edit_pessoas(request):
             messages.error(request, 'Nenhum membro selecionado para alteração.')
             return redirect('secretaria:lista_membros')
         if form.is_valid():
-            membros = list(Membro.objects.select_for_update(of=('self', 'pessoa_ptr')).filter(
+            ministerio = bloquear_ministerio_capacidade(pk=request.igreja_ativa.ministerio_id)
+            membros = list(Membro.objects.select_for_update(of=('self',)).filter(
                 pk__in=pessoa_ids, igreja__in=igrejas,
             ).order_by('pk'))
             if {membro.pk for membro in membros} != pessoa_ids:
                 raise Http404
+            status_destino = form.cleaned_data.get('status_pessoa')
+            if status_destino and status_destino.nome.lower() == 'ativo' and membros:
+                quantidade = sum((getattr(m.status_pessoa, 'nome', '') or '').lower() != 'ativo' for m in membros)
+                try:
+                    validar_capacidade_ativacoes(ministerio, quantidade)
+                except ValidationError as erro:
+                    form.add_error('status_pessoa', erro)
+                    return render(request, 'secretaria/bulk_edit_pessoas.html', {'form': form, 'pessoa_ids': pessoa_ids})
             alterados = 0
             for membro in membros:
                 data = form.cleaned_data
@@ -89,7 +99,7 @@ def bulk_edit_pessoas(request):
                     membro.pais = data['pais']
                 if data['cep']:
                     membro.cep = data['cep']
-                membro.save(
+                salvar_pessoa_com_capacidade(membro,
                     user=request.user,
                     data_mudanca_tipo=data.get('data_mudanca_tipo'),
                     data_mudanca_status=data.get('data_mudanca_status'),

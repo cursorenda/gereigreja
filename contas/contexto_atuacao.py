@@ -82,7 +82,7 @@ def cargo_e_funcao_docente_ebd(cargo):
     return cargo.is_ebd and ' '.join(cargo.nome.split()).casefold() in _NOMES_DOCENTES_EBD
 
 
-def _resolver_ministerio(user, perfil, pessoa):
+def _resolver_ministerio(user, perfil, pessoa, *, incluir_inativo=False):
     ministerios = set(Ministerio.objects.filter(
         administrador_principal_id=user.pk,
     ).values_list('pk', flat=True)[:2])
@@ -94,8 +94,30 @@ def _resolver_ministerio(user, perfil, pessoa):
         return None
     ministerio_id = ministerios.pop()
     if perfil and perfil.ministerio_id == ministerio_id:
-        return perfil.ministerio if perfil.ministerio.ativo else None
-    return Ministerio.objects.filter(pk=ministerio_id, ativo=True).first()
+        return perfil.ministerio if incluir_inativo or perfil.ministerio.ativo else None
+    queryset = Ministerio.objects.filter(pk=ministerio_id)
+    if not incluir_inativo:
+        queryset = queryset.filter(ativo=True)
+    return queryset.first()
+
+
+def obter_ministerio_exclusivo(user):
+    """Identifica a organização para orientação, inclusive aprovação pendente.
+
+    Reutiliza as fontes canônicas e rejeita conflitos. Não resolve atuação nem
+    concede acesso: o resolver operacional continua exigindo Ministério ativo.
+    """
+    if not getattr(user, 'is_authenticated', False) or user.is_superuser or user.pk is None:
+        return None
+    usuario = get_user_model()._default_manager.select_related(
+        'perfil__ministerio', 'membro_secretaria__igreja',
+    ).filter(pk=user.pk, is_active=True, is_superuser=False).first()
+    if usuario is None:
+        return None
+    return _resolver_ministerio(
+        usuario, getattr(usuario, 'perfil', None),
+        getattr(usuario, 'membro_secretaria', None), incluir_inativo=True,
+    )
 
 
 def _papeis_candidatos(user):
