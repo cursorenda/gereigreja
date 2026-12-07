@@ -1,13 +1,36 @@
 # --- CONFIGURAÇÕES DE SEGURANÇA RECOMENDADAS PARA PRODUÇÃO ---
 
 import os
+import sys as _sys
 from pathlib import Path
 from dotenv import load_dotenv # pip install python-dotenv
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 load_dotenv(BASE_DIR / '.env') # Carrega as variáveis do arquivo .env
+
+# Este módulo é produtivo por padrão, inclusive quando DEBUG=True. A única
+# exceção é sua reutilização durante o import do settings local conhecido,
+# pelo qual também passam os settings de teste e homologação protegidos.
+# O nome declarado no ambiente, sozinho, nunca habilita a exceção.
+_local_module = _sys.modules.get('core.settings_local')
+_local_spec = getattr(_local_module, '__spec__', None)
+_local_file = getattr(_local_module, '__file__', None)
+_local_import = (
+    os.environ.get('DJANGO_SETTINGS_MODULE') != 'core.settings'
+    and bool(getattr(_local_spec, '_initializing', False))
+    and _local_file is not None
+    and Path(_local_file).resolve() == (BASE_DIR / 'core' / 'settings_local.py').resolve()
+)
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
+# Mesmos limites utilizados pelo check de segurança do Django 5.2 (W009).
+# Não transformar, truncar ou normalizar uma chave fornecida explicitamente.
+if (not SECRET_KEY or not SECRET_KEY.strip() or (not _local_import and (
+        len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5
+        or SECRET_KEY.startswith('django-insecure-')))):
+    raise ImproperlyConfigured('DJANGO_SECRET_KEY ausente ou insegura para este ambiente.')
 
 # --- Cloudinary ---
 CLOUDINARY_STORAGE = {
@@ -35,7 +58,6 @@ MEDIA_URL = '/media/'
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.1/howto/deployment/checklist/
 
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'django-insecure-r$cs+v_ad_nqusa5-_=ig)sn^*g*c5^ey&t#_$xkn36=pwr@52') # Fallback apenas para desenvolvimento local
 
 DEBUG = os.environ.get('DJANGO_DEBUG', 'False').lower() == 'true'
 if not DEBUG:
