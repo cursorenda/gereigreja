@@ -1,4 +1,6 @@
 import importlib
+from datetime import timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -7,11 +9,14 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL
-from configuracao.models import Departamento, DepartamentoCapacidade, DepartamentoMinisterial, Igreja, Ministerio, PerfilUsuario
-from financeiro.models import DepartamentoCaixa, DepartamentoFinanceiro, FundoDepartamental
+from contas.contexto_atuacao import resolver_contextos_atuacao
+from configuracao.models import AssinaturaMinisterio, Departamento, DepartamentoCapacidade, DepartamentoMinisterial, DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario, Plano
+from financeiro.models import ContaBancaria, DepartamentoCaixa, DepartamentoFinanceiro, Despesas, FundoDepartamental, PoliticaDepartamentoFinanceiro, PoliticaFinanceiraIgreja, Receitas
 from financeiro.services import DepartamentoFinanceiroService
+from secretaria.models import Pessoa, StatusPessoa, TipoPessoa
 
 
 def _login_com_contexto(client, usuario):
@@ -20,18 +25,24 @@ def _login_com_contexto(client, usuario):
         pastor_explicito_para_teste(usuario)
     client.force_login(usuario)
     if usuario.groups.filter(name=ADMIN_MINISTERIO).exists() or Ministerio.objects.filter(administrador_principal=usuario).exists():
-        session = client.session
-        session["contexto_atuacao"] = f"admin-ministerio:ministerio:{usuario.perfil.ministerio_id}"
-        session.save()
+        tipo, igreja = 'admin-ministerio', None
     else:
         igreja = usuario.perfil.igrejas_permitidas.order_by('pk').first()
         papel = next((nome for nome in (PASTOR_LOCAL, SECRETARIO_LOCAL) if usuario.groups.filter(name=nome).exists()), None)
-        if igreja is not None and papel is not None:
-            tipo = 'pastor-local' if papel == PASTOR_LOCAL else 'secretario-local'
-            session = client.session
-            session['contexto_atuacao'] = f'{tipo}:igreja:{igreja.pk}'
-            session['igreja_ativa_id'] = igreja.pk
-            session.save()
+        tipo = ('pastor-local' if papel == PASTOR_LOCAL else 'secretario-local') if papel else None
+    contextos = [ctx for ctx in resolver_contextos_atuacao(usuario)
+                 if ctx.tipo == tipo and ctx.igreja_id == getattr(igreja, 'pk', None)]
+    if not contextos:
+        return None  # Cenários negativos/model-only não fabricam atuação elegível.
+    if len(contextos) != 1:
+        raise AssertionError('A fixture exige uma atuação inequívoca.')
+    contexto = contextos[0]
+    response = client.post(reverse('contas:contexto_atuacao'), {'chave': contexto.chave})
+    if response.status_code != 302 or client.session.get('contexto_atuacao') != contexto.chave:
+        raise AssertionError('A seleção real da atuação não foi confirmada.')
+    if igreja is not None and client.session.get('igreja_ativa_id') != igreja.pk:
+        raise AssertionError('A igreja ativa não corresponde à atuação local.')
+    return contexto
 
 
 class DepartamentoMinisterialTests(TestCase):
@@ -192,6 +203,22 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         )
         PerfilUsuario.objects.create(user=administrador, ministerio=self.ministerio)
         self.igreja = Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Igreja Local')
+        self.plano = Plano.objects.create(
+            nome='ministerio', codigo_plano='fixture_departamentos_ministeriais',
+            preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'), ativo=True,
+            limite_igrejas=2, limite_membros=1,
+            permite_modulo_secretaria=True, permite_modulo_financeiro=True,
+            permite_modulo_agenda=False, permite_modulo_eventos=False,
+            permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        self.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio, plano=self.plano, status='ativa', ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1), data_fim=agora + timedelta(days=29),
+        )
+        from configuracao.services_assinatura import erros_capacidade_plano
+        self.assertEqual(self.ministerio.igrejas.count(), 2)
+        self.assertEqual(erros_capacidade_plano(self.ministerio, self.plano), [])
         outro_admin = get_user_model().objects.create_user(username='admin-tenant-estrutural')
         outro_ministerio = Ministerio.objects.create(nome_fantasia='Tenant estrutural externo', administrador_principal=outro_admin, ativo=True)
         self.outra_igreja = Igreja.objects.create(ministerio=outro_ministerio, nome_igreja='Outra Igreja')
@@ -211,7 +238,9 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         self.usuario_local.refresh_from_db()
         self.assertTrue(self.usuario_local.groups.filter(name=SECRETARIO_LOCAL).exists())
         self.url = reverse('configuracao:gestao_departamentos')
-        _login_com_contexto(self.client, self.usuario_local)
+        contexto = _login_com_contexto(self.client, self.usuario_local)
+        self.assertIsNotNone(contexto)
+        self.assertEqual(contexto.tipo, 'admin-ministerio')
 
     def _ativar(self, definicao=None, igreja=None):
         return self.client.post(
@@ -222,6 +251,136 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
                 'igreja_id': (igreja or self.igreja).id,
             },
         )
+
+    def _snapshot_financeiro(self):
+        return [list(model.objects.order_by('pk').values()) for model in (
+            DepartamentoFinanceiro, FundoDepartamental, DepartamentoCaixa,
+            PoliticaDepartamentoFinanceiro, PoliticaFinanceiraIgreja,
+            ContaBancaria, Receitas, Despesas, DepartamentoVinculo,
+        )]
+
+    def _snapshot_integridade(self):
+        return self._snapshot_financeiro() + [
+            list(model.objects.order_by('pk').values()) for model in (
+                Departamento, DepartamentoMinisterial, DepartamentoCapacidade,
+                Pessoa, PerfilUsuario, PerfilUsuario.igrejas_permitidas.through,
+                get_user_model().groups.through, Plano, AssinaturaMinisterio,
+            )
+        ]
+
+    def _preparar_legado_financeiro(self):
+        DepartamentoFinanceiroService.garantir_departamentos_padrao_para_igreja(self.igreja)
+        departamento = Departamento.objects.get(igreja=self.igreja, codigo_interno='MISSOES')
+        financeiro = DepartamentoFinanceiro.objects.get(departamento=departamento)
+        PoliticaDepartamentoFinanceiro.objects.get_or_create(departamento=financeiro)
+        pessoa = Pessoa.objects.create(
+            igreja=self.igreja, nome='Pessoa sintética da equipe legada',
+            tipo_pessoa=TipoPessoa.objects.create(nome='Fixture legado departamental'),
+            status_pessoa=StatusPessoa.objects.get_or_create(nome='Ativo')[0],
+        )
+        vinculo = DepartamentoVinculo.objects.create(
+            departamento=departamento, membro=pessoa, criado_por=self.ministerio.administrador_principal,
+        )
+        conta = ContaBancaria.objects.create(
+            igreja=self.igreja, nome_identificacao='Caixa sintético do legado',
+            tipo='caixa_fisico', saldo_inicial=Decimal('0.00'),
+        )
+        DepartamentoCaixa.objects.create(departamento=financeiro, conta_bancaria=conta, is_padrao=True)
+        receita = Receitas.objects.create(
+            igreja=self.igreja, membro=pessoa, conta_bancaria=conta,
+            categoria='oferta', data=timezone.localdate(), valor=Decimal('25.00'),
+            fundo_departamental=financeiro.fundo_departamental,
+        )
+        from configuracao.services_assinatura import erros_capacidade_plano
+        self.assertEqual(erros_capacidade_plano(self.ministerio, self.plano), [])
+        return departamento, financeiro, vinculo, receita
+
+    def test_sem_cobertura_revoga_atuacao_e_nao_altera_estrutura_ou_financeiro(self):
+        self._preparar_legado_financeiro()
+        self.assinatura.delete()
+        self.plano.delete()
+        antes = self._snapshot_integridade()
+
+        leitura = self.client.get(self.url)
+        escrita = self._ativar()
+
+        self.assertRedirects(leitura, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
+        self.assertEqual(escrita.status_code, 403)
+        self.assertNotIn('contexto_atuacao', self.client.session)
+        self.assertEqual(self._snapshot_integridade(), antes)
+
+    def test_atuacao_local_acumulada_nao_altera_politica_financeira(self):
+        departamento, financeiro, _, _ = self._preparar_legado_financeiro()
+        nota_fiscal_antes = PoliticaDepartamentoFinanceiro.objects.get(departamento=financeiro).exige_nota_fiscal
+        contexto, = [ctx for ctx in resolver_contextos_atuacao(self.usuario_local)
+                     if ctx.tipo == 'secretario-local' and ctx.igreja_id == self.igreja.pk]
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contexto.chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        antes = self._snapshot_integridade()
+
+        response = self.client.post(self.url, {
+            'action': 'salvar_financeiro_departamento', 'igreja_id': self.igreja.pk,
+            'departamento_id': departamento.pk, 'habilitar_financeiro': 'on',
+            'exige_nota_fiscal': '' if nota_fiscal_antes else 'on',
+        })
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        self.assertEqual(PoliticaDepartamentoFinanceiro.objects.get(departamento=financeiro).exige_nota_fiscal,
+                         nota_fiscal_antes)
+        self.assertEqual(self._snapshot_integridade(), antes)
+
+    def test_secretario_exclusivamente_local_nao_ganha_administracao_nem_outra_igreja(self):
+        self._preparar_legado_financeiro()
+        usuario = get_user_model().objects.create_user(username='secretario-sem-administracao-ministerial')
+        perfil = PerfilUsuario.objects.create(user=usuario, ministerio=self.ministerio)
+        perfil.igrejas_permitidas.add(self.igreja)
+        usuario.groups.add(Group.objects.get(name=SECRETARIO_LOCAL))
+        contexto = _login_com_contexto(self.client, usuario)
+        self.assertEqual(contexto.tipo, 'secretario-local')
+        protegida = self.ministerio.igrejas.exclude(pk=self.igreja.pk).get()
+        antes = self._snapshot_integridade()
+
+        estrutura = self.client.post(reverse('configuracao:gestao_departamentos_ministeriais'), {
+            'action': 'criar_departamento_ministerial', 'codigo': 'NAO_AUTORIZADO',
+            'nome': 'Não autorizado', 'ordem': '10', 'ativo': 'on',
+        })
+        ativacao = self._ativar()
+        leitura_estrangeira = self.client.get(self.url, {'igreja_id': protegida.pk})
+
+        self.assertEqual(estrutura.status_code, 403)
+        self.assertEqual(ativacao.status_code, 403)
+        self.assertEqual(leitura_estrangeira.status_code, 404)
+        self.assertEqual(list(usuario.groups.values_list('name', flat=True)), [SECRETARIO_LOCAL])
+        self.assertEqual(self.client.session['contexto_atuacao'], contexto.chave)
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja.pk)
+        self.assertEqual(self._snapshot_integridade(), antes)
+
+    def test_reutilizacao_ministerial_preserva_vinculo_lancamento_e_saldo_legados(self):
+        departamento, financeiro, vinculo, receita = self._preparar_legado_financeiro()
+        definicao = DepartamentoMinisterial.objects.create(
+            ministerio=self.ministerio, codigo='MISSOES', nome='Missões ministeriais',
+        )
+        antes = self._snapshot_financeiro()
+
+        primeira = self._ativar(definicao)
+        segunda = self._ativar(definicao)
+
+        self.assertEqual(primeira.status_code, 302)
+        self.assertEqual(segunda.status_code, 302)
+        departamento.refresh_from_db()
+        financeiro.refresh_from_db()
+        vinculo.refresh_from_db()
+        receita.refresh_from_db()
+        self.assertEqual(departamento.departamento_ministerial_id, definicao.pk)
+        self.assertEqual(financeiro.departamento_id, departamento.pk)
+        self.assertEqual(vinculo.departamento_id, departamento.pk)
+        self.assertIsNone(vinculo.data_fim)
+        self.assertEqual(receita.fundo_departamental_id, financeiro.fundo_departamental_id)
+        self.assertEqual(receita.conta_bancaria.saldo_atual, Decimal('25.00'))
+        self.assertEqual(Departamento.objects.filter(igreja=self.igreja, departamento_ministerial=definicao).count(), 1)
+        self.assertEqual(self._snapshot_financeiro(), antes)
 
     def test_definicao_de_outro_ministerio_nao_aparece_nem_pode_ser_ativada(self):
         outro_admin = get_user_model().objects.create_user(username='admin-outro-ministerio-local')
@@ -240,9 +399,11 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
 
         self.assertContains(response, 'Jovens')
         self.assertNotContains(response, 'Mulheres externas')
+        antes = self._snapshot_integridade()
         response = self._ativar(externa)
         self.assertEqual(response.status_code, 404)
         self.assertFalse(Departamento.objects.filter(igreja=self.igreja, codigo_interno='MULHERES').exists())
+        self.assertEqual(self._snapshot_integridade(), antes)
 
     def test_admin_context_ativa_uma_unica_instancia_sem_recursos_financeiros(self):
         antes = {
@@ -550,6 +711,7 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
         )
 
     def test_isolamento_entre_igrejas(self):
+        antes = self._snapshot_integridade()
         response = self._ativar(igreja=self.outra_igreja)
 
         self.assertEqual(response.status_code, 404)
@@ -559,3 +721,4 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
                 departamento_ministerial=self.definicao,
             ).exists()
         )
+        self.assertEqual(self._snapshot_integridade(), antes)
