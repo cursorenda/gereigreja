@@ -5,6 +5,7 @@ Cobre o comportamento real atraves do decorator @page_access_required('financeir
 usando o cliente de teste Django e o ciclo completo de request (middleware, sessao, view).
 """
 from datetime import timedelta
+from decimal import Decimal
 
 from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth.models import Group
@@ -15,7 +16,8 @@ from django.utils import timezone
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, TESOUREIRO
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
+from financeiro.models import ContaBancaria
 
 
 User = get_user_model()
@@ -38,17 +40,6 @@ class AdminMinisterioFinanceiroIntegracaoTest(TestCase):
             estado='SP',
             administrador_principal=self.admin_user,
             ativo=True,
-        )
-
-        # Assinatura gratuita para que usuario_pode_usar_modulo retorne True
-        from configuracao.models import AssinaturaMinisterio
-        AssinaturaMinisterio.objects.get_or_create(
-            ministerio=self.ministerio,
-            defaults={
-                'data_inicio': timezone.now(),
-                'data_fim': timezone.now() + timedelta(days=3650),
-                'status': 'gratuita',
-            },
         )
 
         self.igreja_sede = Igreja.objects.create(
@@ -93,6 +84,23 @@ class AdminMinisterioFinanceiroIntegracaoTest(TestCase):
             tipo_igreja='sede',
             cidade='Cidade Teste',
             estado='SP',
+        )
+
+        # O plano dá direito aos módulos; os papéis e a atuação ainda limitam o acesso.
+        self.plano = Plano.objects.create(
+            nome='ministerio', codigo_plano='fixture_financeiro_admin',
+            preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'),
+            ativo=True, limite_membros=2,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True, permite_modulo_financeiro=True,
+            permite_modulo_agenda=False, permite_modulo_eventos=False,
+            permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        self.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio, plano=self.plano, status='ativa',
+            ciclo_pagamento='mensal', data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
         )
 
     def _criar_user_admin(self):
@@ -176,7 +184,63 @@ class AdminMinisterioFinanceiroIntegracaoTest(TestCase):
         response = self._get_financeiro_apos_login(user, self.igreja_sede)
         self.assertRedirects(response, reverse('contas:contexto_atuacao'), fetch_redirect_response=False)
         self._ativar_atuacao(user, 'tesoureiro')
-        self.assertEqual(self.client.get(reverse('financeiro:painel_financeiro')).status_code, 200)
+        response = self.client.get(reverse('financeiro:painel_financeiro'))
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'financeiro/painel_financeiro.html')
+        self.assertEqual(response.context['ministerio'].pk, self.ministerio.pk)
+        self.assertQuerySetEqual(response.context['igrejas_org'], [self.igreja_sede], ordered=False)
+        self.assertTrue(all(
+            conta.igreja_id == self.igreja_sede.pk
+            for conta in response.context['contas_bancarias_dropdown']
+        ))
+
+    def test_sem_plano_nao_concede_financeiro_ao_tesoureiro(self):
+        user = self._criar_user_tesoureiro()
+        self.assinatura.delete()
+        self.plano.delete()
+
+        response = self._get_financeiro_apos_login(user, self.igreja_sede)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('total_receitas', response.context or {})
+        self.assertFalse(any(ctx.tipo == 'tesoureiro' for ctx in resolver_contextos_atuacao(user)))
+
+    def test_plano_sem_financeiro_nao_concede_acesso_ao_tesoureiro(self):
+        user = self._criar_user_tesoureiro()
+        self.plano.permite_modulo_financeiro = False
+        self.plano.save(update_fields=['permite_modulo_financeiro'])
+
+        response = self._get_financeiro_apos_login(user, self.igreja_sede)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn('total_receitas', response.context or {})
+        self.assertFalse(any(ctx.tipo == 'tesoureiro' for ctx in resolver_contextos_atuacao(user)))
+
+    def test_igreja_de_outro_ministerio_na_sessao_nao_amplia_escopo(self):
+        user = self._criar_user_tesoureiro()
+        conta_privada = ContaBancaria.objects.create(
+            igreja=self.igreja_outro_ministerio,
+            nome_identificacao='Conta privada de outro Ministério',
+            saldo_inicial=Decimal('987.65'),
+        )
+        self._get_financeiro_apos_login(user, self.igreja_sede)
+        self._ativar_atuacao(user, 'tesoureiro')
+        session = self.client.session
+        session['igreja_ativa_id'] = self.igreja_outro_ministerio.pk
+        session.save()
+
+        response = self.client.get(reverse('financeiro:painel_financeiro'))
+
+        # O middleware descarta a igreja estrangeira e seleciona a única permitida.
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.session['igreja_ativa_id'], self.igreja_sede.pk)
+        self.assertEqual(response.wsgi_request.igreja_ativa.pk, self.igreja_sede.pk)
+        self.assertEqual(response.context['ministerio'].pk, self.ministerio.pk)
+        self.assertQuerySetEqual(response.context['igrejas_org'], [self.igreja_sede])
+        self.assertNotIn(conta_privada, response.context['contas_bancarias_dropdown'])
+        self.assertNotContains(response, conta_privada.nome_identificacao)
+        self.assertEqual(user.perfil.ministerio_id, self.ministerio.pk)
+        self.assertQuerySetEqual(user.perfil.igrejas_permitidas.all(), [self.igreja_sede])
 
     def test_superuser_sem_papel_funcional_e_negado(self):
         user = User.objects.create_user(

@@ -1,4 +1,5 @@
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -6,7 +7,10 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario, ProgramacaoPadraoIgreja
+from configuracao.models import (
+    AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano,
+    ProgramacaoPadraoIgreja,
+)
 from eventos.models import Evento
 
 
@@ -32,11 +36,85 @@ class EventosOrigemETiposTest(TestCase):
         from tests.support.pastoral import pastor_explicito_para_teste
         pastor_explicito_para_teste(self.user)
 
+        # Contrato somente da fixture; não depende do catálogo Pioneiro ou da Demo.
+        self.plano = Plano.objects.create(
+            nome='crescimento', codigo_plano='fixture_eventos_origem',
+            preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'),
+            ativo=True, limite_membros=2,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True, permite_modulo_eventos=True,
+            permite_modulo_financeiro=True, permite_modulo_agenda=False,
+            permite_modulo_escola_biblica=False, permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        self.assinatura = AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio, plano=self.plano, status='ativa',
+            ciclo_pagamento='mensal', data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
+        )
+
         self.client.force_login(self.user)
         session = self.client.session
         session['igreja_ativa_id'] = self.igreja.pk
         session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
         session.save()
+
+    def test_sem_plano_nao_acessa_formulario_nem_cria_evento(self):
+        self.assinatura.delete()
+        self.plano.delete()
+        url = reverse('eventos:criar_evento')
+
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {'titulo': 'Sem contrato'}).status_code, 403)
+        self.assertFalse(Evento.objects.exists())
+
+    def test_plano_sem_eventos_nao_acessa_formulario_nem_cria_evento(self):
+        self.plano.permite_modulo_eventos = False
+        self.plano.save(update_fields=['permite_modulo_eventos'])
+        url = reverse('eventos:criar_evento')
+
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.client.post(url, {'titulo': 'Módulo ausente'}).status_code, 403)
+        self.assertFalse(Evento.objects.exists())
+
+    def test_contrato_nao_substitui_atuacao_selecionada(self):
+        session = self.client.session
+        session.pop('contexto_atuacao')
+        session.save()
+        url = reverse('eventos:criar_evento')
+
+        self.assertRedirects(
+            self.client.get(url), reverse('contas:contexto_atuacao'),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(self.client.post(url, {'titulo': 'Sem atuação'}).status_code, 403)
+        self.assertFalse(Evento.objects.exists())
+
+    def test_contrato_nao_expoe_eventos_de_outro_ministerio(self):
+        outro_admin = get_user_model().objects.create_user(username='outro_dono_eventos')
+        outro_ministerio = Ministerio.objects.create(
+            nome_fantasia='Outro Ministério Eventos',
+            administrador_principal=outro_admin, ativo=True,
+        )
+        outra_igreja = Igreja.objects.create(
+            nome_igreja='Outra Igreja Eventos', ministerio=outro_ministerio,
+        )
+        agora = timezone.now()
+        privado = Evento.objects.create(
+            igreja=outra_igreja, titulo='Evento privado de outro Ministério',
+            tipo='festa', data_inicio=agora, data_fim=agora,
+        )
+
+        response = self.client.get(reverse('eventos:lista_eventos'), {
+            'status': 'aguardando', 'data_inicio': '2020-01-01', 'data_fim': '2100-12-31',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, privado.titulo)
+        self.assertNotIn(privado.pk, [evento.pk for evento in response.context['page_obj'].object_list])
+        formulario = self.client.get(reverse('eventos:criar_evento'))
+        self.assertEqual(formulario.status_code, 200)
+        self.assertNotIn(outra_igreja, formulario.context['form'].fields['igreja'].queryset)
 
     def test_criar_evento_form_restringe_tipos_nao_corriqueiros(self):
         response = self.client.get(reverse('eventos:criar_evento'))
