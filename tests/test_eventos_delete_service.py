@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib import admin
@@ -7,7 +8,7 @@ from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, ProgramacaoPadraoIgreja
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, Plano, ProgramacaoPadraoIgreja
 from escola_biblica.models import AnoLetivo, Classe, Licao, PeriodoEBD, Turma
 from eventos.models import Evento
 from eventos.services_mutations import delete_event, delete_events
@@ -172,6 +173,34 @@ class EventDeleteServiceTests(TestCase):
         response = self.client.post(url)
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Evento.objects.filter(pk=target.pk).exists())
+
+        # Contrato mensal sintetico: a rota exige atuacao admin-ministerio,
+        # que requer assinatura regular; nenhum modulo e exigido pela rota.
+        # Capacidade pela contagem canonica de igrejas deste cenario.
+        plano = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_eventos_delete_service',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=Igreja.objects.filter(ministerio=church.ministerio).count(),
+            permite_modulo_secretaria=False,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=False,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=church.ministerio,
+            plano=plano,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
+        )
         from django.contrib.auth.models import Group
         from contas.constants import ADMIN_MINISTERIO
         from configuracao.models import PerfilUsuario
