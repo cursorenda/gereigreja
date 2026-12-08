@@ -2,7 +2,8 @@ from tests.support.pessoa_usuario import (
     criar_pessoa_com_usuario_coerente,
     operador_tecnico_pessoa_usuario_para_teste,
 )
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -13,15 +14,18 @@ from django.http import HttpResponse
 from django.test import RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL, TESOUREIRO
 from configuracao.models import (
+    AssinaturaMinisterio,
     Departamento,
     DepartamentoCapacidade,
     DepartamentoVinculo,
     Igreja,
     Ministerio,
     PerfilUsuario,
+    Plano,
 )
 from configuracao.views import meus_departamentos
 from secretaria.models import Cargo, MembroCargo, Pessoa, StatusPessoa, TipoPessoa
@@ -78,6 +82,43 @@ class MeusDepartamentosTests(TestCase):
             departamento=departamento or self.departamento_a,
             criado_por=self.user,
             **kwargs,
+        )
+
+    def _contratar_modulos(self, ministerio, **modulos):
+        """Contrato comercial mensal sintetico para liberar modulos contratados.
+
+        Mesmo padrao do fixture do modulo de menu: o resolver de atuacao e as
+        paginas operacionais exigem assinatura regular e modulo contratado.
+        """
+        plano = Plano.objects.filter(codigo_plano='fixture_meus_departamentos').first()
+        if plano is None:
+            plano = Plano.objects.create(
+                nome=f'Ministro Fixture Meus Departamentos {ministerio.pk}',
+                codigo_plano='fixture_meus_departamentos',
+                preco_mensal=Decimal('10.00'),
+                preco_anual=Decimal('0.00'),
+                ativo=True,
+                limite_membros=10,
+                limite_igrejas=1,
+                permite_modulo_secretaria=True,
+                permite_modulo_agenda=False,
+                permite_modulo_eventos=False,
+                permite_modulo_financeiro=False,
+                permite_modulo_escola_biblica=False,
+                permite_modulo_comunicacao=False,
+            )
+        for modulo, permitido in modulos.items():
+            setattr(plano, f'permite_modulo_{modulo}', permitido)
+        plano.save(update_fields=[f'permite_modulo_{modulo}' for modulo in modulos])
+        AssinaturaMinisterio.objects.update_or_create(
+            ministerio=ministerio,
+            defaults={
+                'plano': plano,
+                'data_inicio': timezone.now(),
+                'data_fim': timezone.now() + timedelta(days=30),
+                'status': 'ativa',
+                'ciclo_pagamento': 'mensal',
+            },
         )
 
     def test_exibe_somente_vinculos_ativos_da_pessoa_autenticada(self):
@@ -165,6 +206,7 @@ class MeusDepartamentosTests(TestCase):
             capacidade=DepartamentoCapacidade.FINANCEIRO,
             defaults={'ativa': True},
         )
+        self._contratar_modulos(self.ministerio_a, secretaria=True, financeiro=True)
         self.client.force_login(self.user)
         url_esperada = f'{reverse("financeiro:painel_financeiro")}?igreja_filtro={self.igreja_a.pk}'
 
@@ -186,6 +228,7 @@ class MeusDepartamentosTests(TestCase):
                 capacidade=DepartamentoCapacidade.AGENDA,
                 defaults={'ativa': True},
             )
+        self._contratar_modulos(self.ministerio_a, secretaria=True, agenda=True)
         self.client.force_login(self.user)
 
         response = self.client.get(self.url)
@@ -338,6 +381,7 @@ class MeusDepartamentosTests(TestCase):
                 capacidade=DepartamentoCapacidade.AGENDA,
                 defaults={'ativa': True},
             )
+        self._contratar_modulos(self.ministerio_a, secretaria=True, agenda=True)
 
         self.client.force_login(self.user)
         response = self.client.get(self.url)
@@ -412,6 +456,7 @@ class MeusDepartamentosTests(TestCase):
         perfil_admin.igrejas_permitidas.add(congregacao)
         from tests.support.pastoral import pastor_explicito_para_teste
         pastor_explicito_para_teste(admin)
+        self._contratar_modulos(self.ministerio_a, secretaria=True, financeiro=True)
         response = self.client.get(self.url)
         atalhos_por_igreja = {
             item['vinculo'].departamento.igreja_id: [atalho['rotulo'] for atalho in item['atalhos']]
