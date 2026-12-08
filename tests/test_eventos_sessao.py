@@ -1,8 +1,11 @@
+from datetime import timedelta
+from decimal import Decimal
+
 from django.test import TestCase, Client
 from django.urls import reverse
 from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from secretaria.models import TipoPessoa, StatusPessoa, Membro
 from django.contrib.auth import get_user_model
 
@@ -17,6 +20,34 @@ class EventoSessaoPresenceTest(TestCase):
         # Ministerio expects 'nome_fantasia' and a required administrador_principal
         self.ministerio = Ministerio.objects.create(nome_fantasia='Ministerio Teste', administrador_principal=self.user, ativo=True)
         self.igreja = Igreja.objects.create(nome_igreja='Igreja Teste', ministerio=self.ministerio)
+
+        # Contrato mensal sintetico: a atuacao pastor-local exige o modulo
+        # Secretaria e a presenca exige o modulo Eventos no plano efetivo.
+        # Capacidade pelo numero canonico de igrejas (Sede do sinal + fixture).
+        plano = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_eventos_sessao',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=True,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
+        )
 
         # Cria perfil do usuário
         perfil = PerfilUsuario.objects.create(user=self.user, ministerio=self.ministerio)
