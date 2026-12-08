@@ -2,15 +2,16 @@ from tests.support.pessoa_usuario import (
     associar_pessoa_usuario_coerente,
     operador_tecnico_pessoa_usuario_para_teste,
 )
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from contas.constants import (
     ADMIN_MINISTERIO,
     LIDERANCA_SECRETARIA,
@@ -63,6 +64,35 @@ class EscopoPerfisIntegracaoTest(TestCase):
             ministerio=self.ministerio,
             tipo_igreja="independente",
             igreja_superior=self.congregacao,
+        )
+
+        # Contrato mensal sintetico: assinatura regular para a atuacao
+        # admin-ministerio, modulo Financeiro para tesoureiro/rotas
+        # financeiras e modulo Secretaria para a atuacao pastor-local.
+        # Capacidade pela contagem canonica de igrejas deste Ministerio.
+        plano = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_integracao_escopo_perfis',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=False,
+            permite_modulo_financeiro=True,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
         )
 
         self.grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
