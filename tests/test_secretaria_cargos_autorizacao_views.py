@@ -1,10 +1,13 @@
+from datetime import timedelta
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, PASTOR_REGIONAL
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from secretaria.models import Cargo, Membro, MembroCargo, StatusPessoa, TipoPessoa
@@ -100,6 +103,31 @@ class CargoAutorizacaoViewsTest(TestCase):
             igreja=self.igreja_fora,
             tipo_pessoa=self.tipo_membro,
             status_pessoa=self.status_ativo,
+        )
+
+        plano_secretaria = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_cargos_secretaria_17d',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=False,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano_secretaria,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
         )
 
     def _ativar_contexto_pastor_local(self):
