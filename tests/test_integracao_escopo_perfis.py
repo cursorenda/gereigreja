@@ -130,7 +130,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
             email="local_perfis@example.com",
             password="senha123",
         )
-        self.usuario_local.groups.add(self.grupo_local)
+        self.usuario_local.groups.add(self.grupo_local, self.grupo_tesoureiro)
         perfil_local = PerfilUsuario.objects.create(
             user=self.usuario_local,
             ministerio=self.ministerio,
@@ -268,6 +268,9 @@ class EscopoPerfisIntegracaoTest(TestCase):
     def _ativar_contexto_tesoureiro_regional(self):
         self._ativar_contexto(self.usuario_regional, tipo='tesoureiro', igreja=self.regional)
 
+    def _ativar_contexto_tesoureiro_local(self):
+        self._ativar_contexto(self.usuario_local, tipo='tesoureiro', igreja=self.congregacao)
+
     def _ativar_contexto(self, usuario, *, tipo, igreja=None):
         contextos = [
             contexto for contexto in resolver_contextos_atuacao(usuario)
@@ -317,6 +320,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_lista_receitas_escopo_local_retorna_apenas_igreja_explicita(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         response = self.client.get(reverse("financeiro:lista_receitas"))
 
@@ -361,6 +365,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_cadastrar_receita_escopo_local_bloqueia_igreja_descendente(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         payload = {
             "igreja": str(self.ponto_local.pk),
@@ -380,6 +385,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_cadastrar_receita_escopo_local_bloqueia_igreja_ancestral_fora_do_escopo(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         payload = {
             "igreja": str(self.regional.pk),
@@ -422,6 +428,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_cadastrar_despesa_escopo_local_bloqueia_igreja_descendente(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         payload = {
             "igreja": str(self.ponto_local.pk),
@@ -440,6 +447,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_cadastrar_despesa_escopo_local_bloqueia_igreja_ancestral_fora_do_escopo(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         payload = {
             "igreja": str(self.regional.pk),
@@ -466,6 +474,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_editar_receita_escopo_local_bloqueia_objeto_de_outra_igreja(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         response = self.client.get(
             reverse("financeiro:editar_receita", args=[self.receita_regional.pk])
@@ -483,6 +492,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_editar_despesa_escopo_local_bloqueia_objeto_de_outra_igreja(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         response = self.client.get(
             reverse("financeiro:editar_despesa", args=[self.despesa_regional.pk])
@@ -509,6 +519,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_excluir_receita_escopo_local_bloqueia_objeto_de_outra_igreja(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         response = self.client.post(
             reverse("financeiro:excluir_receita", args=[self.receita_regional.pk])
@@ -531,6 +542,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_excluir_despesa_escopo_local_bloqueia_objeto_de_outra_igreja(self):
         self.client.force_login(self.usuario_local)
+        self._ativar_contexto_tesoureiro_local()
 
         response = self.client.post(
             reverse("financeiro:excluir_despesa", args=[self.despesa_regional.pk])
