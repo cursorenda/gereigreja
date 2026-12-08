@@ -1,7 +1,10 @@
+from datetime import timedelta
+from decimal import Decimal
+
 from django.test import TestCase, Client
 from django.urls import reverse
 from django.contrib.auth import get_user_model
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from secretaria.models import TipoPessoa, StatusPessoa, Membro
 from django.utils import timezone
 from contas.constants import EQUIPE_EVENTOS
@@ -14,6 +17,34 @@ class EventoTemplateLayoutTest(TestCase):
         owner = User.objects.create_user(username='layout-owner')
         self.ministerio = Ministerio.objects.create(nome_fantasia='Min', administrador_principal=owner, ativo=True)
         self.igreja = Igreja.objects.create(nome_igreja='Igreja X', ministerio=self.ministerio)
+
+        # Contrato mensal sintetico: a atuacao equipe-eventos exige o modulo
+        # Eventos contratado no plano efetivo. Capacidade pelo numero canonico
+        # de igrejas do Ministerio (Sede do sinal + Igreja X).
+        plano = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_eventos_templates_layout',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=False,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=True,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
+        )
         self.client = Client()
         self.client.login(username='layouttester', password='pass')
 
