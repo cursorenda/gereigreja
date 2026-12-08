@@ -482,6 +482,10 @@ def autocomplete_responsaveis(request):
 	if not igreja_id:
 		return JsonResponse({'responsaveis': [], 'error': 'Parâmetro obrigatório ausente'})
 	try:
+		igreja_id = int(igreja_id)
+	except (TypeError, ValueError):
+		return JsonResponse({'responsaveis': [], 'error': 'Parâmetro inválido'}, status=400)
+	try:
 		from django.contrib.auth import get_user_model
 		from configuracao.models import Igreja
 		User = get_user_model()

@@ -244,3 +244,79 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
             response["Content-Type"],
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
+
+    def test_autocomplete_responsaveis_igreja_id_invalido_retorna_400(self):
+        self._ativar_contexto_equipe_eventos()
+        response = self.client.get(
+            reverse("eventos:autocomplete_responsaveis"),
+            {"igreja_id": "abc"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        payload = response.json()
+        self.assertEqual(payload.get("responsaveis"), [])
+        self.assertIn("error", payload)
+        self.assertNotIn(b"Responsavel Igreja A", response.content)
+
+    def test_autocomplete_responsaveis_sem_igreja_id_retorna_lista_vazia(self):
+        self._ativar_contexto_equipe_eventos()
+        response = self.client.get(reverse("eventos:autocomplete_responsaveis"))
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload.get("responsaveis"), [])
+        self.assertEqual(payload.get("error"), "Parâmetro obrigatório ausente")
+
+    def test_autocomplete_responsaveis_igreja_inexistente_retorna_lista_vazia(self):
+        self._ativar_contexto_equipe_eventos()
+        response = self.client.get(
+            reverse("eventos:autocomplete_responsaveis"),
+            {"igreja_id": 999999},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload.get("responsaveis"), [])
+        self.assertEqual(payload.get("error"), "Recurso não encontrado")
+
+    def test_autocomplete_responsaveis_outro_ministerio_retorna_lista_vazia(self):
+        self._ativar_contexto_equipe_eventos()
+        outro_ministerio = Ministerio.objects.create(
+            nome_fantasia="Outro Ministerio Autocomplete",
+            administrador_principal=self.admin,
+            ativo=True,
+        )
+        outra_igreja = Igreja.objects.create(
+            ministerio=outro_ministerio,
+            nome_igreja="Igreja Outro Ministerio Autocomplete",
+            tipo_igreja="sede",
+        )
+        response = self.client.get(
+            reverse("eventos:autocomplete_responsaveis"),
+            {"igreja_id": outra_igreja.pk},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload.get("responsaveis"), [])
+        self.assertEqual(payload.get("error"), "Recurso não encontrado")
+
+    def test_autocomplete_responsaveis_sem_autorizacao_e_negado(self):
+        self.client.force_login(self.usuario_responsavel_a)
+        response = self.client.get(
+            reverse("eventos:autocomplete_responsaveis"),
+            {"igreja_id": self.igreja_a.pk},
+        )
+
+        # Negacao legitima (contexto/policy): nunca sucesso e nenhum dado retornado.
+        self.assertIn(response.status_code, (302, 403))
+        self.assertNotIn(b"Responsavel Igreja A", response.content)
+
+    def test_autocomplete_responsaveis_sem_contexto_e_negado(self):
+        response = self.client.get(
+            reverse("eventos:autocomplete_responsaveis"),
+            {"igreja_id": self.igreja_a.pk},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn(b"Responsavel Igreja A", response.content)
