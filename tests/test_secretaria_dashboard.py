@@ -6,10 +6,39 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from decimal import Decimal
+
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL, TESOUREIRO
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
 from contas.contexto_atuacao import resolver_contextos_atuacao
+
+
+def _contratar_modulo_secretaria(ministerio):
+    plano = Plano.objects.create(
+        nome='ministerio',
+        codigo_plano=f'fixture_dashboard_secretaria_{ministerio.pk}',
+        preco_mensal=Decimal('10.00'),
+        preco_anual=Decimal('0.00'),
+        ativo=True,
+        limite_membros=10,
+        limite_igrejas=Igreja.objects.filter(ministerio=ministerio).count(),
+        permite_modulo_secretaria=True,
+        permite_modulo_agenda=False,
+        permite_modulo_eventos=False,
+        permite_modulo_financeiro=False,
+        permite_modulo_escola_biblica=False,
+        permite_modulo_comunicacao=False,
+    )
+    agora = timezone.now()
+    return AssinaturaMinisterio.objects.create(
+        ministerio=ministerio,
+        plano=plano,
+        status='ativa',
+        ciclo_pagamento='mensal',
+        data_inicio=agora - timedelta(days=1),
+        data_fim=agora + timedelta(days=29),
+    )
 
 
 def _login_com_atuacao_local(client, usuario):
@@ -43,6 +72,7 @@ class SecretariaDashboardPendenciasTest(TestCase):
             nome_igreja='Igreja Dashboard Secretaria',
             ministerio=self.ministerio,
         )
+        _contratar_modulo_secretaria(self.ministerio)
 
         grupo_secretario, _ = Group.objects.get_or_create(name=SECRETARIO_LOCAL)
         self.usuario_secretaria.groups.add(grupo_secretario)
@@ -168,6 +198,7 @@ class SecretariaDashboardEstadoNeutroTest(TestCase):
             nome_igreja='Igreja Dashboard Neutro',
             ministerio=self.ministerio,
         )
+        _contratar_modulo_secretaria(self.ministerio)
 
         grupo_secretario, _ = Group.objects.get_or_create(name=SECRETARIO_LOCAL)
         self.usuario_secretaria.groups.add(grupo_secretario)
@@ -230,6 +261,7 @@ class SecretariaDashboardAcessoPerfisTest(TestCase):
             nome_igreja='Igreja Dashboard Perfis',
             ministerio=self.ministerio,
         )
+        _contratar_modulo_secretaria(self.ministerio)
 
         grupo_secretario, _ = Group.objects.get_or_create(name=SECRETARIO_LOCAL)
         grupo_pastor, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
