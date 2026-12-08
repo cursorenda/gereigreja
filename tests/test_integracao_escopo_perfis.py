@@ -14,6 +14,7 @@ from django.utils import timezone
 from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from contas.constants import (
     ADMIN_MINISTERIO,
+    LIDERANCA_FINANCEIRA,
     LIDERANCA_SECRETARIA,
     PASTOR_LOCAL,
     PASTOR_REGIONAL,
@@ -270,6 +271,12 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def _ativar_contexto_tesoureiro_local(self):
         self._ativar_contexto(self.usuario_local, tipo='tesoureiro', igreja=self.congregacao)
+
+    def _ativar_lideranca_financeira_global(self):
+        self.usuario_ministerial.groups.add(Group.objects.get_or_create(name=LIDERANCA_FINANCEIRA)[0])
+        perfil = PerfilUsuario.objects.get(user=self.usuario_ministerial)
+        perfil.igrejas_permitidas.set([self.sede, self.regional, self.congregacao, self.ponto_local])
+        self._ativar_contexto(self.usuario_ministerial, tipo='tesouraria-ministerial')
 
     def _ativar_contexto(self, usuario, *, tipo, igreja=None):
         contextos = [
@@ -557,6 +564,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_painel_lideranca_financeiro_global_sede_filtro_regional_mostra_rede_regional(self):
         self.client.force_login(self.usuario_ministerial)
+        self._ativar_lideranca_financeira_global()
         session = self.client.session
         session["igreja_ativa_id"] = self.sede.pk
         session.save()
@@ -572,6 +580,7 @@ class EscopoPerfisIntegracaoTest(TestCase):
 
     def test_painel_lideranca_financeiro_global_sede_filtro_folha_mostra_apenas_igreja(self):
         self.client.force_login(self.usuario_ministerial)
+        self._ativar_lideranca_financeira_global()
         session = self.client.session
         session["igreja_ativa_id"] = self.sede.pk
         session.save()
