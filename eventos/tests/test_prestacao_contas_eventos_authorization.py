@@ -2,7 +2,7 @@ from tests.support.pessoa_usuario import (
     criar_pessoa_com_usuario_coerente,
     operador_tecnico_pessoa_usuario_para_teste,
 )
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, EQUIPE_EVENTOS, PASTOR_LOCAL, SECRETARIO_LOCAL, TESOUREIRO
 from contas.contexto_atuacao import resolver_contextos_atuacao
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
 from eventos.models import Evento
 from financeiro.models import CategoriaDespesa, ContaBancaria, Despesas, FechamentoCaixa, Receitas
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
@@ -49,6 +49,37 @@ class PrestacaoContasEventosAuthorizationTests(TestCase):
         self.tipo_membro = TipoPessoa.objects.create(nome='Membro Eventos Autorizacao')
         self.status_ativo = StatusPessoa.objects.create(nome='Ativo Eventos Autorizacao')
         self._fixture_sequence = 0
+
+        # Contrato mensal sintetico: assinatura regular para a atuacao
+        # admin-ministerio e para verificar_assinatura_valida, modulo
+        # Secretaria para a atuacao pastor-local e modulo Eventos para a
+        # policy da rota/equipe-eventos. A policy de fechamento nao exige
+        # o modulo Financeiro. Capacidade pela contagem canonica de igrejas
+        # deste Ministerio (Sede do sinal + quatro igrejas da fixture).
+        plano = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_prestacao_eventos',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=True,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=True,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
+        )
 
     def _criar_igreja(self, nome, tipo):
         return Igreja.objects.create(ministerio=self.ministerio, nome_igreja=nome, tipo_igreja=tipo)
