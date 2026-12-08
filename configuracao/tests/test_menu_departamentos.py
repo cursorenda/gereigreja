@@ -2,7 +2,8 @@ from tests.support.pessoa_usuario import (
     criar_pessoa_com_usuario_coerente,
     operador_tecnico_pessoa_usuario_para_teste,
 )
-from datetime import date
+from datetime import date, timedelta
+from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -10,11 +11,20 @@ from django.contrib.sessions.middleware import SessionMiddleware
 from django.template.loader import render_to_string
 from django.test import RequestFactory, TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from contas.constants import ADMIN_MINISTERIO, PASTOR_LOCAL, SECRETARIO_LOCAL
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from contas.contexto_atuacao_sessao import ativar_contexto_atuacao
-from configuracao.models import Departamento, DepartamentoVinculo, Igreja, Ministerio, PerfilUsuario
+from configuracao.models import (
+    AssinaturaMinisterio,
+    Departamento,
+    DepartamentoVinculo,
+    Igreja,
+    Ministerio,
+    PerfilUsuario,
+    Plano,
+)
 from secretaria.models import Pessoa, StatusPessoa, TipoPessoa
 
 
@@ -30,6 +40,33 @@ class MenuDepartamentosTests(TestCase):
         self.igreja = Igreja.objects.create(
             ministerio=self.ministerio,
             nome_igreja='Igreja Menu Departamentos',
+        )
+
+        # Contrato comercial mensal sintetico: o resolver de atuacao exige
+        # assinatura regular para emitir o contexto ministerial do administrador,
+        # e modulo contratado para emitir os contextos locais de secretaria.
+        plano = Plano.objects.create(
+            nome='Ministerio Menu Departamentos',
+            codigo_plano='fixture_menu_departamentos',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=1,
+            permite_modulo_secretaria=True,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=False,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano,
+            data_inicio=timezone.now(),
+            data_fim=timezone.now() + timedelta(days=30),
+            status='ativa',
+            ciclo_pagamento='mensal',
         )
 
     def _renderizar_menu(self, grupo=None, *, tipo_contexto=None):
