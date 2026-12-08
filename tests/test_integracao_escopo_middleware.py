@@ -2,6 +2,9 @@ from tests.support.pessoa_usuario import (
     criar_pessoa_com_usuario_coerente,
     operador_tecnico_pessoa_usuario_para_teste,
 )
+from datetime import timedelta
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.http import HttpResponse
@@ -9,8 +12,9 @@ from django.test import RequestFactory, TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from configuracao.models import Igreja, Ministerio, PerfilUsuario
-from contas.constants import SECRETARIO_LOCAL
+from configuracao.models import AssinaturaMinisterio, Igreja, Ministerio, PerfilUsuario, Plano
+from contas.constants import EQUIPE_EVENTOS, SECRETARIO_LOCAL
+from contas.contexto_atuacao import resolver_contextos_atuacao
 from core.middleware import ActiveChurchMiddleware
 from eventos.models import Evento
 from secretaria.models import Membro, StatusPessoa, TipoPessoa
@@ -44,14 +48,43 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
             tipo_igreja="congregacao",
         )
 
+        # Contrato mensal sintetico: somente o modulo Eventos, exigido pela
+        # policy das rotas de eventos. Capacidade pela contagem canonica de
+        # igrejas deste Ministerio (Sede do sinal + Igreja A + Igreja B).
+        plano = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_integracao_escopo_middleware',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=Igreja.objects.filter(ministerio=self.ministerio).count(),
+            permite_modulo_secretaria=False,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=True,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
+        )
+
         self.grupo_secretario, _ = Group.objects.get_or_create(name=SECRETARIO_LOCAL)
+        self.grupo_equipe_eventos, _ = Group.objects.get_or_create(name=EQUIPE_EVENTOS)
 
         self.usuario_escopo_a = User.objects.create_user(
             username="usuario_escopo_a",
             email="escopo_a@example.com",
             password="senha123",
         )
-        self.usuario_escopo_a.groups.add(self.grupo_secretario)
+        self.usuario_escopo_a.groups.add(self.grupo_secretario, self.grupo_equipe_eventos)
 
         self.perfil_escopo_a = PerfilUsuario.objects.create(
             user=self.usuario_escopo_a,
@@ -105,6 +138,18 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
 
         self.client.force_login(self.usuario_escopo_a)
 
+    def _ativar_contexto_equipe_eventos(self):
+        contextos = [
+            contexto for contexto in resolver_contextos_atuacao(self.usuario_escopo_a)
+            if contexto.tipo == 'equipe-eventos'
+            and contexto.ministerio_id == self.ministerio.pk
+            and contexto.igreja_id == self.igreja_a.pk
+        ]
+        self.assertEqual(len(contextos), 1, 'Atuação equipe-eventos não elegível na Igreja A')
+        response = self.client.post(reverse('contas:contexto_atuacao'), {'chave': contextos[0].chave})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.client.session['contexto_atuacao'], contextos[0].chave)
+
     def test_middleware_define_igreja_ativa_automaticamente_quando_ha_uma_permitida(self):
         request = RequestFactory().get('/')
         request.user = get_user_model().objects.get(pk=self.usuario_escopo_a.pk)
@@ -130,6 +175,7 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
         self.assertNotIn('contexto_atuacao', request.session)
 
     def test_autocomplete_convidados_retorna_apenas_escopo_permitido(self):
+        self._ativar_contexto_equipe_eventos()
         response = self.client.get(
             reverse("eventos:autocomplete_convidados"),
             {"filtro": "todos"},
@@ -142,14 +188,17 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
         self.assertNotIn("Membro Igreja B", nomes)
 
     def test_autocomplete_convidados_bloqueia_igreja_fora_do_escopo(self):
+        self._ativar_contexto_equipe_eventos()
         response = self.client.get(
             reverse("eventos:autocomplete_convidados"),
             {"filtro": "todos", "igreja": self.igreja_b.pk},
         )
 
         self.assertEqual(response.status_code, 403)
+        self.assertNotIn(b"Membro Igreja B", response.content)
 
     def test_autocomplete_responsaveis_retorna_usuarios_da_igreja_permitida(self):
+        self._ativar_contexto_equipe_eventos()
         response = self.client.get(
             reverse("eventos:autocomplete_responsaveis"),
             {"igreja_id": self.igreja_a.pk},
@@ -161,22 +210,33 @@ class EscopoMiddlewareIntegracaoTest(TestCase):
         self.assertIn(self.usuario_responsavel_a.pk, ids)
 
     def test_autocomplete_responsaveis_bloqueia_igreja_fora_do_escopo(self):
+        self._ativar_contexto_equipe_eventos()
         response = self.client.get(
             reverse("eventos:autocomplete_responsaveis"),
             {"igreja_id": self.igreja_b.pk},
         )
 
-        self.assertEqual(response.status_code, 403)
+        # Contrato legado do endpoint: igreja fora do escopo retorna lista
+        # vazia com erro (sem dados da Igreja B), nao 403.
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload.get("responsaveis"), [])
+        self.assertIn("error", payload)
+        self.assertNotIn(self.usuario_responsavel_a.pk, [item.get("id") for item in payload.get("responsaveis", [])])
+        self.assertNotIn(b"Membro Igreja B", response.content)
 
     def test_detalhe_evento_bloqueia_objeto_de_igreja_fora_do_escopo(self):
+        self._ativar_contexto_equipe_eventos()
         response = self.client.get(reverse("eventos:detalhe_evento", args=[self.evento_b.pk]))
         self.assertEqual(response.status_code, 404)
 
     def test_exportar_participantes_bloqueia_evento_fora_do_escopo(self):
+        self._ativar_contexto_equipe_eventos()
         response = self.client.get(reverse("eventos:exportar_participantes_excel", args=[self.evento_b.pk]))
         self.assertEqual(response.status_code, 404)
 
     def test_exportar_participantes_permitido_no_escopo(self):
+        self._ativar_contexto_equipe_eventos()
         response = self.client.get(reverse("eventos:exportar_participantes_excel", args=[self.evento_a.pk]))
 
         self.assertEqual(response.status_code, 200)
