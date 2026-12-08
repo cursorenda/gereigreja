@@ -10646,6 +10646,37 @@ class GestaoDepartamentosViewTest(BaseFinanceiroTestCase):
             perfil.save(update_fields=['ministerio'])
         perfil.igrejas_permitidas.set([self.igreja])
 
+        # Contrato mensal sintetico: o sinal de Ministerio cria uma Sede e o
+        # BaseFinanceiroTestCase cria self.igreja, excedendo o limite de 1
+        # igreja do Pioneiro. Sem assinatura regular, o resolver nao emite a
+        # atuacao admin-ministerio exigida pela view de gestao.
+        igrejas_canonicas = Igreja.objects.filter(ministerio=self.ministerio).count()
+        plano = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_gestao_departamentos',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            # +1 cobre a igreja adicional do cenario de legado fora do contexto.
+            limite_igrejas=igrejas_canonicas + 1,
+            permite_modulo_secretaria=True,
+            permite_modulo_agenda=True,
+            permite_modulo_eventos=True,
+            permite_modulo_financeiro=True,
+            permite_modulo_escola_biblica=False,
+            permite_modulo_comunicacao=False,
+        )
+        agora = timezone.now()
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=agora - timedelta(days=1),
+            data_fim=agora + timedelta(days=29),
+        )
+
         grupo_admin, _ = Group.objects.get_or_create(name=ADMIN_MINISTERIO)
         self.user.groups.add(grupo_admin)
         # O teste administra a estrutura; o papel acumulado não seleciona atuação.
