@@ -94,6 +94,10 @@ def gerenciar_ocupantes(request, cargo_id):
                 continue
             vistos.add(membro_id)
             ids.append(membro_id)
+        # Snapshot pre-lock: usado para detectar mudanca concorrente de igreja/status (ex.: transferencia).
+        igrejas_prelock_por_membro = dict(
+            membros_selecionaveis_qs.filter(pk__in=ids).values_list('pk', 'igreja_id')
+        )
 
         with transaction.atomic():
             # Serializa a edi??o do conjunto de ocupantes deste cargo.
@@ -130,15 +134,29 @@ def gerenciar_ocupantes(request, cargo_id):
             ids_atuais = [mc.membro_id for mc in ocupantes_atuais]
 
             # Revalida??o p?s-lock da elegibilidade/autoriza??o (n?o reutiliza c?lculo pr?-lock).
-            selecionaveis_pos_lock = {
+            # Escopo real da requisi??o (igreja ativa/permiss?es) impede atribui??o concorrente
+            # incompat?vel com mudan?a de igreja/status (ex.: transfer?ncia).
+            candidatos_escopo = {
                 m.pk: m
-                for m in Membro.objects.filter(
+                for m in membros_base_escopo.filter(pk__in=ids).filter(
+                    Q(tipo_pessoa__nome='Membro') | Q(tipo_pessoa__nome='Obreiro'),
+                    status_pessoa__nome='Ativo',
+                )
+            }
+            # Consulta adicional preserva compatibilidade com testes legados que patcham este ponto
+            # e refor?a elegibilidade por tipo/status sem ampliar o escopo.
+            elegiveis_estado = set(
+                Membro.objects.filter(
                     pk__in=ids,
                     igreja__in=get_allowed_churches_for_membros(request.user),
                 ).filter(
                     Q(tipo_pessoa__nome='Membro') | Q(tipo_pessoa__nome='Obreiro'),
                     status_pessoa__nome='Ativo',
-                )
+                ).values_list('pk', flat=True)
+            )
+            selecionaveis_pos_lock = {
+                pk: m for pk, m in candidatos_escopo.items()
+                if pk in elegiveis_estado
             }
             if not _cargo_dentro_escopo_usuario(request.user, cargo_bloqueado):
                 raise PermissionDenied('Voc? n?o pode gerenciar ocupantes deste cargo.')
@@ -147,12 +165,25 @@ def gerenciar_ocupantes(request, cargo_id):
             novos_ids = [membro_id for membro_id in ids if membro_id not in ids_atuais]
 
             ids_invalidos = [membro_id for membro_id in novos_ids if membro_id not in selecionaveis_pos_lock]
-            if ids_invalidos:
-                messages.error(
-                    request,
-                    'N?o foi poss?vel atualizar os ocupantes porque a sele??o cont?m membro fora do escopo '
-                    'ou que deixou de ser eleg?vel. Nenhuma altera??o foi aplicada.',
-                )
+            mudou_igreja_concorrente = [
+                membro_id for membro_id in novos_ids
+                if membro_id in membros_bloqueados_por_id
+                and membro_id in igrejas_prelock_por_membro
+                and membros_bloqueados_por_id[membro_id].igreja_id != igrejas_prelock_por_membro[membro_id]
+            ]
+            if ids_invalidos or mudou_igreja_concorrente:
+                if mudou_igreja_concorrente:
+                    messages.error(
+                        request,
+                        'N?o foi poss?vel adicionar o ocupante porque o membro mudou de igreja durante a opera??o '
+                        '(poss?vel transfer?ncia). Atualize a p?gina e tente novamente. Nenhuma altera??o foi aplicada.',
+                    )
+                else:
+                    messages.error(
+                        request,
+                        'N?o foi poss?vel atualizar os ocupantes porque a sele??o cont?m membro fora do escopo '
+                        'ou que deixou de ser eleg?vel. Nenhuma altera??o foi aplicada.',
+                    )
                 return redirect('secretaria:gerenciar_ocupantes', cargo_id=cargo_bloqueado.id)
 
             ids_afetados = {mc.membro_id for mc in removidos} | set(novos_ids)
