@@ -172,7 +172,7 @@
       "@type": "ListItem",
       "position": {{ forloop.counter }},
       "url": "https://gereigreja.site{{ post.get_absolute_url }}",
-      "name": "{{ post.titulo|escapejs }}"
+      "name": "{{ post.titulo_limpo|escapejs }}"
     }{% if not forloop.last %},{% endif %}
     {% endfor %}
   ]
@@ -183,7 +183,8 @@
 <nav class="blog-navbar">
   <div class="container d-flex align-items-center justify-content-between">
     <a href="{% url 'blog:lista' %}" class="brand">
-      <img src="{% sistema_imagem_url 'logo' 'original' 'img/logo1.png' %}" alt="Logo Gereigreja" class="brand-logo">
+      {% sistema_imagem_url 'logo' 'original' 'img/logo1.png' as blog_logo %}
+      <img src="{{ blog_logo|cloudinary_transform:'f_auto,q_auto,w_68,h_68,c_fit' }}" alt="Logo Gereigreja" class="brand-logo" width="34" height="34" decoding="async">
       <span>Gereigreja Blog</span>
     </a>
     <a href="{% url 'landing_page' %}" class="nav-link-home">
@@ -237,7 +238,7 @@
           <!-- Capa -->
           <div class="post-card-media">
             {% if post.imagem_capa %}
-            <img src="{{ post.imagem_capa.url }}" class="card-img-top" alt="{{ post.titulo }}" loading="lazy">
+            <img src="{{ post.imagem_capa.url }}" class="card-img-top" alt="{{ post.titulo_limpo }}" loading="lazy">
             {% else %}
             <div class="card-img-placeholder">
               <i class="fas fa-file-alt"></i>
@@ -252,7 +253,7 @@
             <a href="?categoria={{ post.categoria.slug }}" class="cat-tag">{{ post.categoria.nome }}</a>
             {% endif %}
 
-            <h3 class="card-title mb-2">{{ post.titulo }}</h3>
+            <h3 class="card-title mb-2">{{ post.titulo_limpo }}</h3>
             <p class="card-text flex-grow-1 mb-3">{{ post.resumo }}</p>
 
             <div class="d-flex align-items-center justify-content-between mt-auto">

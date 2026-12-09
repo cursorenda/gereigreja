@@ -91,6 +91,18 @@ class Post(models.Model):
         return reverse('blog:detalhe', kwargs={'slug': self.slug})
 
     @property
+    def titulo_limpo(self):
+        """Título exibível, sem marcação Markdown residual.
+
+        Alguns posts foram criados colando `#`, `**` e `__` do material
+        original. Isso vazava para a listagem, para o H1 e para as meta tags.
+        """
+        titulo = (self.titulo or '').strip()
+        titulo = re.sub(r'^#{1,6}\s*', '', titulo)
+        titulo = titulo.replace('**', '').replace('__', '')
+        return re.sub(r'\s{2,}', ' ', titulo).strip()
+
+    @property
     def conteudo_renderizado(self):
         """Renderiza texto simples com parágrafos e preserva posts em HTML."""
         conteudo = (self.conteudo or '').strip()

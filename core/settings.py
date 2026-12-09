@@ -76,6 +76,10 @@ if not DEBUG:
     X_FRAME_OPTIONS = 'DENY'
 
 ALLOWED_HOSTS = ['gereigreja.site', 'www.gereigreja.site', '199.167.147.66', 'localhost', '127.0.0.1']
+
+# Origem pública canônica, usada para montar URLs absolutas em meta tags
+# (og:image, twitter:image). Sempre sem barra no final.
+SITE_URL = os.environ.get('SITE_URL', 'https://gereigreja.site').rstrip('/')
 CSRF_TRUSTED_ORIGINS = [
     'https://gereigreja.site',
     'https://www.gereigreja.site',

@@ -322,6 +322,12 @@ body {
     color: white;
 }
 
+/* O design_system define `p { color: #1e293b }`, que sobrepunha a herança do
+   branco da seção e deixava o lead com contraste de 2.16:1 sobre #0a6665. */
+.cta-final .lead {
+    color: #eafffb;
+}
+
 
 /* --- Footer --- */
 .footer {

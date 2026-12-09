@@ -32,7 +32,7 @@ def detalhe_post(request, slug):
     post_og_image_url = ''
     post_og_image_width = None
     post_og_image_height = None
-    post_og_image_alt = post.titulo
+    post_og_image_alt = post.titulo_limpo
     if post.imagem_capa:
         post_og_image_url = request.build_absolute_uri(post.imagem_capa.url)
         try:
@@ -54,8 +54,8 @@ def detalhe_post(request, slug):
         },
     }
 
-    if post.titulo:
-        structured_data["headline"] = post.titulo
+    if post.titulo_limpo:
+        structured_data["headline"] = post.titulo_limpo
     if post.resumo:
         structured_data["description"] = post.resumo
     if post.publicado_em:

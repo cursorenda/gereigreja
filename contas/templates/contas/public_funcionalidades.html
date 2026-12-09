@@ -13,7 +13,7 @@
 <nav class="navbar navbar-expand-lg navbar-light bg-light sticky-top shadow-sm">
     <div class="container">
         <a class="navbar-brand fw-bold" href="{% url 'landing_page' %}"><i class="fas fa-church me-2 text-primary"></i>Gereigreja</a>
-        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavPublic">
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavPublic" aria-controls="navbarNavPublic" aria-expanded="false" aria-label="Abrir menu">
             <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse" id="navbarNavPublic">
@@ -106,7 +106,7 @@
                 <div class="col-md-4">
                     <article class="card h-100 shadow-sm border-0">
                         <div class="card-body">
-                            <h3 class="h6"><a class="text-decoration-none" href="{% url 'blog:detalhe' post.slug %}">{{ post.titulo }}</a></h3>
+                            <h3 class="h6"><a class="text-decoration-none" href="{% url 'blog:detalhe' post.slug %}">{{ post.titulo_limpo }}</a></h3>
                             <p class="text-muted small mb-0">{{ post.resumo|truncatechars:120 }}</p>
                         </div>
                     </article>
