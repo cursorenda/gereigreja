@@ -16,7 +16,8 @@ from configuracao.models import Igreja, Ministerio, PerfilUsuario
 from contas.constants import ADMIN_MINISTERIO, MEMBRO_COMUM, PASTOR_LOCAL, TESOUREIRO
 from contas.contexto_atuacao import resolver_contextos_atuacao
 from financeiro.models import Receitas
-from secretaria.models import Membro, Pessoa, StatusPessoa, TipoPessoa, TransferenciaMembro
+from secretaria.models import Cargo, Membro, MembroCargo, Pessoa, StatusPessoa, TipoPessoa, TransferenciaMembro
+from notificacoes.models import Notificacao
 from secretaria.transferencia_views import _pode_notificar_gestor
 
 
@@ -288,6 +289,169 @@ class TransferenciaContextoTests(TestCase):
         self.assertEqual(response.status_code, 403)
         transferencia.refresh_from_db()
         self.assertEqual(transferencia.status, TransferenciaMembro.STATUS_AGUARDANDO)
+
+    def criar_cargo(self, nome='Diácono 17T1'):
+        return Cargo.objects.create(nome=nome)
+
+    def criar_ocupacao_ativa(self, membro, cargo=None, data_inicio=None):
+        return MembroCargo.objects.create(
+            membro=membro,
+            cargo=cargo or self.criar_cargo(),
+            data_inicio=data_inicio or timezone.localdate(),
+            data_fim=None,
+        )
+
+    def test_aprovacao_bloqueia_quando_membro_possui_ocupacao_ativa(self):
+        pessoa = self.criar_pessoa('Pessoa Com Cargo', self.igreja_a)
+        transferencia = self.criar_transferencia(pessoa, self.igreja_a, self.igreja_b)
+        ocupacao = self.criar_ocupacao_ativa(pessoa)
+        self.ativar_contexto(self.igreja_b)
+
+        response = self.client.post(
+            reverse('secretaria:aprovar_transferencia', args=[transferencia.pk]),
+            follow=True,
+        )
+
+        pessoa.refresh_from_db()
+        transferencia.refresh_from_db()
+        ocupacao.refresh_from_db()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(pessoa.igreja_id, self.igreja_a.pk)
+        self.assertEqual(transferencia.status, TransferenciaMembro.STATUS_AGUARDANDO)
+        self.assertIsNone(transferencia.data_aprovacao)
+        self.assertIsNone(transferencia.usuario_aprovador)
+        self.assertIsNone(ocupacao.data_fim)
+        self.assertFalse(
+            Notificacao.objects.filter(
+                user=self.user,
+                message__icontains='Transferência aprovada',
+            ).exists()
+        )
+        mensagens = [m.message for m in response.context['messages']]
+        self.assertTrue(any('possui cargos ativos' in m for m in mensagens))
+        self.assertTrue(any('transferência permanece pendente' in m.lower() for m in mensagens))
+
+    def test_aprovacao_bloqueia_quando_membro_possui_multiplas_ocupacoes_ativas(self):
+        pessoa = self.criar_pessoa('Pessoa Multi Cargo', self.igreja_a)
+        transferencia = self.criar_transferencia(pessoa, self.igreja_a, self.igreja_b)
+        ocupacao_1 = self.criar_ocupacao_ativa(pessoa, self.criar_cargo('Cargo A 17T1'))
+        ocupacao_2 = self.criar_ocupacao_ativa(pessoa, self.criar_cargo('Cargo B 17T1'))
+        self.ativar_contexto(self.igreja_b)
+
+        response = self.client.post(
+            reverse('secretaria:aprovar_transferencia', args=[transferencia.pk]),
+        )
+
+        pessoa.refresh_from_db()
+        transferencia.refresh_from_db()
+        ocupacao_1.refresh_from_db()
+        ocupacao_2.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(pessoa.igreja_id, self.igreja_a.pk)
+        self.assertEqual(transferencia.status, TransferenciaMembro.STATUS_AGUARDANDO)
+        self.assertIsNone(ocupacao_1.data_fim)
+        self.assertIsNone(ocupacao_2.data_fim)
+
+    def test_aprovacao_permite_quando_ocupacao_esta_encerrada(self):
+        pessoa = self.criar_pessoa('Pessoa Cargo Encerrado', self.igreja_a)
+        transferencia = self.criar_transferencia(pessoa, self.igreja_a, self.igreja_b)
+        ocupacao = MembroCargo.objects.create(
+            membro=pessoa,
+            cargo=self.criar_cargo('Cargo Encerrado 17T1'),
+            data_inicio=timezone.localdate(),
+            data_fim=timezone.localdate(),
+        )
+        self.ativar_contexto(self.igreja_b)
+
+        response = self.client.post(
+            reverse('secretaria:aprovar_transferencia', args=[transferencia.pk]),
+        )
+
+        pessoa.refresh_from_db()
+        transferencia.refresh_from_db()
+        ocupacao.refresh_from_db()
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(pessoa.igreja_id, self.igreja_b.pk)
+        self.assertEqual(transferencia.status, TransferenciaMembro.STATUS_APROVADA)
+        self.assertEqual(ocupacao.data_fim, timezone.localdate())
+
+    def test_aprovacao_bloqueada_pode_ser_regularizada_e_aprovada_depois(self):
+        pessoa = self.criar_pessoa('Pessoa Regularizada', self.igreja_a)
+        transferencia = self.criar_transferencia(pessoa, self.igreja_a, self.igreja_b)
+        ocupacao = self.criar_ocupacao_ativa(pessoa, self.criar_cargo('Cargo Regularizar 17T1'))
+        self.ativar_contexto(self.igreja_b)
+
+        primeira = self.client.post(
+            reverse('secretaria:aprovar_transferencia', args=[transferencia.pk]),
+        )
+        pessoa.refresh_from_db()
+        transferencia.refresh_from_db()
+        self.assertEqual(primeira.status_code, 302)
+        self.assertEqual(pessoa.igreja_id, self.igreja_a.pk)
+        self.assertEqual(transferencia.status, TransferenciaMembro.STATUS_AGUARDANDO)
+
+        ocupacao.data_fim = timezone.localdate()
+        ocupacao.save(update_fields=['data_fim'])
+
+        segunda = self.client.post(
+            reverse('secretaria:aprovar_transferencia', args=[transferencia.pk]),
+        )
+        pessoa.refresh_from_db()
+        transferencia.refresh_from_db()
+        ocupacao.refresh_from_db()
+        self.assertEqual(segunda.status_code, 302)
+        self.assertEqual(pessoa.igreja_id, self.igreja_b.pk)
+        self.assertEqual(transferencia.status, TransferenciaMembro.STATUS_APROVADA)
+        self.assertIsNotNone(ocupacao.data_fim)
+        self.assertEqual(
+            TransferenciaMembro.objects.filter(pk=transferencia.pk).count(),
+            1,
+        )
+
+    def test_usuario_sem_atuacao_no_destino_nao_consulta_nem_altera_cargos_ao_aprovar(self):
+        pessoa = self.criar_pessoa('Pessoa Sem Acesso Cargo', self.igreja_a)
+        transferencia = self.criar_transferencia(pessoa, self.igreja_a, self.igreja_b)
+        ocupacao = self.criar_ocupacao_ativa(pessoa, self.criar_cargo('Cargo Protegido 17T1'))
+        self.ativar_contexto(self.igreja_a)  # origem, não destino (sem escopo de aprovação no destino)
+
+        response = self.client.post(
+            reverse('secretaria:aprovar_transferencia', args=[transferencia.pk]),
+        )
+
+        pessoa.refresh_from_db()
+        transferencia.refresh_from_db()
+        ocupacao.refresh_from_db()
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(pessoa.igreja_id, self.igreja_a.pk)
+        self.assertEqual(transferencia.status, TransferenciaMembro.STATUS_AGUARDANDO)
+        self.assertIsNone(ocupacao.data_fim)
+
+    def test_cancelamento_e_recusa_preservados_com_ocupacao_ativa(self):
+        pessoa_cancelar = self.criar_pessoa('Pessoa Cancela Cargo', self.igreja_a)
+        transf_cancelar = self.criar_transferencia(pessoa_cancelar, self.igreja_a, self.igreja_b)
+        ocup_cancelar = self.criar_ocupacao_ativa(pessoa_cancelar, self.criar_cargo('Cargo Cancela 17T1'))
+        self.ativar_contexto(self.igreja_a)
+        resp_cancelar = self.client.post(
+            reverse('secretaria:cancelar_transferencia', args=[transf_cancelar.pk]),
+        )
+        transf_cancelar.refresh_from_db()
+        ocup_cancelar.refresh_from_db()
+        self.assertEqual(resp_cancelar.status_code, 302)
+        self.assertEqual(transf_cancelar.status, TransferenciaMembro.STATUS_CANCELADA)
+        self.assertIsNone(ocup_cancelar.data_fim)
+
+        pessoa_recusar = self.criar_pessoa('Pessoa Recusa Cargo', self.igreja_a)
+        transf_recusar = self.criar_transferencia(pessoa_recusar, self.igreja_a, self.igreja_b)
+        ocup_recusar = self.criar_ocupacao_ativa(pessoa_recusar, self.criar_cargo('Cargo Recusa 17T1'))
+        self.ativar_contexto(self.igreja_b)
+        resp_recusar = self.client.post(
+            reverse('secretaria:recusar_transferencia', args=[transf_recusar.pk]),
+        )
+        transf_recusar.refresh_from_db()
+        ocup_recusar.refresh_from_db()
+        self.assertEqual(resp_recusar.status_code, 302)
+        self.assertEqual(transf_recusar.status, TransferenciaMembro.STATUS_RECUSADA)
+        self.assertIsNone(ocup_recusar.data_fim)
 
     def test_policy_canonica_negar_ebd_mesmo_com_contexto(self):
         ebd_user = User.objects.create_user(username='superintendente-transferencia')

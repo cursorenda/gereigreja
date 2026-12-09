@@ -15,7 +15,7 @@ from core.decorators import page_access_required
 from core.utils import get_igrejas_permitidas, get_igrejas_selecionaveis
 from notificacoes.models import Notificacao
 
-from .models import Membro, Pessoa, TransferenciaMembro
+from .models import Membro, MembroCargo, Pessoa, TransferenciaMembro
 from .transferencia_forms import TransferenciaMembroForm
 
 
@@ -299,6 +299,21 @@ def aprovar_transferencia(request, pk):
                 messages.error(
                     request,
                     'A solicitação está obsoleta ou possui igrejas incompatíveis e não pode ser aprovada.',
+                )
+                return redirect('secretaria:lista_transferencias')
+
+            ocupacoes_ativas = list(
+                MembroCargo.objects.filter(
+                    membro_id=membro.pk,
+                    data_fim__isnull=True,
+                ).order_by('id')
+            )
+            if ocupacoes_ativas:
+                messages.error(
+                    request,
+                    'Não foi possível aprovar a transferência porque o membro possui cargos ativos. '
+                    'Solicite a regularização dessas ocupações no gerenciamento de cargos antes de tentar novamente. '
+                    'A transferência permanece pendente.',
                 )
                 return redirect('secretaria:lista_transferencias')
 
