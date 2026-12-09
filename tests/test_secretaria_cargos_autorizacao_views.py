@@ -258,3 +258,188 @@ class CargoAutorizacaoViewsTest(TestCase):
         cargo_ctx = next(c for c in response_lista.context['cargos'] if c.id == self.cargo_local.id)
         nomes_ocupantes = {m.nome for m in cargo_ctx.ocupantes}
         self.assertIn(self.membro_local.nome, nomes_ocupantes)
+
+class CargoOcupantesAtomicidadeTest(TestCase):
+    def setUp(self):
+        user_model = get_user_model()
+        self.user_admin_principal = user_model.objects.create_user(
+            username='admin_atomic_cargos',
+            password='pass123',
+        )
+        self.user_local = user_model.objects.create_user(
+            username='pastor_local_atomic',
+            password='pass123',
+        )
+        self.ministerio = Ministerio.objects.create(
+            nome_fantasia='Ministerio Atomic Cargos',
+            administrador_principal=self.user_admin_principal,
+            ativo=True,
+        )
+        self.igreja = Igreja.objects.create(
+            nome_igreja='Igreja Atomic Cargos',
+            ministerio=self.ministerio,
+        )
+        self.perfil_local = PerfilUsuario.objects.create(
+            user=self.user_local,
+            ministerio=self.ministerio,
+        )
+        self.perfil_local.igrejas_permitidas.add(self.igreja)
+        self.grupo_pastor_local, _ = Group.objects.get_or_create(name=PASTOR_LOCAL)
+        self.user_local.groups.add(self.grupo_pastor_local)
+        self.cargo = Cargo.objects.create(nome='Cargo Atomic', grupo_permissao=self.grupo_pastor_local)
+        self.tipo_membro = TipoPessoa.objects.create(nome='Membro')
+        self.status_ativo = StatusPessoa.objects.create(nome='Ativo')
+        self.m1 = Membro.objects.create(nome='M1 Atomic', igreja=self.igreja, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo)
+        self.m2 = Membro.objects.create(nome='M2 Atomic', igreja=self.igreja, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo)
+        from tests.support.pastoral import pastor_explicito_para_teste
+        pastor_explicito_para_teste(self.user_local)
+        plano_secretaria = Plano.objects.create(
+            nome='ministerio',
+            codigo_plano='fixture_cargos_atomic_17t1ba',
+            preco_mensal=Decimal('10.00'),
+            preco_anual=Decimal('0.00'),
+            ativo=True,
+            limite_membros=10,
+            limite_igrejas=1,
+            permite_modulo_secretaria=True,
+            permite_modulo_agenda=False,
+            permite_modulo_eventos=False,
+            permite_modulo_financeiro=False,
+            permite_modulo_escola_biblica=False,
+        )
+        AssinaturaMinisterio.objects.create(
+            ministerio=self.ministerio,
+            plano=plano_secretaria,
+            status='ativa',
+            ciclo_pagamento='mensal',
+            data_inicio=timezone.now().date() - timedelta(days=1),
+            data_fim=timezone.now().date() + timedelta(days=29),
+        )
+        self.client.force_login(self.user_local)
+        session = self.client.session
+        session['contexto_atuacao'] = f'pastor-local:igreja:{self.igreja.pk}'
+        session['igreja_ativa_id'] = self.igreja.pk
+        session.save()
+
+    def test_post_gerenciar_ocupantes_rollback_total_quando_segunda_operacao_falha(self):
+        MembroCargo.objects.create(membro=self.m1, cargo=self.cargo, data_inicio=timezone.localdate(), data_fim=None)
+        original_save = MembroCargo.save
+        calls = {'n': 0}
+
+        def flaky_save(self_obj, *args, **kwargs):
+            # allow first save? we want removal (save existing) to happen then fail on create path.
+            # create() calls save() too; detect new instances.
+            if self_obj.pk is None and self_obj.membro_id == self.m2.pk:
+                calls['n'] += 1
+                raise RuntimeError('falha simulada na criacao')
+            return original_save(self_obj, *args, **kwargs)
+
+        from unittest.mock import patch
+        with patch('secretaria.views.cargos.MembroCargo.save', autospec=True, side_effect=flaky_save):
+            with self.assertRaises(RuntimeError):
+                self.client.post(
+                    reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo.id}),
+                    {'ocupantes': str(self.m2.pk)},  # remove m1, add m2
+                )
+
+        self.assertTrue(MembroCargo.objects.filter(membro=self.m1, cargo=self.cargo, data_fim__isnull=True).exists())
+        self.assertFalse(MembroCargo.objects.filter(membro=self.m2, cargo=self.cargo, data_fim__isnull=True).exists())
+
+    def test_post_gerenciar_ocupantes_adiciona_e_remove_multiplos_no_mesmo_post(self):
+        m3 = Membro.objects.create(nome='M3 Atomic', igreja=self.igreja, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo)
+        MembroCargo.objects.create(membro=self.m1, cargo=self.cargo, data_inicio=timezone.localdate(), data_fim=None)
+        MembroCargo.objects.create(membro=self.m2, cargo=self.cargo, data_inicio=timezone.localdate(), data_fim=None)
+
+        response = self.client.post(
+            reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo.id}),
+            {'ocupantes': f'{self.m2.pk},{m3.pk}'},  # keep m2, remove m1, add m3
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(MembroCargo.objects.filter(membro=self.m1, cargo=self.cargo, data_fim__isnull=True).exists())
+        self.assertTrue(MembroCargo.objects.filter(membro=self.m2, cargo=self.cargo, data_fim__isnull=True).exists())
+        self.assertTrue(MembroCargo.objects.filter(membro=m3, cargo=self.cargo, data_fim__isnull=True).exists())
+
+    def test_post_gerenciar_ocupantes_rejeita_membro_fora_do_escopo_sem_mutacao_parcial(self):
+        outra_igreja = Igreja.objects.create(nome_igreja='Outra Igreja Atomic', ministerio=self.ministerio)
+        m_fora = Membro.objects.create(nome='M Fora Escopo', igreja=outra_igreja, tipo_pessoa=self.tipo_membro, status_pessoa=self.status_ativo)
+        MembroCargo.objects.create(membro=self.m1, cargo=self.cargo, data_inicio=timezone.localdate(), data_fim=None)
+
+        response = self.client.post(
+            reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo.id}),
+            {'ocupantes': f'{self.m2.pk},{m_fora.pk}'},  # tenta remover m1 e adicionar m2 + fora escopo
+            follow=True,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        # rollback/sem muta??o parcial
+        self.assertTrue(MembroCargo.objects.filter(membro=self.m1, cargo=self.cargo, data_fim__isnull=True).exists())
+        self.assertFalse(MembroCargo.objects.filter(membro=self.m2, cargo=self.cargo, data_fim__isnull=True).exists())
+        self.assertFalse(MembroCargo.objects.filter(membro=m_fora, cargo=self.cargo, data_fim__isnull=True).exists())
+        msgs = [m.message.lower() for m in response.context['messages']]
+        self.assertTrue(any('nenhuma altera??o foi aplicada' in m for m in msgs))
+
+    def test_post_gerenciar_ocupantes_rejeita_membro_que_deixou_de_ser_elegivel_apos_lock(self):
+        MembroCargo.objects.create(membro=self.m1, cargo=self.cargo, data_inicio=timezone.localdate(), data_fim=None)
+        status_inativo = StatusPessoa.objects.create(nome='Inativo')
+
+        real_filter = Membro.objects.filter
+
+        def filter_side_effect(*args, **kwargs):
+            qs = real_filter(*args, **kwargs)
+            # Quando a view revalida elegibilidade p?s-lock (filtro por pk__in + igreja__in),
+            # simulamos altera??o concorrente: m2 deixa de estar ativo antes da avalia??o.
+            if kwargs.get('pk__in') is not None and kwargs.get('igreja__in') is not None:
+                Membro.objects.filter(pk=self.m2.pk).update(status_pessoa=status_inativo)
+            return qs
+
+        from unittest.mock import patch
+        with patch('secretaria.views.cargos.Membro.objects.filter', side_effect=filter_side_effect):
+            response = self.client.post(
+                reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo.id}),
+                {'ocupantes': f'{self.m2.pk}'},  # tenta remover m1 e adicionar m2 (tornou-se ineleg?vel)
+                follow=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(MembroCargo.objects.filter(membro=self.m1, cargo=self.cargo, data_fim__isnull=True).exists())
+        self.assertFalse(MembroCargo.objects.filter(membro=self.m2, cargo=self.cargo, data_fim__isnull=True).exists())
+        msgs = [m.message.lower() for m in response.context['messages']]
+        self.assertTrue(any('deixou de ser eleg?vel' in m or 'nenhuma altera??o foi aplicada' in m for m in msgs))
+
+    def test_post_gerenciar_ocupantes_nao_cria_duplicata_quando_ocupacao_ativa_ja_existe(self):
+        # Estado concorrente: m2 j? est? ativo no cargo, mas o POST tamb?m tenta adicion?-lo.
+        MembroCargo.objects.create(membro=self.m2, cargo=self.cargo, data_inicio=timezone.localdate(), data_fim=None)
+        response = self.client.post(
+            reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo.id}),
+            {'ocupantes': f'{self.m2.pk},{self.m2.pk}'},
+            follow=True,
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(MembroCargo.objects.filter(membro=self.m2, cargo=self.cargo, data_fim__isnull=True).count(), 1)
+
+    def test_post_gerenciar_ocupantes_rejeita_membro_transferido_para_outra_igreja_pos_lock(self):
+        outra_igreja = Igreja.objects.create(nome_igreja='Igreja Transferida Atomic', ministerio=self.ministerio)
+        MembroCargo.objects.create(membro=self.m1, cargo=self.cargo, data_inicio=timezone.localdate(), data_fim=None)
+
+        real_filter = Membro.objects.filter
+
+        def filter_side_effect(*args, **kwargs):
+            qs = real_filter(*args, **kwargs)
+            if kwargs.get('pk__in') is not None and kwargs.get('igreja__in') is not None:
+                # Simula transfer?ncia/altera??o de igreja antes da grava??o.
+                Membro.objects.filter(pk=self.m2.pk).update(igreja=outra_igreja)
+            return qs
+
+        from unittest.mock import patch
+        with patch('secretaria.views.cargos.Membro.objects.filter', side_effect=filter_side_effect):
+            response = self.client.post(
+                reverse('secretaria:gerenciar_ocupantes', kwargs={'cargo_id': self.cargo.id}),
+                {'ocupantes': f'{self.m2.pk}'},
+                follow=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(MembroCargo.objects.filter(membro=self.m1, cargo=self.cargo, data_fim__isnull=True).exists())
+        self.assertFalse(MembroCargo.objects.filter(membro=self.m2, cargo=self.cargo, data_fim__isnull=True).exists())

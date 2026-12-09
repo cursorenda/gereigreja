@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.models import Group
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
+from django.db import transaction
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -78,37 +79,120 @@ def gerenciar_ocupantes(request, cargo_id):
 
     if request.method == 'POST':
         ocupantes_ids = request.POST.get('ocupantes', '')
+        ids = []
+        vistos = set()
         if ocupantes_ids:
-            ids = []
-            for raw_id in ocupantes_ids.split(','):
-                normalized = raw_id.strip().replace('.', '').replace(',', '')
-                if normalized.isdigit():
-                    ids.append(int(normalized))
+            raw_items = ocupantes_ids.split(',')
         else:
-            ids = []
+            raw_items = request.POST.getlist('ocupantes')
+        for raw_id in (raw_items if isinstance(raw_items, list) else [raw_items]):
+            normalized = str(raw_id).strip().replace('.', '').replace(',', '')
+            if not normalized.isdigit():
+                continue
+            membro_id = int(normalized)
+            if membro_id in vistos:
+                continue
+            vistos.add(membro_id)
+            ids.append(membro_id)
 
-        ocupantes_atuais = list(
-            MembroCargo.objects.filter(
-                cargo=cargo,
-                data_fim__isnull=True,
-                membro__in=membros_base_escopo,
-            ).select_related('membro')
-        )
-        ids_atuais = [mc.membro_id for mc in ocupantes_atuais]
+        with transaction.atomic():
+            # Serializa a edi??o do conjunto de ocupantes deste cargo.
+            # Ordem de lock: Cargo -> Membro(s) por PK -> releitura/valida??o.
+            # Transfer?ncia usa TransferenciaMembro -> Membro (sem lock de Cargo),
+            # portanto n?o inverte esta ordem de recursos compartilhados.
+            cargo_bloqueado = Cargo.objects.select_for_update().get(pk=cargo.pk)
 
-        removidos = [mc for mc in ocupantes_atuais if mc.membro_id not in ids]
-        for mc in removidos:
-            mc.data_fim = timezone.now().date()
-            mc.save()
+            ocupantes_atuais = list(
+                MembroCargo.objects.filter(
+                    cargo=cargo_bloqueado,
+                    data_fim__isnull=True,
+                    membro__in=membros_base_escopo,
+                ).select_related('membro')
+            )
+            ids_atuais = [mc.membro_id for mc in ocupantes_atuais]
 
-        novos_ids = [i for i in ids if i not in ids_atuais]
-        for novo_id in novos_ids:
-            membro = membros_selecionaveis_qs.filter(pk=novo_id).first()
-            if membro:
-                MembroCargo.objects.create(membro=membro, cargo=cargo, data_inicio=timezone.now().date())
+            ids_candidatos_lock = sorted(set(ids_atuais) | set(ids))
+            membros_bloqueados = list(
+                Membro.objects.select_for_update().filter(
+                    pk__in=ids_candidatos_lock,
+                ).order_by('pk')
+            )
+            membros_bloqueados_por_id = {m.pk: m for m in membros_bloqueados}
+
+            # Releitura p?s-lock do conjunto (mudan?as concorrentes antes do lock do cargo).
+            ocupantes_atuais = list(
+                MembroCargo.objects.filter(
+                    cargo=cargo_bloqueado,
+                    data_fim__isnull=True,
+                    membro__in=membros_base_escopo,
+                ).select_related('membro')
+            )
+            ids_atuais = [mc.membro_id for mc in ocupantes_atuais]
+
+            # Revalida??o p?s-lock da elegibilidade/autoriza??o (n?o reutiliza c?lculo pr?-lock).
+            selecionaveis_pos_lock = {
+                m.pk: m
+                for m in Membro.objects.filter(
+                    pk__in=ids,
+                    igreja__in=get_allowed_churches_for_membros(request.user),
+                ).filter(
+                    Q(tipo_pessoa__nome='Membro') | Q(tipo_pessoa__nome='Obreiro'),
+                    status_pessoa__nome='Ativo',
+                )
+            }
+            if not _cargo_dentro_escopo_usuario(request.user, cargo_bloqueado):
+                raise PermissionDenied('Voc? n?o pode gerenciar ocupantes deste cargo.')
+
+            removidos = [mc for mc in ocupantes_atuais if mc.membro_id not in ids]
+            novos_ids = [membro_id for membro_id in ids if membro_id not in ids_atuais]
+
+            ids_invalidos = [membro_id for membro_id in novos_ids if membro_id not in selecionaveis_pos_lock]
+            if ids_invalidos:
+                messages.error(
+                    request,
+                    'N?o foi poss?vel atualizar os ocupantes porque a sele??o cont?m membro fora do escopo '
+                    'ou que deixou de ser eleg?vel. Nenhuma altera??o foi aplicada.',
+                )
+                return redirect('secretaria:gerenciar_ocupantes', cargo_id=cargo_bloqueado.id)
+
+            ids_afetados = {mc.membro_id for mc in removidos} | set(novos_ids)
+            ids_bloqueados = set(membros_bloqueados_por_id.keys())
+            if not ids_afetados.issubset(ids_bloqueados):
+                messages.error(
+                    request,
+                    'N?o foi poss?vel atualizar os ocupantes porque houve altera??o concorrente na sele??o. '
+                    'Nenhuma altera??o foi aplicada.',
+                )
+                return redirect('secretaria:gerenciar_ocupantes', cargo_id=cargo_bloqueado.id)
+
+            for mc in removidos:
+                mc.data_fim = timezone.now().date()
+                mc.save(update_fields=['data_fim'])
+
+            for novo_id in novos_ids:
+                if MembroCargo.objects.filter(
+                    cargo=cargo_bloqueado,
+                    membro_id=novo_id,
+                    data_fim__isnull=True,
+                ).exists():
+                    continue
+                membro = selecionaveis_pos_lock.get(novo_id) or membros_bloqueados_por_id.get(novo_id)
+                if not membro:
+                    messages.error(
+                        request,
+                        'N?o foi poss?vel atualizar os ocupantes porque a sele??o ficou inv?lida. '
+                        'Nenhuma altera??o foi aplicada.',
+                    )
+                    return redirect('secretaria:gerenciar_ocupantes', cargo_id=cargo_bloqueado.id)
+                MembroCargo.objects.create(
+                    membro=membro,
+                    cargo=cargo_bloqueado,
+                    data_inicio=timezone.now().date(),
+                )
 
         messages.success(request, 'Ocupantes do cargo atualizados com sucesso!')
-        return redirect('secretaria:gerenciar_ocupantes', cargo_id=cargo.id)
+        return redirect('secretaria:gerenciar_ocupantes', cargo_id=cargo_bloqueado.id)
+
     else:
         ocupantes_iniciais = [mc.membro_id for mc in ocupantes_atual]
         forms_list = []
