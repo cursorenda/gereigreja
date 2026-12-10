@@ -1762,6 +1762,52 @@ não precisa validar tenant
 
 ---
 
+# 74A. Relação Admin Ministério, Pastor Local e Responsabilidade Pastoral Direta (adendo)
+
+> Adendo focal (2026-12-10). Não substitui as regras por domínio; consolida a relação entre papéis para evitar equivalência indevida.
+
+## Regra formal consolidada (estado implementado)
+
+"O Administrador do Ministério, em atuação ministerial válida e com uma igreja Sede ou Independente concreta no escopo canônico, pode utilizar as funcionalidades operacionais da Secretaria que a policy canônica já lhe autoriza, inclusive Pessoas, Cargos, Tags e Relatórios, observando as restrições de assinatura, módulo, igreja ativa, contexto de atuação e autorização de objeto/operação específica."
+
+## Definições (não equivalentes)
+
+- **Administrador do Ministério (`ADMIN_MINISTERIO`)**: papel de gestão ministerial. No código atual (`contas/page_permissions.py`), recebe acesso operacional de Secretaria/Financeiro apenas quando há igreja concreta no contexto, a igreja é do mesmo ministério, está no escopo canônico selecionável e é do tipo **Sede** ou **Independente**. Não é prova de responsabilidade pastoral direta.
+- **Pastor Local (`PASTOR_LOCAL`)**: papel local. Para operar Secretaria/Financeiro em igreja concreta, depende de vínculo local (`PerfilUsuario.igrejas_permitidas` / escopo canônico) e, no ramo pastoral da policy, de **prova híbrida de pastorado** (`services_pastoral_authority.pode_exercer_pastorado` / autoridade pastoral). Não recebe acesso por nome/e-mail/texto legado.
+- **Responsabilidade pastoral direta**: fonte de domínio separada (ADR-03, `ResponsabilidadePastoral` + serviços de reconciliação/autoridade pastoral). Comprova quem responde diretamente por uma igreja; não é criada automaticamente por Group, por ser Admin Ministério, nem por hierarquia superior.
+- **Igreja Sede/Independente**: tipos onde o Admin Ministério pode ter operação local pela policy atual (quando no escopo). **Congregação/Regional**: não recebem essa concessão administrativa local pelo mesmo ramo.
+- **Contexto de atuação ativo**: restrição de entrada aplicada após a autorização canônica (`contas/contexto_atuacao_enforcement.py`). A atuação selecionada limita o que pode ser acessado; chave manipulada/incompatível não concede acesso.
+
+## Matriz funcional (comparativa, estado atual)
+
+| Capacidade / cenário | Admin Ministério em Sede/Independente (escopo canônico, contexto admin-ministerio, módulo/assinatura ok) | Pastor Local na própria igreja (vínculo + prova pastoral quando exigida) | Pastor Local fora de sua igreja / sem prova | Admin atuando como Membro ou contexto restrito |
+|---|---|---|---|---|
+| Dashboard/Pessoas/Transferências/Acompanhamentos/Grupos de Casa/Recepção (Secretaria, policy de página) | PERMITIDA ATUALMENTE (policy + módulo secretaria) | PERMITIDA ATUALMENTE quando elegível pela policy/contexto | NEGADA POR REGRA | NEGADA POR REGRA / DEPENDE DE CONTEXTO |
+| Cargos/Tags/Relatórios (Secretaria, policy de página) | PERMITIDA ATUALMENTE (policy + módulo secretaria; contexto admin-ministerio inclui essas keys — correção local 2026-12-10) | PERMITIDA ATUALMENTE quando elegível pela policy/contexto | NEGADA POR REGRA | NEGADA POR REGRA / DEPENDE DE CONTEXTO |
+| Operações/objetos específicos (criar/editar/excluir/ocupantes, políticas de objeto) | DEPENDE DE AUTORIZAÇÃO DE OPERAÇÃO/OBJETO (não presumir por acesso à página) | DEPENDE DE AUTORIZAÇÃO DE OPERAÇÃO/OBJETO | NEGADA POR REGRA | NEGADA POR REGRA |
+| Financeiro (entrada no módulo) | PERMITIDA ATUALMENTE em Sede/Independente no escopo canônico (não concede poderes internos de Tesoureiro) | PERMITIDA ATUALMENTE quando elegível e com prova pastoral exigida pelo ramo pastoral | NEGADA POR REGRA | NEGADA POR REGRA / DEPENDE DE CONTEXTO |
+| Financeiro (aprovação/poderes internos de tesouraria) | NEGADA POR REGRA por essa entrada; depende de regras específicas | DEPENDE DE AUTORIDADE/CONTEXTO/regra específica | NEGADA POR REGRA | NEGADA POR REGRA |
+| EBD / Eventos / Comunicação | DEPENDE DE CAPABILITY/GRUPO/MÓDULO/CONTEXTO próprios (não herdados do acesso à Secretaria) | DEPENDE DE CAPABILITY/GRUPO/MÓDULO/CONTEXTO próprios | NEGADA POR REGRA | NEGADA POR REGRA / DEPENDE DE CONTEXTO |
+| Responsabilidade pastoral direta (prova de domínio) | NEGADA POR REGRA como consequência automática do papel Admin Ministério | DEPENDE DE AUTORIDADE/CONTEXTO (prova explícita/híbrida válida) | NEGADA POR REGRA | NEGADA POR REGRA |
+
+## Exemplos
+
+- **Permitido:** Admin Ministério, contexto `admin-ministerio` ativo, igreja ativa Sede/Independente do mesmo ministério e no escopo selecionável, módulo Secretaria habilitado e assinatura regular => pode abrir Secretaria/Pessoas/Cargos/Tags/Relatórios conforme policy.
+- **Negado:** mesma pessoa em igreja Regional/Congregação para esse ramo administrativo local; igreja de outro ministério; igreja fora do escopo; sem contexto válido; contexto de Membro ativo; módulo/assinatura bloqueando conforme regra da view/policy.
+- **Não presumir:** Admin Ministério não vira Pastor Local; Pastor Local não ganha autoridade em outra igreja; acesso à página não autoriza toda operação de objeto.
+
+## Relação com ADR-03
+
+O ADR-03 mantém a responsabilidade pastoral direta como fonte de domínio/cutover gradual. Este adendo não declara migração integral concluída nem altera o estado de cutover. A policy atual preserva capacidades independentes (Admin/Secretaria local) e exige prova híbrida no ramo pastoral do Pastor Local.
+
+## Cuidados com usuários que acumulam grupos
+
+- A autorização efetiva é a interseção: identidade válida + policy + escopo/tenant + igreja ativa + contexto de atuação + módulo/assinatura + regra de objeto/operação.
+- Acumular grupos não amplia acesso além do contexto ativo selecionado.
+- O menu/UI não é fronteira de autorização.
+
+---
+
 # 75. Princípios Finais
 
 A autorização no GereIgreja deverá responder corretamente a cinco perguntas:

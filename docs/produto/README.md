@@ -55,25 +55,16 @@ Arquitetura técnica pertence às famílias técnicas.
 | [01-Hinario-Especificacao.md](01-Hinario-Especificacao.md) | Especificação funcional/técnica da iniciativa Hinário | Manter enquanto houver conteúdo não consolidado |
 | [02-Hinario-Portal-Usuario.md](02-Hinario-Portal-Usuario.md) | Jornada de produto do Hinário no Portal | Manter e consolidar depois em documentação canônica |
 | [10-Fase-1-Completa.md](10-Fase-1-Completa.md) | Registro de conclusão de fase | Histórico da iniciativa; revisar para relatório/release |
+| [POLITICA_COMERCIAL_PLANOS_E_ROADMAP.md](POLITICA_COMERCIAL_PLANOS_E_ROADMAP.md) | Política comercial/roadmap de planos (decisões registradas + propostas + futuro) | Ativo como registro de produto; **não** é regra canônica de app/sistema nem altera código/planos |
+| [ANALISE_ONBOARDING_DELEGACAO_PASTORAL.md](ANALISE_ONBOARDING_DELEGACAO_PASTORAL.md) | Análise do primeiro acesso, delegação e responsabilidade pastoral | Análise (não canônica; sem mudança de código/permissão) |
 
 ## Estado real da pasta
 
 Apesar do nome `produto/`, o conteúdo atual não representa a estratégia geral de produto do GereIgreja.
 
-A pasta está praticamente dedicada a uma única iniciativa:
+A pasta contém iniciativas/registros específicos de produto (atualmente Hinário e política/roadmap de planos). Isso não a transforma em repositório central de todas as decisões funcionais da plataforma.
 
-```text
-Hinário
-```
-
-Isso inclui:
-
-- base jurídica;
-- especificação;
-- jornada no Portal;
-- registro de conclusão de fase.
-
-Portanto, esta pasta deve ser tratada hoje como uma área de **iniciativas de produto**, não como repositório central de todas as decisões funcionais da plataforma.
+Portanto, esta pasta deve ser tratada como uma área de **iniciativas de produto e registros de evolução**, não como fonte canônica de comportamento implementado.
 
 ## Iniciativa Hinário
 

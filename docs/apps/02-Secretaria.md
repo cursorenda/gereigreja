@@ -182,6 +182,8 @@ concluídas mantêm o histórico anterior e registram o usuário responsável.
 
 # 6. Regras de Acesso
 
+> Referência cruzada (2026-12-10): para a distinção formal entre Admin Ministério, Pastor Local e responsabilidade pastoral direta (Sede/Independente, contexto de atuação, módulo/assinatura), ver `docs/seguranca/04-Autorizacao-e-Controle-de-Acesso.md` (adendo 74A) e `docs/adr/03-Responsabilidade-Pastoral-Direta.md`. Acesso à página não substitui autorização de objeto/operação específica.
+
 A regra funcional local é centralizada por `pode_acessar_secretaria()` e depende de usuário autenticado, papel/grupo aplicável, perfil organizacional, igreja concreta quando exigida e escopo autorizado.
 
 ## Papéis locais: Secretário Local e Pastor Local

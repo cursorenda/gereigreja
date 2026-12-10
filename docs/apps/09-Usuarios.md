@@ -203,6 +203,10 @@ O mesmo usuário pode possuir contexto e capacidade diferentes conforme a igreja
 
 ---
 
+## 6.2 Admin Ministério × Pastor Local (referência)
+
+Para a relação formal entre Admin Ministério, Pastor Local, responsabilidade pastoral direta e contexto de atuação (incluindo Sede/Independente), ver o adendo canônico em `docs/seguranca/04-Autorizacao-e-Controle-de-Acesso.md` ("Relação Admin Ministério, Pastor Local e Responsabilidade Pastoral Direta"). Resumo: Admin Ministério não vira Pastor Local; pode operar Secretaria local em Sede/Independente autorizada conforme policy/contexto/módulo/assinatura; responsabilidade pastoral direta é prova de domínio separada (ADR-03).
+
 ## 6.1 Modo Demonstração e Contexto de Atuação
 
 ### Arquitetura vigente da Demo
