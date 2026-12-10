@@ -31,6 +31,7 @@ _PAGINAS_POR_TIPO = {
         'configuracoes_sistema', 'centro_ministerial', 'dashboard_secretaria',
         'secretaria_transferencias', 'secretaria_pessoas',
         'secretaria_acompanhamentos', 'secretaria_grupos_casa', 'recepcao_visitantes',
+        'secretaria_cargos', 'secretaria_tags', 'secretaria_relatorios',
     }) | _PAGINAS_OPERACIONAIS,
     'secretaria-ministerial': frozenset({
         'lideranca_secretaria', 'centro_ministerial', 'secretaria_pessoas',

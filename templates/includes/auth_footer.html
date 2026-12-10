@@ -4,11 +4,11 @@
     <div class="d-flex align-items-center justify-content-between small">
       {% load versao %}
       {% get_versao_gereigreja as versao_sistema %}
-      <div class="text-muted">Copyright &copy; Gereigreja {% now "Y" %} | Versao {{ versao_sistema }}</div>
+      <div class="text-muted">Copyright &copy; Gereigreja {% now "Y" %} | Versão {{ versao_sistema }}</div>
       <div>
-        <a href="{% url 'politica_privacidade' %}">Politica de Privacidade</a>
+        <a href="{% url 'politica_privacidade' %}">Política de Privacidade</a>
         &middot;
-        <a href="{% url 'termos_condicoes' %}">Termos &amp; Condicoes</a>
+        <a href="{% url 'termos_condicoes' %}">Termos &amp; Condições</a>
       </div>
     </div>
   </div>

@@ -1623,7 +1623,7 @@ def centro_ministerial(request):
         pendencias.append({
             'nivel': 'atencao',
             'icone': 'fa-user-slash',
-            'titulo': 'Igrejas sem responsavel local',
+            'titulo': 'Igrejas sem responsável local',
             'descricao': f'{igrejas_sem_pastor_local} igreja(s) sem Pastor Local informado.',
             'acao_url': reverse('configuracao:lista_igrejas'),
             'acao_texto': 'Atualizar estrutura',

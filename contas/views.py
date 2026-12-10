@@ -660,7 +660,10 @@ def aceitar_convite(request, token):
                     convite.save()
 
                 messages.success(request, f"Convite aceito! Você agora faz parte do ministério {convite.ministerio.nome_fantasia}.")
-                return redirect('secretaria:index')
+                if request.user.groups.exists():
+                    return redirect('secretaria:index')
+                messages.info(request, "Seu convite foi aceito, mas ainda não há papéis/atuações liberados para sua conta. Aguarde o administrador atribuir papel e igreja(s) permitidas.")
+                return redirect('contas:aguardando_acesso')
             except Exception as e:
                  logger.exception(f"Erro ao aceitar convite (logado) para {convite.email_convidado}, token {token}")
                  messages.error(request, f"Ocorreu um erro ao processar o convite: {e}")
@@ -704,8 +707,11 @@ def aceitar_convite(request, token):
                         convite.save()
 
                     login(request, novo_usuario)
-                    messages.success(request, f"Conta criada e convite aceito! Bem-vindo à ministério {convite.ministerio.nome_fantasia}, {primeiro_nome}.")
-                    return redirect('secretaria:index')
+                    messages.success(request, f"Conta criada e convite aceito! Bem-vindo ao ministério {convite.ministerio.nome_fantasia}, {primeiro_nome}.")
+                    if novo_usuario.groups.exists():
+                        return redirect('secretaria:index')
+                    messages.info(request, "Seu convite foi aceito, mas ainda não há papéis/atuações liberados para sua conta. Aguarde o administrador atribuir papel e igreja(s) permitidas.")
+                    return redirect('contas:aguardando_acesso')
 
                 except Exception as e:
                     logger.exception(f"Erro ao criar usuário/perfil ao aceitar convite para {convite.email_convidado}, token {token}")

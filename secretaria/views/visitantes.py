@@ -60,19 +60,23 @@ def _igrejas_recepcao_permitidas(request):
     return igrejas
 
 
+def _normalize_single_posted_id(raw):
+    """Aceita PK decimal ou milhar pt-BR; rejeita outros formatos sem gerar 500."""
+    text = str(raw or '').strip()
+    if re.fullmatch(r'[0-9]+', text):
+        return text
+    if re.fullmatch(r'[1-9][0-9]{0,2}(?:\.[0-9]{3})+', text):
+        return text.replace('.', '')
+    return ''
+
+
 def _normalize_posted_ids(raw_values):
     """Normaliza IDs vindos do POST, aceitando formatos localizados (ex.: 1.120)."""
     ids = []
     for raw in raw_values:
-        text = str(raw or '').strip()
-        if not text:
-            continue
-        # Aceita apenas dígitos com separadores comuns de locale.
-        if not re.fullmatch(r'[0-9\.,\s-]+', text):
-            continue
-        digits = re.sub(r'\D', '', text)
-        if digits:
-            ids.append(digits)
+        normalized = _normalize_single_posted_id(raw)
+        if normalized:
+            ids.append(normalized)
     return list(dict.fromkeys(ids))
 
 
@@ -145,7 +149,7 @@ def central_visitacao(request):
     membros_visitados_ids = []
 
     if tipo_visita == 'familiar':
-        grupo_selecionado_id = (request.GET.get('grupo_casa_id') or '').strip()
+        grupo_selecionado_id = _normalize_single_posted_id(request.GET.get('grupo_casa_id'))
         if grupo_selecionado_id:
             membros_grupo_selecionado = Membro.objects.filter(
                 grupo_casa_id=grupo_selecionado_id,
@@ -156,7 +160,7 @@ def central_visitacao(request):
     if request.method == 'POST':
         tipo_visita = (request.POST.get('tipo_visita') or 'particular').strip().lower()
         if tipo_visita == 'particular' and can_acompanhamentos:
-            membro_selecionado_id = (request.POST.get('membro_id') or '').strip()
+            membro_selecionado_id = _normalize_single_posted_id(request.POST.get('membro_id'))
             acompanhamento_form = AcompanhamentoVisitaForm(request.POST, prefix='particular')
             if not membro_selecionado_id:
                 messages.error(request, 'Selecione uma pessoa para registrar visita particular.')
@@ -173,7 +177,7 @@ def central_visitacao(request):
                     return redirect('secretaria:central_visitacao')
 
         elif tipo_visita == 'familiar' and can_grupos_casa:
-            grupo_selecionado_id = (request.POST.get('grupo_casa_id') or '').strip()
+            grupo_selecionado_id = _normalize_single_posted_id(request.POST.get('grupo_casa_id'))
             membros_visitados_ids = _normalize_posted_ids(request.POST.getlist('membros_visitados'))
             visita_familiar_form = VisitaGrupoCasaForm(request.POST, prefix='familiar')
             acao_visita = (request.POST.get('acao_visita') or '').strip().lower()

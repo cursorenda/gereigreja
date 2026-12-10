@@ -20,7 +20,11 @@
             Convidar Usuário para {{ ministerio.nome_fantasia }}
         </div>
         <div class="card-body">
-            <p class="text-muted small">Digite o endereço de e-mail da pessoa que você deseja convidar para se juntar à seu ministério. Um link de convite será gerado (o envio por e-mail será implementado futuramente).</p>
+            <p class="text-muted small">Digite o e-mail da pessoa que você deseja convidar para se juntar ao seu ministério.</p>
+            <div class="alert alert-warning py-2 small" role="alert">
+                <i class="fas fa-exclamation-triangle me-1"></i>
+                <strong>Importante:</strong> o convite não concede acesso automaticamente. Após o aceite, atribua o <strong>papel/grupo</strong> e as <strong>igrejas permitidas</strong> em <em>Gerenciar Usuários &gt; Editar Acessos</em>. Responsabilidade pastoral formal é um registro separado (não presumir pelo convite).
+            </div>
 
             <form method="post">
                 {% csrf_token %}

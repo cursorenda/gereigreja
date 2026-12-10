@@ -103,23 +103,23 @@ const etapasOnboarding = [
     {
         label: 'Etapa 4 de 4',
         renderHtml: function() {
-            // Exemplo de instrução e botões para etapa de membros
             return `
-<p><strong>Etapa 4: Cadastro de Membros</strong></p>
-<p>Agora é hora de cadastrar os membros da sua igreja no sistema Gereigreja.</p>
+<p><strong>Etapa 4: Usuários e acessos</strong></p>
+<p>Convide as pessoas que vão operar o sistema e atribua os papéis corretos para cada igreja.</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
-    <b>Por que cadastrar membros?</b><br>
-    - Permite registrar presença, aniversários, cargos e histórico.<br>
-    - Facilita a comunicação e organização da igreja.<br>
-    - Habilita recursos como grupos, permissões e notificações personalizadas.<br>
+    <b>Boas práticas:</b><br>
+    - Convide o pastor/gestor responsável pela igreja quando você for apenas o implantador.<br>
+    - Após o aceite do convite, atribua grupo/papel e igrejas permitidas antes de esperar que a pessoa use o sistema.<br>
+    - Convite não concede acesso automaticamente; papel e escopo precisam ser revisados pelo administrador.<br>
+    - Responsabilidade pastoral formal é um registro separado e não deve ser presumida só pelo cadastro/convite.
 </div>
 <div class="d-flex gap-2 mb-2">
-    <a href="/secretaria/criar_membro/" class="btn btn-success btn-sm">Cadastrar novo membro</a>
-    <a href="/secretaria/lista_membros/" class="btn btn-outline-primary btn-sm">Ver lista de membros</a>
+    <a href="/contas/convidar/" class="btn btn-success btn-sm">Convidar usuário</a>
+    <a href="/contas/usuarios/" class="btn btn-outline-primary btn-sm">Ver usuários</a>
 </div>
 <div style='font-size:0.95em; color:#666; margin-bottom:10px;'>
-    <b>Dica:</b> Você pode importar membros em lote ou cadastrar manualmente.<br>
-    Após cadastrar, lembre-se de associar cargos e permissões conforme necessário.
+    <b>Dica:</b> para cadastrar pessoas da igreja (membros/visitantes), use Secretaria &gt; Pessoas.
+    <a href="/secretaria/pessoas/cadastrar/">Cadastrar pessoa</a> · <a href="/secretaria/pessoas/">Ver pessoas</a>
 </div>
 `;
         }

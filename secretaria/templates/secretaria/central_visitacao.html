@@ -43,7 +43,7 @@
                         <select name="membro_id" class="form-select">
                             <option value="">Selecione...</option>
                             {% for p in pessoas_qs %}
-                                <option value="{{ p.pk }}" {% if membro_selecionado_id == p.pk|stringformat:'s' %}selected{% endif %}>{{ p.nome }}{% if p.tipo_pessoa %} - {{ p.tipo_pessoa.nome }}{% endif %}</option>
+                                <option value="{{ p.pk|unlocalize }}" {% if membro_selecionado_id == p.pk|stringformat:'s' %}selected{% endif %}>{{ p.nome }}{% if p.tipo_pessoa %} - {{ p.tipo_pessoa.nome }}{% endif %}</option>
                             {% endfor %}
                         </select>
                     </div>
@@ -77,7 +77,7 @@
                         <select name="grupo_casa_id" id="grupoCasaSelect" class="form-select" onchange="window.autoCarregarMoradores && window.autoCarregarMoradores()">
                             <option value="">Selecione...</option>
                             {% for g in grupos_qs %}
-                                <option value="{{ g.pk }}" {% if grupo_selecionado_id == g.pk|stringformat:'s' %}selected{% endif %}>{{ g.nome|default:'Grupo sem nome' }}{% if g.rua %} - {{ g.rua }}{% if g.numero %}, {{ g.numero }}{% endif %}{% endif %}</option>
+                                <option value="{{ g.pk|unlocalize }}" {% if grupo_selecionado_id == g.pk|stringformat:'s' %}selected{% endif %}>{{ g.nome|default:'Grupo sem nome' }}{% if g.rua %} - {{ g.rua }}{% if g.numero %}, {{ g.numero }}{% endif %}{% endif %}</option>
                             {% endfor %}
                         </select>
                     </div>

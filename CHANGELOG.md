@@ -1,18 +1,36 @@
-# Em desenvolvimento — não publicado
+# v1.16.1 — 10/12/2026
 
-Esta seção registra desenvolvimento posterior à referência v1.15.0, sem declarar
-publicação, deploy ou homologação produtiva. **Proposta de próxima versão:
-v1.16.0 candidata, ainda não aprovada para publicação e sem data de lançamento.**
+⚠️ **Candidata / ainda não publicada.** Pacote corretivo local validado em testes (`core.settings_test`), sem deploy, sem publicação, sem commit/push nesta etapa. Não altera regras comerciais, planos, migrations ou configurações de produção.
 
-Base do inventário: `a624806b93d676f03031bb182bbd68d6a280052c` (tag local
-v1.15.0) até `3bd8c51054963afa6523496ef17ea3ae26c50763` (HEAD analisado),
-com 53 commits. A referência local conhecida de `origin/master` coincide com a
-base, mas não comprova o estado atual do GitHub, pois não houve fetch nesta
-conferência. Naquele inventário, havia também 101 arquivos candidatos ainda não
-commitados e quatro backups/temporários fora da seleção. Essas contagens são
-históricas: o versionamento local avançou pelos três commits abaixo. Documentação
-e nove rascunhos editoriais continuam em preparação nos Grupos 4 e 5; não há
-pacote fechado ou publicado.
+Base de referência: v1.16.0 publicada em 09/12/2026 (commit `358422c586f642ff1bc68a3cc96d437631a954f2`).
+
+### 1. Correções
+
+- **Autorização/Contexto (Secretaria):** inclui `secretaria_cargos`, `secretaria_tags` e `secretaria_relatorios` no contexto de atuação `admin-ministerio`, alinhando enforcement ao policy canônico para Admin Ministério em igreja Sede/Independente no escopo autorizado (módulo/assinatura/contexto válidos). Sem ampliar privilégios para outros papéis, Regional/Congregação, outro ministério ou fora de escopo.
+- **Página 404:** substitui `templates/404.html` corrompido por página 404 segura e limpa (sem DEBUG/traceback/URLconf/conteúdo interno), com mensagem clara e link de retorno.
+- **Rodapés e versão:** corrige duplicação `vv` no rodapé autenticado e acentuação no rodapé de autenticação (`Versão`, `Política de Privacidade`, `Termos & Condições`), mantendo a versão renderizada a partir do CHANGELOG.
+- **Textos e acentuação (UI):** corrige textos user-facing comprovados (Secretaria/Configuração/Usuários), incluindo “Bem-vindo(a)”, “Filtros e Ações”, “Gestão centralizada…”, “visão executiva única do ministério”, “Gestão de Departamentos”, “Meu Ministério”, “Detalhes do Ministério”, “Usuários do Ministério” e “Igrejas sem responsável local”.
+- **Onboarding/convite (UX segura):** corrige etapa 4 do assistente para “Usuários e acessos” com links canônicos; adiciona orientação de que convite não concede acesso automaticamente; após aceite de convite sem grupo/atuação, redireciona para o fluxo canônico de aguardando acesso com mensagem clara (sem concessão automática de permissão).
+- **Visitação (erro 500):** corrige `POST /secretaria/visitacao/` ao normalizar IDs localizados (ex.: `1.125`) enviados pelos seletores de Pessoa e Grupo/Casa; rejeita IDs malformados sem 500 e preserva as validações de escopo/autorização da view. Correção local alinhada ao PR #5 (rascunho, não integrado no GitHub).
+
+### 2. Testes
+
+- Regressão automatizada local (`core.settings_test`): acesso Admin Ministério Sede/Independente para rotas críticas de Secretaria (dashboard/pessoas/cargos/relatório/tags), negações por escopo/outro ministério/Regional/Congregação/sem contexto/contexto incompatível/módulo desabilitado/assinatura irregular conforme regra da view; 404 segura; versão/rodapés; aceite de convite sem grupo => aguardando acesso e com grupo existente => secretaria.
+- Regressão de Visitação (`core.settings_test`): normalização de IDs (decimal/pt-BR/malformado), template sem localização de PKs em seletores, POST real da Central de Visitação para visita particular/familiar com ID formatado, ID inexistente/inválido sem 500, bloqueio fora do escopo/igreja e isolamento entre ministérios.
+
+### Não incluído nesta versão candidata
+
+- Seleção de função no autocadastro.
+- Seleção de papel/igreja no convite.
+- Concessão automática de permissões.
+- Transferência de administrador principal.
+- Alterações de models/migrations/RBAC comercial/planos/configuração de produção.
+
+# v1.16.0 — 09/12/2026
+
+🚀 **Publicada em produção (Render)** — commit `358422c586f642ff1bc68a3cc96d437631a954f2` (`master`, GitHub `cursorenda/gereigreja`), deploy manual autorizado após gates RC-04/RC-05.
+
+Esta seção consolida o desenvolvimento posterior à referência v1.15.0 (`a624806b93d676f03031bb182bbd68d6a280052c`). O inventário documental anterior cobria até `3bd8c51054963afa6523496ef17ea3ae26c50763` (53 commits); a release publicada avançou até `358422c586f642ff1bc68a3cc96d437631a954f2` (87 commits em relação à base v1.15.0), incluindo os hardenings/fixes finais de RC-04/RC-05 (serialização de ocupantes de cargo, bloqueio de transferência com cargos ativos, correção SEO pública e suporte à rotação segura de `SECRET_KEY` com fallbacks). Contagens intermediárias do inventário permanecem históricas.
 
 #### Rastreabilidade dos três commits locais posteriores ao inventário
 
@@ -22,8 +40,7 @@ pacote fechado ou publicado.
 | 2 | `d26645fb08eed781e088743675091948bd5a4f7f` | Auxiliares e testes de homologação protegida; simulação do caminho de bootstrap restrita ao processo de teste, sem alterar a guarda operacional |
 | 3 | `25812c52c7ce0309f63b70df8645e7bc16494443` | Recusa de SECRET_KEY ausente ou insegura no fluxo produtivo e testes isolados |
 
-Esses três commits são locais e se somam aos 53 anteriores. Não comprovam push,
-deploy, aprovação de Live Mode ou conclusão das homologações C3/C4.
+Esses três commits foram integrados localmente após o inventário e, junto com os demais commits até `358422c586f642ff1bc68a3cc96d437631a954f2`, compõem a v1.16.0 publicada. A publicação do código/deploy não substitui aprovação de Live Mode nem conclusão das homologações C3/C4.
 
 ### 1. Funcionalidades
 
@@ -69,7 +86,7 @@ canônico em `fcf24fc`; não representam dois mecanismos finais independentes.
 - A baseline registra o estado legado observado; não equivale a reconciliação
   administrativa nem concede, por si só, autoridade pastoral.
 
-#### Sistema comercial mensal — commit local do Grupo 1, não publicado
+#### Sistema comercial mensal — commit do Grupo 1 (integrado na v1.16.0)
 
 - Serviços de contratação Stripe, alterações pagas e Pioneiro; intenção comercial
   durável, conciliação por Invoice e gestão/regularização da assinatura.
@@ -77,7 +94,7 @@ canônico em `fcf24fc`; não representam dois mecanismos finais independentes.
   resolução dos direitos operacionais, sem exigir visita à gestão da assinatura
   e sem consulta Stripe durante a autorização de módulos.
 - Esses acréscimos são posteriores aos 53 commits acima e estão registrados no
-  commit local do Grupo 1, em `configuracao/services_contratacao_stripe.py`,
+  commit do Grupo 1, em `configuracao/services_contratacao_stripe.py`,
   `configuracao/services_alteracoes_pagas.py`, `configuracao/services_pioneiro.py`,
   `configuracao/services_assinatura.py`, models, views, templates e integração de
   autorização. O fechamento comercial depende dos aceites C3/C4 descritos abaixo.
@@ -89,7 +106,7 @@ canônico em `fcf24fc`; não representam dois mecanismos finais independentes.
 - **Commitadas:** Demo utiliza seleção real de contexto; Secretaria apresenta a
   atuação ativa; EBD mantém interface coerente com o recorte selecionado
   (`b3db83b`, `c97be08`, `6110507`, `fcf24fc`).
-- **Commitadas localmente no Grupo 1:** mensagens de gestão distinguem carência, suspensão
+- **Commitadas no Grupo 1 (integradas na v1.16.0):** mensagens de gestão distinguem carência, suspensão
   e cancelamento; ajustes de cadastro, primeiro acesso e regularização integram
   o pacote comercial candidato.
 
@@ -108,7 +125,7 @@ canônico em `fcf24fc`; não representam dois mecanismos finais independentes.
   da associação em múltiplos bancos (`224deee`).
 - **Commitadas:** contextos pastorais sintéticos usam responsabilidade explícita
   (`9a690a5`); ordenação dos locks PostgreSQL é reforçada (`6fb293c`).
-- **Commitadas localmente no Grupo 1:** falhas de pagamento adicionais não reiniciam a
+- **Commitadas no Grupo 1 (integradas na v1.16.0):** falhas de pagamento adicionais não reiniciam a
   carência nem fabricam cancelamento; pagamento tardio não reativa recorrência
   efetivamente encerrada; renovação futura não ativa direitos antecipadamente.
 
@@ -141,7 +158,7 @@ canônico em `fcf24fc`; não representam dois mecanismos finais independentes.
   - `10013_protect_pessoa_usuario` (`c5ba32f`);
   - `10014_reconciliacao_identidade_geracao` (`6b19543`);
   - `10015_reconciliacao_igreja_geracao` (`5f9a696`).
-- **Configuração — commitadas localmente no Grupo 1:**
+- **Configuração — commitadas no Grupo 1 (integradas na v1.16.0):**
   - `0044_eventostripeprocessado`;
   - `0045_alteracaoassinaturapaga`;
   - `0046_alteracao_checkout_duravel`.
@@ -160,7 +177,7 @@ canônico em `fcf24fc`; não representam dois mecanismos finais independentes.
   Departamentos limitam as operações à atuação selecionada e ao tenant permitido
   (`14861ae`, `7e930b6`, `ea37e6a`, `b3db83b`, `c97be08`, `8c10be5`,
   `b565160`, `6110507`, `fdfe46e`, `836f617`, `e168476`).
-- **Política implementada no commit local do Grupo 1:** Pioneiro
+- **Política implementada no commit do Grupo 1 (integrada na v1.16.0):** Pioneiro
   gratuito e contratação paga exclusivamente mensal; gestão, faturas, atualização
   de meio de pagamento, renovação e regularização autorizada.
 - Primeira falha inicia sete dias de carência. Falhas adicionais não reiniciam
