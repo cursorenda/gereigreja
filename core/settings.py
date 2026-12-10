@@ -1,6 +1,7 @@
 # --- CONFIGURAÇÕES DE SEGURANÇA RECOMENDADAS PARA PRODUÇÃO ---
 
 import os
+import json
 import sys as _sys
 from pathlib import Path
 from dotenv import load_dotenv # pip install python-dotenv
@@ -24,6 +25,22 @@ _local_import = (
     and _local_file is not None
     and Path(_local_file).resolve() == (BASE_DIR / 'core' / 'settings_local.py').resolve()
 )
+def _load_secret_key_fallbacks(raw_value):
+    if raw_value is None or not raw_value.strip():
+        return []
+    try:
+        parsed = json.loads(raw_value)
+    except json.JSONDecodeError:
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY_FALLBACKS inválida: esperado JSON de lista de strings.'
+        ) from None
+    if not isinstance(parsed, list) or not all(isinstance(item, str) and item for item in parsed):
+        raise ImproperlyConfigured(
+            'DJANGO_SECRET_KEY_FALLBACKS inválida: esperado JSON de lista de strings não vazias.'
+        )
+    return parsed
+
+
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY')
 # Mesmos limites utilizados pelo check de segurança do Django 5.2 (W009).
 # Não transformar, truncar ou normalizar uma chave fornecida explicitamente.
@@ -31,6 +48,10 @@ if (not SECRET_KEY or not SECRET_KEY.strip() or (not _local_import and (
         len(SECRET_KEY) < 50 or len(set(SECRET_KEY)) < 5
         or SECRET_KEY.startswith('django-insecure-')))):
     raise ImproperlyConfigured('DJANGO_SECRET_KEY ausente ou insegura para este ambiente.')
+
+# Chaves antigas usadas apenas para validação de assinaturas/sessões existentes.
+# Não aplicar o gate de "chave nova" a fallbacks legados; não usar valor padrão.
+SECRET_KEY_FALLBACKS = _load_secret_key_fallbacks(os.environ.get('DJANGO_SECRET_KEY_FALLBACKS'))
 
 # --- Cloudinary ---
 CLOUDINARY_STORAGE = {
