@@ -466,24 +466,26 @@ def registrar_usuario_e_org(request):
                             if igreja_destino:
                                 messages.success(
                                     request,
-                                    f'Bem-vindo, {primeiro_nome}! Seu registro e o do ministério "{nome_fantasia_org}" foram concluídos e ativados.\n\nAgora complete os dados da igreja criada automaticamente para começar a usar o sistema.'
+                                    f'Bem-vindo, {primeiro_nome}! Seu cadastro foi conclu?do e sua igreja foi criada. Complete os dados da igreja (aba Geral) para come?ar a usar o sistema.'
                                 )
-                                return redirect('configuracao:editar_igreja_config', igreja_id=igreja_destino.id)
+                                destino = f"{reverse('configuracao:editar_igreja_config', args=[igreja_destino.id])}?aba=geral"
+                                request.session['post_contexto_next'] = destino
+                                return redirect(destino)
 
                             messages.success(request, f'Bem-vindo, {primeiro_nome}! Seu registro e o do ministério "{nome_fantasia_org}" foram concluídos e ativados.')
                             return redirect('configuracao:lista_igrejas')
                         else:
                             # Opcional: Criar uma assinatura pendente para um plano padrão ou deixar sem assinatura
                             logger.info(f"Ministério '{nome_fantasia_org}' não elegível para plano Pioneiro no momento do registro.")
-                            messages.info(request, f'Seu cadastro foi realizado, mas aguarda aprovação do administrador.')
+                            messages.info(request, 'Seu cadastro foi recebido e est? aguardando aprova??o. Quando a conta for ativada, voc? poder? entrar e come?ar a usar o sistema.')
                             return redirect('contas:aguardando_aprovacao')
                     except Plano.DoesNotExist:
                         logger.warning("Plano 'pioneiro' não encontrado no banco de dados. Não será ofertado automaticamente.")
-                        messages.info(request, f'Seu cadastro foi realizado, mas aguarda aprovação do administrador.')
+                        messages.info(request, 'Seu cadastro foi recebido e est? aguardando aprova??o. Quando a conta for ativada, voc? poder? entrar e come?ar a usar o sistema.')
                         return redirect('contas:aguardando_aprovacao')
                     except Exception as e_plano:
                         logger.error(f"Erro ao tentar atribuir plano para '{nome_fantasia_org}': {e_plano}")
-                        messages.info(request, f'Seu cadastro foi realizado, mas aguarda aprovação do administrador.')
+                        messages.info(request, 'Seu cadastro foi recebido e est? aguardando aprova??o. Quando a conta for ativada, voc? poder? entrar e come?ar a usar o sistema.')
                         return redirect('contas:aguardando_aprovacao')
             except Exception as e: # Captura exceções da criação de usuário/org ou da lógica de plano
                 logger.exception(f"Erro durante o registro do usuário {email} ou ministério {nome_fantasia_org}: {e}")
@@ -492,7 +494,8 @@ def registrar_usuario_e_org(request):
 
            
         else:
-            messages.error(request, "Erro no formulário. Verifique os campos e tente novamente.")
+            # Erros de campo j? s?o exibidos no formul?rio; evitar mensagem duplicada/obsoleta.
+            pass
 
     else: # GET request
         form = RegistroForm()

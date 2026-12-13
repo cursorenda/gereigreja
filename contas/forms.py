@@ -40,21 +40,21 @@ class RegistroForm(forms.Form):
         widget=forms.PasswordInput(attrs={'class': 'form-control'})
     )
 
-    # Campos da Ministério
-    nome_fantasia_org = forms.CharField(
-        label="Nome do Ministério",
-        max_length=150,
-        required=True, # Nome do ministério é obrigatório
-        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ex: Ministério Exemplo Central'})
+    # Campos da organização / primeira igreja
+    tipo_igreja = forms.ChoiceField(
+        label="Tipo de igreja",
+        choices=[('', 'Selecione'), ('independente', 'Igreja Independente (igreja única)'), ('sede', 'Sede (igreja principal de uma rede)')],
+        widget=forms.Select(attrs={'class': 'form-select'})
     )
     nome_igreja = forms.CharField(
-        label="Nome da primeira Igreja", max_length=255,
-        widget=forms.TextInput(attrs={'class': 'form-control'})
+        label="Nome da igreja", max_length=255,
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ex: Igreja Batista Vida Nova'})
     )
-    tipo_igreja = forms.ChoiceField(
-        label="Tipo da Igreja",
-        choices=[('', 'Selecione'), ('sede', 'Sede'), ('independente', 'Independente')],
-        widget=forms.Select(attrs={'class': 'form-select'})
+    nome_fantasia_org = forms.CharField(
+        label="Nome do Ministério / organização",
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Ex: Ministério Vida Plena'})
     )
     cidade_igreja = forms.CharField(
         label="Cidade da Igreja", max_length=100,
@@ -90,6 +90,19 @@ class RegistroForm(forms.Form):
 
     def clean(self):
         cleaned_data = super().clean()
+        tipo_igreja = cleaned_data.get('tipo_igreja')
+        nome_igreja = (cleaned_data.get('nome_igreja') or '').strip()
+        nome_fantasia_org = (cleaned_data.get('nome_fantasia_org') or '').strip()
+
+        if tipo_igreja == 'independente':
+            # Igreja Independente: nome informado uma única vez; reaproveitado internamente.
+            cleaned_data['nome_fantasia_org'] = nome_igreja
+        elif tipo_igreja == 'sede':
+            if not nome_fantasia_org:
+                self.add_error('nome_fantasia_org', 'Informe o nome do ministério/organização da sede.')
+            else:
+                cleaned_data['nome_fantasia_org'] = nome_fantasia_org
+
         senha = cleaned_data.get('senha')
         if senha:
             usuario = User(
