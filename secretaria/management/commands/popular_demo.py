@@ -119,10 +119,14 @@ class Command(BaseCommand):
         regionais = [r if not isinstance(r, tuple) else r[0] for r in regionais]
         congregacoes = [c if not isinstance(c, tuple) else c[0] for c in congregacoes]
         todas_igrejas = [sede_obj] + regionais + congregacoes
-
-        # Garante que existam os tipos e status obrigatórios
-        # Os imports de modelos já estão no topo do arquivo, não repita aqui
-        tipo_membro, _ = TipoPessoa.objects.get_or_create(nome="Membro", defaults={"descricao": "Membro padrão demo"})
+        # Garante tipos padr?o de pessoa (ponto ?nico compartilhado) e status obrigat?rios
+        from secretaria.services_tipos_pessoa import garantir_tipos_pessoa_padrao
+        resultado_tipos = garantir_tipos_pessoa_padrao()
+        if resultado_tipos.conflicts:
+            raise CommandError(
+                "Conflito ao garantir tipos padr?o de pessoa: " + "; ".join(resultado_tipos.conflicts)
+            )
+        tipo_membro = TipoPessoa.objects.get(nome="Membro")
         status_ativo, _ = StatusPessoa.objects.get_or_create(nome="Ativo", defaults={"descricao": "Status ativo demo"})
 
         # Cria membros em cada igreja

@@ -185,6 +185,13 @@ def preparar_ambiente_local(*, password=None, reset_passwords=False, permitir_se
             igreja.igreja_superior = superior
             igreja.save(update_fields=['tipo_igreja', 'igreja_superior', 'data_atualizacao'])
 
+        from secretaria.services_tipos_pessoa import garantir_tipos_pessoa_padrao
+        resultado_tipos = garantir_tipos_pessoa_padrao()
+        if resultado_tipos.conflicts:
+            raise CommandError(
+                'Conflito ao garantir tipos padr?o de pessoa: ' + '; '.join(resultado_tipos.conflicts)
+            )
+
         tipo_pessoa, _ = TipoPessoa.objects.get_or_create(
             nome='[LOCAL TEST] Membro',
             defaults={'descricao': 'Tipo sintético exclusivo do ambiente local.'},

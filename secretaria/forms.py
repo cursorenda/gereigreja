@@ -248,9 +248,9 @@ class MembroForm(forms.ModelForm):
         help_text='Data em que a mudança de status ocorreu (se diferente de hoje).'
     )
     genero = forms.ChoiceField(
-        choices=[('M', 'Masculino'), ('F', 'Feminino')],
+        choices=[('', '---------'), ('M', 'Masculino'), ('F', 'Feminino')],
         widget=forms.Select(attrs={'class': 'form-control'}),
-        required=True
+        required=False
     )
     estado_civil = forms.ChoiceField(
         choices=[('Solteiro', 'Solteiro'), ('Casado', 'Casado'), ('Divorciado', 'Divorciado'), ('Amasiado', 'Amasiado'), ('Viuvo', 'Viuvo')],
@@ -419,6 +419,11 @@ class MembroForm(forms.ModelForm):
             self.fields.pop('igreja', None)
             self.fields.pop('tipo_pessoa', None)
             self.fields.pop('status_pessoa', None)
+            # Preserva regra pr?pria do autocadastro: g?nero obrigat?rio.
+            if 'genero' in self.fields:
+                self.fields['genero'].required = True
+                self.fields['genero'].choices = [('M', 'Masculino'), ('F', 'Feminino')]
+                self.fields['genero'].widget.choices = self.fields['genero'].choices
             # Evita KeyError: retorna imediatamente se campos removidos
             return
         # Widgets/classes
