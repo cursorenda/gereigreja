@@ -1,22 +1,21 @@
-# Release Notes ??" v1.17.0 (14/12/2026)
+# Release Notes — v1.17.0 (14/12/2026)
 
-> Status: **preparada localmente / N?O publicada**. Deploy e migrations de produ??o dependem de autoriza??o expl?cita e pr?-requisitos.
+> Status: **preparada localmente / NÃO publicada**. Deploy e migrations de produção dependem de autorização explícita e pré-requisitos.
 
 ## Resumo
 
-Release minor que re?ne 5 commits da branch de release ap?s `v1.16.1` (`da866cf`) (3 commits de funcionalidade + prepara??o de release + ajuste de nomenclatura), ainda n?o publicados no origin/master no momento da prepara??o.
+Release minor após `v1.16.1` (`da866cf`), preparada na branch `release/v1.17.0` (PR #7), ainda não publicada no origin/master no momento da preparação.
 
-**Escopo funcional:** cadastro de pessoas e Recep??o, cadastro da igreja e login, e Jornadas (Da estrutura da igreja ? primeira ficha).
+**Escopo funcional (entregas):**
+- **Cadastro de pessoas e Recepção** (Secretaria): melhora o cadastro de pessoas, o fluxo de Recepção/visitantes e inicializa tipos padrão de pessoa (`5434c10`).
+- **Cadastro da igreja e login** (Contas): melhora o cadastro da igreja e a tela de login (`a560e66`).
+- **Da estrutura da igreja à primeira ficha** (Jornadas): valida a estrutura das igrejas e orienta os primeiros passos na Secretaria (`8a3825f`, com ajuste de nomenclatura `d668810`).
 
-- `5434c10` ??" feat(secretaria): melhora cadastro de pessoas e inicializa tipos padr?o (cadastro de pessoas e Recep??o)
-- `a560e66` ??" feat(contas): melhora o cadastro da igreja e a tela de login
-- `8a3825f` ??" feat(jornadas): valida estrutura das igrejas e guia a Secretaria
+## Destaques — Da estrutura da igreja à primeira ficha
 
-## Destaques ? Da estrutura da igreja ? primeira ficha
-
-- **Configura??es do Minist?rio > Gerenciar Igrejas**: entrada ?nica da meta **?Organize a estrutura da sua igreja?** (sem atalho dessa meta no painel da Secretaria). O administrador confirma a estrutura em Configura??es.
-- **Valida??o estrutural**: regras centrais para cria??o/mudan?a estrutural de igrejas (consist?ncia de hierarquia, bloqueios, concorr?ncia) com migrations de schema.
-- **Jornada da Secretaria** (nome da experi?ncia operacional no m?dulo Secretaria): para a equipe autorizada, nos contextos com acesso e quando a igreja ativa for Sede ou Independente, a Secretaria mostra o pr?ximo passo ? cadastrar a primeira pessoa ou localizar/conferir uma ficha. Abrir ficha inicia revis?o; a etapa s? ? conclu?da ao confirmar ?Conferi a ficha? (POST expl?cito, validado no servidor, idempotente). O progresso ? preservado entre usu?rios autorizados da mesma igreja. Concluir a meta de estrutura n?o libera permiss?es.
+- **Configurações do Ministério > Gerenciar Igrejas**: entrada única da meta **“Organize a estrutura da sua igreja”** (sem atalho dessa meta no painel da Secretaria). O administrador confirma a estrutura em Configurações.
+- **Validação estrutural**: regras centrais para criação/mudança estrutural de igrejas (consistência de hierarquia, bloqueios, concorrência) com migrations de schema.
+- **Jornada da Secretaria** (nome da experiência operacional no módulo Secretaria): para a equipe autorizada, nos contextos com acesso e quando a igreja ativa for Sede ou Independente, a Secretaria mostra o próximo passo — cadastrar a primeira pessoa ou localizar/conferir uma ficha. Abrir ficha inicia revisão; a etapa só é concluída ao confirmar “Conferi a ficha” (POST explícito, validado no servidor, idempotente). O progresso é preservado entre usuários autorizados da mesma igreja. Concluir a meta de estrutura não libera permissões.
 
 ## Migrations
 
@@ -26,19 +25,19 @@ configuracao.0048_ministerio_jornada_estrutura_organizada_em
 secretaria.10016_jornada_secretaria_progresso
 ```
 
-Depend?ncias j? versionadas na base: `configuracao.0046_alteracao_checkout_duravel`, `secretaria.10015_reconciliacao_igreja_geracao`.
+Dependências já versionadas na base: `configuracao.0046_alteracao_checkout_duravel`, `secretaria.10015_reconciliacao_igreja_geracao`.
 
-## Valida??o local
+## Validação local
 
 - `manage.py check --settings=core.settings_test`: 0 issues.
-- Grafo de migrations validado e aplicado em banco descart?vel (incluindo 0047/0048/10016).
-- `makemigrations --check --dry-run`: sem mudan?as pendentes.
-- Su?tes: estrutura + Jornadas = **69 testes OK** (banco de testes).
+- Grafo de migrations validado e aplicado em banco descartável (incluindo 0047/0048/10016).
+- `makemigrations --check --dry-run`: sem mudanças pendentes.
+- Suítes: estrutura + Jornadas = **69 testes OK** (banco de testes).
 
-## Pend?ncias / bloqueios para publicar
+## Pendências / bloqueios para publicar
 
 - PR + CI verde e merge pelo fluxo oficial.
-- Autoriza??o expl?cita para deploy/migrations em produ??o.
-- Ambiente/banco exatos confirmados; backup atual; restore comprovado; plano de revers?o.
+- Autorização explícita para deploy/migrations em produção.
+- Ambiente/banco exatos confirmados; backup atual; restore comprovado; plano de reversão.
 - Plano de migrations conferido no banco alvo antes de aplicar.
-- Smoke p?s-deploy sem cadastros fict?cios.
+- Smoke pós-deploy sem cadastros fictícios.

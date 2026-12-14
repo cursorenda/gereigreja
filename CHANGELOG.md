@@ -1,21 +1,21 @@
-# v1.17.0 ??" 14/12/2026
+# v1.17.0 — 14/12/2026
 
-?? **Release preparada localmente** ??" N?O publicada em produ??o. Deploy/migrations de produ??o pendentes de autoriza??o expl?cita e pr?-requisitos (ambiente/banco exatos, backup atual, restore comprovado, plano de revers?o).
+⚠️ **Release preparada localmente** — NÃO publicada em produção. Deploy/migrations de produção pendentes de autorização explícita e pré-requisitos (ambiente/banco exatos, backup atual, restore comprovado, plano de reversão).
 
-Esta vers?o consolida 3 commits locais ap?s `v1.16.1` (`da866cf`), ainda n?o publicados no origin/master no momento da prepara??o: `5434c10`, `a560e66`, `8a3825f`.
+Release minor após `v1.16.1` (`da866cf`), preparada na branch `release/v1.17.0` (PR #7), ainda não publicada no origin/master no momento da preparação.
 
-### 1. Funcionalidades
+### 1. Funcionalidades (por escopo)
 
-- **Secretaria (cadastro de pessoas e Recep??o):** melhora o cadastro de pessoas, o fluxo de Recep??o/visitantes e inicializa tipos padr?o de pessoa (`5434c10`).
-- **Contas/Onboarding (cadastro e login):** melhora o cadastro da igreja e a tela de login (`a560e66`).
-- **Da estrutura da igreja ? primeira ficha:** valida a estrutura das igrejas e orienta os primeiros passos na Secretaria (`8a3825f`).
-  - O administrador confirma a estrutura em **Configura??es do Minist?rio > Gerenciar Igrejas** (entrada ?nica da meta ?Organize a estrutura da sua igreja?, sem atalho dessa meta no painel da Secretaria).
-  - Valida??o estrutural central (servi?o) para cria??o/mudan?a estrutural de igrejas, com bloqueios de inconsist?ncia e prote??o de concorr?ncia; migrations de schema `configuracao 0047` e `0048`.
-  - Na Secretaria, a equipe autorizada (nos contextos com acesso e quando a igreja ativa for Sede ou Independente) v? a **Jornada da Secretaria** com o pr?ximo passo: ?Cadastrar primeira pessoa? (sem fichas) ou ?Localizar e conferir uma ficha? (com fichas). Abrir ficha inicia revis?o; a etapa s? conta ao confirmar ?Conferi a ficha? (POST expl?cito, validado no servidor, idempotente). Concluir a meta de estrutura n?o libera permiss?es. Migration `secretaria 10016` (`JornadaSecretariaProgresso`).
+- **Secretaria (cadastro de pessoas e Recepção):** melhora o cadastro de pessoas, o fluxo de Recepção/visitantes e inicializa tipos padrão de pessoa (`5434c10`).
+- **Contas/Onboarding (cadastro da igreja e login):** melhora o cadastro da igreja e a tela de login (`a560e66`).
+- **Da estrutura da igreja à primeira ficha:** valida a estrutura das igrejas e orienta os primeiros passos na Secretaria (`8a3825f`, com ajuste de nomenclatura `d668810`).
+  - O administrador confirma a estrutura em **Configurações do Ministério > Gerenciar Igrejas** (entrada única da meta “Organize a estrutura da sua igreja”, sem atalho dessa meta no painel da Secretaria).
+  - Validação estrutural central (serviço) para criação/mudança estrutural de igrejas, com bloqueios de inconsistência e proteção de concorrência; migrations de schema `configuracao 0047` e `0048`.
+  - Na Secretaria, a equipe autorizada (nos contextos com acesso e quando a igreja ativa for Sede ou Independente) vê a **Jornada da Secretaria** com o próximo passo: “Cadastrar primeira pessoa” (sem fichas) ou “Localizar e conferir uma ficha” (com fichas). Abrir ficha inicia revisão; a etapa só conta ao confirmar “Conferi a ficha” (POST explícito, validado no servidor, idempotente). Concluir a meta de estrutura não libera permissões. Migration `secretaria 10016` (`JornadaSecretariaProgresso`).
 
 ### 2. Migrations
 
-Novas nesta release (revisar/aplicar somente com autoriza??o e pr?-requisitos de produ??o):
+Novas nesta release (revisar/aplicar somente com autorização e pré-requisitos de produção):
 
 ```text
 configuracao.0047_ministerio_permite_congregacao_direto_sede
@@ -23,23 +23,23 @@ configuracao.0048_ministerio_jornada_estrutura_organizada_em
 secretaria.10016_jornada_secretaria_progresso
 ```
 
-Depend?ncias j? versionadas na base (HEAD): `configuracao.0046_alteracao_checkout_duravel`, `secretaria.10015_reconciliacao_igreja_geracao`.
+Dependências já versionadas na base (HEAD): `configuracao.0046_alteracao_checkout_duravel`, `secretaria.10015_reconciliacao_igreja_geracao`.
 
-### 3. Valida??o local (pr?-release)
+### 3. Validação local (pré-release)
 
 - `manage.py check --settings=core.settings_test`: 0 issues.
-- Grafo de migrations validado; `migrate` aplicado com sucesso em banco descart?vel (incluindo 0047/0048/10016).
-- `makemigrations --check --dry-run`: sem mudan?as pendentes.
-- Su?tes: `tests.test_estrutura_igrejas`, `tests.test_estrutura_igrejas_integracao`, `tests.test_jornada_estrutura_igreja`, `tests.test_jornada_estrutura_igreja_real`, `tests.test_jornada_secretaria_real` ? **69 testes OK** (banco de testes).
+- Grafo de migrations validado; `migrate` aplicado com sucesso em banco descartável (incluindo 0047/0048/10016).
+- `makemigrations --check --dry-run`: sem mudanças pendentes.
+- Suítes: `tests.test_estrutura_igrejas`, `tests.test_estrutura_igrejas_integracao`, `tests.test_jornada_estrutura_igreja`, `tests.test_jornada_estrutura_igreja_real`, `tests.test_jornada_secretaria_real` — **69 testes OK** (banco de testes).
 
-### 4. Pend?ncias para publica??o
+### 4. Pendências para publicação
 
-- [ ] Aprova??o/merge do PR e CI verde.
-- [ ] Autoriza??o expl?cita para deploy/migrations em produ??o + ambiente/banco exatos confirmados.
-- [ ] Backup atual + restore comprovado + plano de revers?o.
-- [ ] Conferir plano das migrations 0047/0048/10016 e depend?ncias pendentes no banco alvo.
-- [ ] Smoke p?s-deploy (sem criar cadastros fict?cios): vers?o exibida, entrada ?nica da meta em Configura??es do Minist?rio, abertura da Secretaria no contexto autorizado, aus?ncia de erro de coluna.
-- [ ] Marcar release como dispon?vel somente ap?s confirma??o do deploy e aprova??o editorial.
+- [ ] Aprovação/merge do PR e CI verde.
+- [ ] Autorização explícita para deploy/migrations em produção + ambiente/banco exatos confirmados.
+- [ ] Backup atual + restore comprovado + plano de reversão.
+- [ ] Conferir plano das migrations 0047/0048/10016 e dependências pendentes no banco alvo.
+- [ ] Smoke pós-deploy (sem criar cadastros fictícios): versão exibida, entrada única da meta em Configurações do Ministério, abertura da Secretaria no contexto autorizado, ausência de erro de coluna.
+- [ ] Marcar release como disponível somente após confirmação do deploy e aprovação editorial.
 
 # v1.16.1 — 10/12/2026
 

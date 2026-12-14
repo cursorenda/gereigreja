@@ -1,32 +1,34 @@
-# Deploy & Release Guide ??" GereIgreja v1.17.0
+# Deploy & Release Guide — GereIgreja v1.17.0
 
 ## Status
 
-**Preparada localmente / N?O publicada.** N?o executar deploy nem migrations em produ??o sem cumprir todos os pr?-requisitos abaixo.
+**Preparada localmente / NÃO publicada.** Não executar deploy nem migrations em produção sem cumprir todos os pré-requisitos abaixo.
 
 ## Objetivo
 
-Publicar v1.17.0 com: melhorias no cadastro de pessoas/Recep??o e tipos padr?o (Secretaria), melhorias no cadastro da igreja e login (Contas) e ?Da estrutura da igreja ? primeira ficha? (valida??o da estrutura em Configura??es do Minist?rio + Jornada da Secretaria).
+Publicar v1.17.0 com entregas por escopo: cadastro de pessoas e Recepção (Secretaria), cadastro da igreja e login (Contas) e “Da estrutura da igreja à primeira ficha” (validação da estrutura em Configurações do Ministério + Jornada da Secretaria).
 
-## Tipo de vers?o
+## Tipo de versão
 
-MINOR (1.X.0) ? novas funcionalidades e migrations de schema; sem remo??o de contrato existente.
+MINOR (1.X.0) — novas funcionalidades e migrations de schema; sem remoção de contrato existente.
 
-## Commits no escopo (n?o publicados no origin/master no momento da prepara??o)
+## Escopo (entregas)
 
-- `5434c10` feat(secretaria): melhora cadastro de pessoas e inicializa tipos padr?o
-- `a560e66` feat(contas): melhora o cadastro da igreja e a tela de login
+- `5434c10` feat(secretaria): cadastro de pessoas e Recepção / tipos padrão
+- `a560e66` feat(contas): cadastro da igreja e login
 - `8a3825f` feat(jornadas): valida estrutura das igrejas e guia a Secretaria
+- `d668810` fix(jornadas): ajuste de nomenclatura da meta de estrutura
+- `97937b4`, `f8e4f0e` docs(release): preparação/ajuste das notas da v1.17.0
 
-> Antes de publicar junto, confirmar escopo e aprova??o.
+> Antes de publicar, confirmar escopo e aprovação.
 
-## Pr?-requisitos obrigat?rios (BLOQUEADORES)
+## Pré-requisitos obrigatórios (BLOQUEADORES)
 
-- [ ] Autoriza??o expl?cita para a a??o concreta de deploy/migration em produ??o.
-- [ ] Ambiente e banco exatos confirmados (engine/host/name) ? sem ambiguidade.
-- [ ] Backup atual do banco de produ??o.
+- [ ] Autorização explícita para a ação concreta de deploy/migration em produção.
+- [ ] Ambiente e banco exatos confirmados (engine/host/name) — sem ambiguidade.
+- [ ] Backup atual do banco de produção.
 - [ ] Restore comprovado.
-- [ ] Plano de revers?o definido.
+- [ ] Plano de reversão definido.
 - [ ] Plano de migrations revisado no banco alvo (`--plan` no ambiente/banco corretos).
 - [ ] PR aprovado e CI verde.
 
@@ -38,23 +40,23 @@ configuracao.0048_ministerio_jornada_estrutura_organizada_em
 secretaria.10016_jornada_secretaria_progresso
 ```
 
-Depend?ncias j? versionadas: `configuracao.0046_alteracao_checkout_duravel`, `secretaria.10015_reconciliacao_igreja_geracao`. Conferir pend?ncias reais no banco alvo antes de aplicar.
+Dependências já versionadas: `configuracao.0046_alteracao_checkout_duravel`, `secretaria.10015_reconciliacao_igreja_geracao`. Conferir dependências reais no banco alvo antes de aplicar.
 
-## Valida??o local (realizada)
+## Validação local (realizada)
 
-- `python manage.py check --settings=core.settings_test` ? 0 issues.
-- `makemigrations --check --dry-run` ? sem mudan?as pendentes.
-- Grafo validado e `migrate` aplicado em banco descart?vel (incluindo 0047/0048/10016).
-- Su?tes: `tests.test_estrutura_igrejas tests.test_estrutura_igrejas_integracao tests.test_jornada_estrutura_igreja tests.test_jornada_estrutura_igreja_real tests.test_jornada_secretaria_real` ? 69 OK.
+- `python manage.py check --settings=core.settings_test` — 0 issues.
+- `makemigrations --check --dry-run` — sem mudanças pendentes.
+- Grafo validado e `migrate` aplicado em banco descartável (incluindo 0047/0048/10016).
+- Suítes: `tests.test_estrutura_igrejas tests.test_estrutura_igrejas_integracao tests.test_jornada_estrutura_igreja tests.test_jornada_estrutura_igreja_real tests.test_jornada_secretaria_real` — 69 OK.
 
-## Valida??o p?s-deploy (quando autorizado)
+## Validação pós-deploy (quando autorizado)
 
-- [ ] Vers?o exibida corresponde a v1.17.0.
-- [ ] Entrada ?nica da meta ?Organize a estrutura da sua igreja? em Configura??es do Minist?rio / Gerenciar Igrejas.
-- [ ] Abertura da Secretaria no contexto autorizado (Sede/Independente) e exibi??o da ?Jornada da Secretaria?; sem acesso indevido onde n?o h? permiss?o.
-- [ ] Aus?ncia de erro de coluna (`permite_congregacao_vinculo_direto_sede` / `jornada_estrutura_organizada_em` / `jornadasecretariaprogresso`).
-- [ ] Confer?ncia sem criar cadastros fict?cios.
+- [ ] Versão exibida corresponde a v1.17.0.
+- [ ] Entrada única da meta “Organize a estrutura da sua igreja” em Configurações do Ministério / Gerenciar Igrejas.
+- [ ] Abertura da Secretaria no contexto autorizado (Sede/Independente) e exibição da “Jornada da Secretaria”; sem acesso indevido onde não há permissão.
+- [ ] Ausência de erro de coluna (`permite_congregacao_vinculo_direto_sede` / `jornada_estrutura_organizada_em` / `jornadasecretariaprogresso`).
+- [ ] Conferência sem criar cadastros fictícios.
 
 ## Rollback
 
-Somente conforme plano aprovado. N?o improvisar `--fake`/corre??o manual sem diagn?stico.
+Somente conforme plano aprovado. Não improvisar `--fake`/correção manual sem diagnóstico.
