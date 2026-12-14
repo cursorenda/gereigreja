@@ -192,6 +192,7 @@ class IgrejaForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         # Pega a ministério passada pela view para filtrar igreja_superior
         ministerio = kwargs.pop('ministerio', None)
+        self.ministerio = ministerio
         # Pega a instância da igreja (se estiver editando)
         instance = kwargs.get('instance')
         super().__init__(*args, **kwargs)
@@ -247,7 +248,30 @@ class IgrejaForm(forms.ModelForm):
         if tipo_igreja in ['sede', 'independente']:
             if igreja_superior is not None:
                 cleaned_data['igreja_superior'] = None
-                # Opcional: self.add_error('igreja_superior', 'Igrejas Sede/Independente não têm Igreja Superior.')
+            igreja_superior = None
+
+        ministerio = getattr(self, 'ministerio', None)
+        if ministerio and tipo_igreja:
+            from configuracao.services_estrutura_igrejas import has_structural_change, validate_igreja_estrutura
+            instance = getattr(self, 'instance', None)
+            superior_id = igreja_superior.pk if igreja_superior else None
+            ministerio_id = ministerio.pk
+            mudou = has_structural_change(
+                instance=instance,
+                tipo_igreja=tipo_igreja,
+                igreja_superior_id=superior_id,
+                ministerio_id=ministerio_id,
+            )
+            if mudou:
+                issues = validate_igreja_estrutura(
+                    tipo_igreja=tipo_igreja,
+                    igreja_superior=igreja_superior,
+                    ministerio=ministerio,
+                    instance=instance,
+                    enforce=False,
+                )
+                for issue in issues:
+                    self.add_error(None, issue)
         return cleaned_data
 
     def save(self, commit=True):
@@ -528,7 +552,7 @@ class MinisterioEditForm(forms.ModelForm):
 
     class Meta:
         model = Ministerio
-        fields = ['logo', 'nome_fantasia', 'razao_social', 'cnpj', 'telefone', 'email', 'modelo_carta_recomendacao', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'estado']
+        fields = ['logo', 'nome_fantasia', 'razao_social', 'cnpj', 'telefone', 'email', 'modelo_carta_recomendacao', 'permite_congregacao_vinculo_direto_sede', 'cep', 'rua', 'numero', 'complemento', 'bairro', 'cidade', 'estado']
         widgets = {
             'nome_fantasia': forms.TextInput(attrs={'class': 'form-control'}),
             'razao_social': forms.TextInput(attrs={'class': 'form-control'}),
@@ -542,6 +566,7 @@ class MinisterioEditForm(forms.ModelForm):
             'bairro': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Opcional'}),
             'cidade': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Opcional'}),
             'logo': CustomClearableFileInput(attrs={'class': 'form-control form-control-sm', 'id': 'id_logo'}),
+            'permite_congregacao_vinculo_direto_sede': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
 
     def __init__(self, *args, **kwargs):
@@ -565,6 +590,17 @@ class MinisterioEditForm(forms.ModelForm):
 
         self.fields['modelo_carta_recomendacao'].choices = choices
         self.initial.setdefault('modelo_carta_recomendacao', valor_atual)
+
+    def clean(self):
+        cleaned_data = super().clean()
+        permite = cleaned_data.get('permite_congregacao_vinculo_direto_sede')
+        ministerio = self.instance if getattr(self, 'instance', None) and self.instance.pk else None
+        if ministerio and ministerio.permite_congregacao_vinculo_direto_sede and not permite:
+            from configuracao.services_estrutura_igrejas import validate_ministerio_pode_desativar_vinculo_direto_sede
+            erros = validate_ministerio_pode_desativar_vinculo_direto_sede(ministerio)
+            for erro in erros:
+                self.add_error('permite_congregacao_vinculo_direto_sede', erro)
+        return cleaned_data
 
 
 class MinisterioLogosForm(forms.ModelForm):
@@ -676,6 +712,7 @@ class IgrejaEditForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         ministerio = kwargs.pop('ministerio', None)
+        self.ministerio = ministerio
         super().__init__(*args, **kwargs)
 
         if ministerio:
@@ -728,7 +765,30 @@ class IgrejaEditForm(forms.ModelForm):
         if tipo_igreja in ['sede', 'independente']:
             if igreja_superior is not None:
                 cleaned_data['igreja_superior'] = None
-                # Opcional: self.add_error('igreja_superior', 'Igrejas Sede/Independente não têm Igreja Superior.')
+            igreja_superior = None
+
+        ministerio = getattr(self, 'ministerio', None)
+        if ministerio and tipo_igreja:
+            from configuracao.services_estrutura_igrejas import has_structural_change, validate_igreja_estrutura
+            instance = getattr(self, 'instance', None)
+            superior_id = igreja_superior.pk if igreja_superior else None
+            ministerio_id = ministerio.pk
+            mudou = has_structural_change(
+                instance=instance,
+                tipo_igreja=tipo_igreja,
+                igreja_superior_id=superior_id,
+                ministerio_id=ministerio_id,
+            )
+            if mudou:
+                issues = validate_igreja_estrutura(
+                    tipo_igreja=tipo_igreja,
+                    igreja_superior=igreja_superior,
+                    ministerio=ministerio,
+                    instance=instance,
+                    enforce=False,
+                )
+                for issue in issues:
+                    self.add_error(None, issue)
         return cleaned_data
 
     def save(self, commit=True):

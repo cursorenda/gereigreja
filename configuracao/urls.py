@@ -85,7 +85,10 @@ urlpatterns = [
     ),
     # Outras URLs que você possa ter (login, etc., podem estar no urls.py principal)
 
-    path('perfil/', views.meu_perfil, name='meu_perfil'),
+    # Jornadas (primeira meta)
+    path('jornadas/estrutura/', views.jornada_estrutura_igreja, name='jornada_estrutura_igreja'),
+
+        path('perfil/', views.meu_perfil, name='meu_perfil'),
     path('perfil/editar/', views.editar_meu_perfil, name='editar_meu_perfil'),
     path('perfil/<int:user_id>/', views.perfil_usuario, name='perfil_usuario'),
 
@@ -104,4 +107,3 @@ urlpatterns = [
 
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
-

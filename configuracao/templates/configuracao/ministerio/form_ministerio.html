@@ -121,6 +121,14 @@
                                         {% if form.modelo_carta_recomendacao.help_text %}<div class="form-text">{{ form.modelo_carta_recomendacao.help_text }}</div>{% endif %}
                                         {% if form.modelo_carta_recomendacao.errors %}<div class="invalid-feedback d-block">{{ form.modelo_carta_recomendacao.errors|striptags }}</div>{% endif %}
                                     </div>
+                                    <div class="col-12 mt-3">
+                                        <div class="form-check">
+                                            {{ form.permite_congregacao_vinculo_direto_sede }}
+                                            <label for="{{ form.permite_congregacao_vinculo_direto_sede.id_for_label }}" class="form-check-label">{{ form.permite_congregacao_vinculo_direto_sede.label }}</label>
+                                        </div>
+                                        {% if form.permite_congregacao_vinculo_direto_sede.help_text %}<div class="form-text">{{ form.permite_congregacao_vinculo_direto_sede.help_text }}</div>{% endif %}
+                                        {% if form.permite_congregacao_vinculo_direto_sede.errors %}<div class="invalid-feedback d-block">{{ form.permite_congregacao_vinculo_direto_sede.errors|striptags }}</div>{% endif %}
+                                    </div>
                                 </div>
                             </div>
                         </div>

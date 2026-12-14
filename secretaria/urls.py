@@ -41,6 +41,7 @@ urlpatterns = [
     path('pessoas/cadastrar-premium/', views.cadastro_premium_multietapas, name='cadastrar_membro_premium'),
     path('pessoas/<int:membro_id>/visualizar/', views.detalhe_membro, name='detalhe_membro'),
     path('pessoas/<int:membro_id>/editar/', views.editar_membro, name='editar_membro'),
+    path('pessoas/<int:membro_id>/jornada/conferir-ficha/', views.confirmar_ficha_jornada, name='confirmar_ficha_jornada'),
     path('pessoas/<int:membro_id>/alternar-status/', views.alternar_status_membro, name='alternar_status_membro'),
     path('pessoas/<int:membro_id>/ficha-impressao/', views.ficha_membro_impressao, name='ficha_membro_impressao'), # NOVA URL
     path('painel-lideranca-secretaria/', views.painel_lideranca_secretaria, name='painel_lideranca_secretaria'),

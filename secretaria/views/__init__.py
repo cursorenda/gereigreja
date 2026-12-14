@@ -33,6 +33,7 @@ from ._helpers import (  # noqa: F401
 from .membros import (  # noqa: F401
     lista_membros, detalhe_membro, imprimir_lista_membros, editar_membro,
     criar_membro, alternar_status_membro, ficha_membro_impressao,
+    confirmar_ficha_jornada,
 )
 from .visitantes import (  # noqa: F401
     lista_visitantes, buscar_visitantes, registrar_presenca_visitante_evento,

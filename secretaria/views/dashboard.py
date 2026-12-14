@@ -1098,6 +1098,35 @@ def dashboard(request):
         'pode_ver_alerta_assinatura': dashboard_visibility['alertas']['assinatura'],
     }
 
+
+    # Jornada da Secretaria (cartão por igreja em uso) - apenas Sede/Independente
+    jornada_secretaria = None
+    igrejas_permitidas_ctx = getattr(request, 'igrejas_permitidas', Igreja.objects.none())
+    igreja_ativa_js = request.igreja_ativa
+    tipo_ativa_js = (getattr(igreja_ativa_js, 'tipo_igreja', '') or '').lower() if igreja_ativa_js else ''
+    if igreja_ativa_js and tipo_ativa_js in ('sede', 'independente') and igrejas_permitidas_ctx.filter(pk=igreja_ativa_js.pk).exists():
+        try:
+            from secretaria.services_jornada_secretaria import get_progresso
+            from secretaria.utils import has_membro_edit_permission, has_membro_view_permission
+            igreja_js = request.igreja_ativa
+            progresso_js = get_progresso(igreja_js)
+            tem_pessoas = Membro.objects.filter(igreja=igreja_js).exists()
+            pode_cadastrar = has_membro_edit_permission(request.user)
+            pode_localizar = has_membro_view_permission(request.user)
+            jornada_secretaria = {
+                'igreja': igreja_js,
+                'tem_pessoas': tem_pessoas,
+                'pode_cadastrar': pode_cadastrar,
+                'pode_localizar': pode_localizar,
+                'progresso': progresso_js,
+                'conferida': bool(progresso_js and progresso_js.ficha_conferida_em),
+                'revisao_iniciada': bool(progresso_js and progresso_js.ficha_revisao_iniciada_em and not progresso_js.ficha_conferida_em),
+                'url_cadastrar': reverse('secretaria:cadastrar_membro_premium'),
+                'url_localizar': reverse('secretaria:lista_pessoas'),
+            }
+        except Exception:
+            jornada_secretaria = None
+    context['jornada_secretaria'] = jornada_secretaria
     igrejas_permitidas_ctx = getattr(request, 'igrejas_permitidas', Igreja.objects.none())
     if request.igreja_ativa and igrejas_permitidas_ctx.filter(pk=request.igreja_ativa.pk).exists():
         context['scope_label'] = f'Igreja: {request.igreja_ativa.nome_igreja}'
