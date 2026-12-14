@@ -151,58 +151,98 @@ let tipoBackupAtual = null;
 
 // Função para obter token CSRF
 function getCsrfToken() {
-    let token = '';
-    // Tenta pegar do cookie
     const name = 'csrftoken';
-    let cookieValue = null;
     if (document.cookie && document.cookie !== '') {
         const cookies = document.cookie.split(';');
         for (let i = 0; i < cookies.length; i++) {
             const cookie = cookies[i].trim();
             if (cookie.substring(0, name.length + 1) === (name + '=')) {
-                cookieValue = decodeURIComponent(cookie.substring(name.length + 1));
-                break;
+                return decodeURIComponent(cookie.substring(name.length + 1));
             }
         }
     }
-    return cookieValue || '';
+    return '';
+}
+
+function mensagemErroBackup(response, data, fallback) {
+    if (response && (response.redirected || response.status === 401 || (data && data.codigo === 'sessao_expirada'))) {
+        return 'Sess?o expirada. Fa?a login novamente para continuar.';
+    }
+    if (response && response.status === 403 || (data && data.codigo === 'acesso_negado')) {
+        return (data && data.erro) ? data.erro : 'Acesso negado. Esta opera??o ? restrita ao superusu?rio da plataforma.';
+    }
+    if (response && response.status >= 500) {
+        return 'Falha no servidor ao processar o backup. Tente novamente ou verifique os logs.';
+    }
+    return (data && data.erro) ? data.erro : fallback;
+}
+
+async function lerRespostaJson(response) {
+    const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
+    if (response.redirected) {
+        return { data: { codigo: 'sessao_expirada', erro: 'Sess?o expirada. Fa?a login novamente para continuar.' }, response: response };
+    }
+    if (!contentType.includes('application/json')) {
+        if (response.status === 401) return { data: { codigo: 'sessao_expirada' }, response: response };
+        if (response.status === 403) return { data: { codigo: 'acesso_negado' }, response: response };
+        return { data: { erro: 'Resposta inv?lida do servidor.' }, response: response };
+    }
+    try {
+        const data = await response.json();
+        return { data: data, response: response };
+    } catch (e) {
+        return { data: { erro: 'Resposta inv?lida do servidor.' }, response: response };
+    }
 }
 
 function iniciarBackup(tipo) {
-    if (confirm(`Iniciar backup do tipo ${tipo}? Esta operação pode levar alguns minutos.`)) {
+    if (confirm(`Iniciar backup do tipo ${tipo}? Esta opera??o pode levar alguns minutos.`)) {
         tipoBackupAtual = tipo;
         document.getElementById('progresso-container').style.display = 'block';
         document.getElementById('progresso-bar').style.width = '0%';
         document.getElementById('progresso-texto').innerText = '0%';
         document.getElementById('progresso-msg').innerText = `Iniciando backup do tipo: ${tipo}...`;
         
-        // Fazer request para iniciar backup
         fetch(`/backup/iniciar/${tipo}/`, {
             method: 'POST',
-            headers: {'X-CSRFToken': getCsrfToken()}
+            headers: {
+                'X-CSRFToken': getCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            redirect: 'follow'
         })
-        .then(r => r.json())
-        .then(data => {
-            if (data.erro) {
-                alert('Erro: ' + data.erro);
+        .then(lerRespostaJson)
+        .then(({response, data}) => {
+            if (!response.ok || !data || data.erro) {
+                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel iniciar o backup.'));
                 document.getElementById('progresso-container').style.display = 'none';
-            } else {
-                // Começar polling de progresso
-                monitorarProgresso();
+                return;
             }
+            monitorarProgresso();
         })
-        .catch(e => {
-            alert('Erro ao iniciar backup: ' + e);
+        .catch(() => {
+            alert('Falha no servidor ao iniciar o backup. Tente novamente.');
             document.getElementById('progresso-container').style.display = 'none';
         });
     }
 }
-
 function monitorarProgresso() {
     intervaloProgresso = setInterval(() => {
-        fetch('/backup/status/')
-            .then(r => r.json())
-            .then(data => {
+        fetch('/backup/status/', {
+            headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
+            credentials: 'same-origin',
+            redirect: 'follow'
+        })
+            .then(lerRespostaJson)
+            .then(({response, data}) => {
+                if (!response.ok || !data || data.erro) {
+                    clearInterval(intervaloProgresso);
+                    alert(mensagemErroBackup(response, data, 'N?o foi poss?vel consultar o status do backup.'));
+                    document.getElementById('progresso-container').style.display = 'none';
+                    return;
+                }
                 if (data.em_progresso) {
                     document.getElementById('progresso-bar').style.width = data.percentual + '%';
                     document.getElementById('progresso-texto').innerText = data.percentual + '%';
@@ -213,11 +253,10 @@ function monitorarProgresso() {
                             `${(data.tamanho_atual / 1024 / 1024).toFixed(1)} MB / ${(data.tamanho_total / 1024 / 1024).toFixed(1)} MB`;
                     }
                 } else {
-                    // Backup concluído
                     clearInterval(intervaloProgresso);
                     document.getElementById('progresso-bar').style.width = '100%';
                     document.getElementById('progresso-texto').innerText = '100%';
-                    document.getElementById('progresso-msg').innerText = 'Backup concluído com sucesso!';
+                    document.getElementById('progresso-msg').innerText = 'Backup conclu?do com sucesso!';
                     
                     setTimeout(() => {
                         document.getElementById('progresso-container').style.display = 'none';
@@ -225,16 +264,25 @@ function monitorarProgresso() {
                     }, 2000);
                 }
             })
-            .catch(e => console.error('Erro ao monitorar progresso:', e));
+            .catch(() => {
+                clearInterval(intervaloProgresso);
+                alert('Falha no servidor ao consultar o status do backup.');
+                document.getElementById('progresso-container').style.display = 'none';
+            });
     }, 1000);
 }
-
 function atualizarHistorico() {
     fetch('/backup/', {
-        headers: {'X-Requested-With': 'XMLHttpRequest'}
+        headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
+        credentials: 'same-origin',
+        redirect: 'follow'
     })
-        .then(r => r.json())
-        .then(data => {
+        .then(lerRespostaJson)
+        .then(({response, data}) => {
+            if (!response.ok || !data || data.erro) {
+                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel atualizar o hist?rico de backups.'));
+                return;
+            }
             const tbody = document.getElementById('backups-tbody');
             tbody.innerHTML = '';
             
@@ -268,28 +316,32 @@ function atualizarHistorico() {
                 tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">Nenhum backup realizado.</td></tr>';
             }
         })
-        .catch(e => console.error('Erro ao atualizar histórico:', e));
+        .catch(() => alert('Falha no servidor ao atualizar o hist?rico de backups.'));
 }
-
 function deletarBackup(id) {
     if (confirm('Tem certeza que deseja deletar este backup?')) {
         fetch(`/backup/deletar/${id}/`, {
             method: 'DELETE',
-            headers: {'X-CSRFToken': getCsrfToken()}
+            headers: {
+                'X-CSRFToken': getCsrfToken(),
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json'
+            },
+            credentials: 'same-origin',
+            redirect: 'follow'
         })
-        .then(r => r.json())
-        .then(data => {
-            if (data.sucesso) {
-                alert('Backup deletado com sucesso!');
-                atualizarHistorico();
-            } else {
-                alert('Erro ao deletar: ' + (data.erro || 'Desconhecido'));
+        .then(lerRespostaJson)
+        .then(({response, data}) => {
+            if (!response.ok || !data || data.erro) {
+                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel deletar o backup.'));
+                return;
             }
+            alert('Backup deletado com sucesso!');
+            atualizarHistorico();
         })
-        .catch(e => alert('Erro: ' + e));
+        .catch(() => alert('Falha no servidor ao deletar o backup.'));
     }
 }
-
 function formatarTamanho(bytes) {
     if (bytes === 0) return '0 B';
     const k = 1024;
