@@ -6,7 +6,7 @@ Esta vers?o consolida 3 commits locais ap?s `v1.16.1` (`da866cf`), ainda n?o pub
 
 ### 1. Funcionalidades
 
-- **Secretaria (cadastro de pessoas):** melhora o cadastro de pessoas e inicializa tipos padr?o de pessoa (`5434c10`).
+- **Secretaria (cadastro de pessoas e Recep??o):** melhora o cadastro de pessoas, o fluxo de Recep??o/visitantes e inicializa tipos padr?o de pessoa (`5434c10`).
 - **Contas/Onboarding (cadastro e login):** melhora o cadastro da igreja e a tela de login (`a560e66`).
 - **Da estrutura da igreja ? primeira ficha:** valida a estrutura das igrejas e orienta os primeiros passos na Secretaria (`8a3825f`).
   - O administrador confirma a estrutura em **Configura??es do Minist?rio > Gerenciar Igrejas** (entrada ?nica da meta ?Organize a estrutura da sua igreja?, sem atalho dessa meta no painel da Secretaria).

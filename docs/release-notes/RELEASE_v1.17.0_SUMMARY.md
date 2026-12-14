@@ -3,11 +3,12 @@
 - **Vers?o:** v1.17.0 (minor)
 - **Data de prepara??o:** 14/12/2026
 - **Status:** preparada localmente; **n?o publicada/n?o deployada**
-- **Base:** `master` ap?s `da866cf` (v1.16.1), incluindo 3 commits locais n?o publicados no origin/master no momento da prepara??o.
+- **Base:** `master` ap?s `da866cf` (v1.16.1), incluindo 5 commits na branch de release (3 de funcionalidade + prepara??o de release + ajuste de nomenclatura), n?o publicados no origin/master no momento da prepara??o.
+- **Escopo funcional:** cadastro de pessoas e Recep??o, cadastro da igreja e login, e Jornadas (Da estrutura da igreja ? primeira ficha).
 
 ## Commits no escopo
 
-1. `5434c10` ? feat(secretaria): melhora cadastro de pessoas e inicializa tipos padr?o
+1. `5434c10` ? feat(secretaria): melhora cadastro de pessoas e inicializa tipos padr?o (cadastro de pessoas e Recep??o)
 2. `a560e66` ? feat(contas): melhora o cadastro da igreja e a tela de login
 3. `8a3825f` ? feat(jornadas): valida estrutura das igrejas e guia a Secretaria
 

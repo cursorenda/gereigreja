@@ -4,9 +4,11 @@
 
 ## Resumo
 
-Release minor que re?ne 3 commits locais ap?s `v1.16.1` (`da866cf`), ainda n?o publicados no origin/master no momento da prepara??o:
+Release minor que re?ne 5 commits da branch de release ap?s `v1.16.1` (`da866cf`) (3 commits de funcionalidade + prepara??o de release + ajuste de nomenclatura), ainda n?o publicados no origin/master no momento da prepara??o.
 
-- `5434c10` ??" feat(secretaria): melhora cadastro de pessoas e inicializa tipos padr?o
+**Escopo funcional:** cadastro de pessoas e Recep??o, cadastro da igreja e login, e Jornadas (Da estrutura da igreja ? primeira ficha).
+
+- `5434c10` ??" feat(secretaria): melhora cadastro de pessoas e inicializa tipos padr?o (cadastro de pessoas e Recep??o)
 - `a560e66` ??" feat(contas): melhora o cadastro da igreja e a tela de login
 - `8a3825f` ??" feat(jornadas): valida estrutura das igrejas e guia a Secretaria
 

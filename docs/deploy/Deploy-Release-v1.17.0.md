@@ -6,7 +6,7 @@
 
 ## Objetivo
 
-Publicar v1.17.0 com: melhorias no cadastro de pessoas/tipos padr?o (Secretaria), melhorias no cadastro da igreja e login (Contas) e ?Da estrutura da igreja ? primeira ficha? (valida??o da estrutura em Configura??es do Minist?rio + Jornada da Secretaria).
+Publicar v1.17.0 com: melhorias no cadastro de pessoas/Recep??o e tipos padr?o (Secretaria), melhorias no cadastro da igreja e login (Contas) e ?Da estrutura da igreja ? primeira ficha? (valida??o da estrutura em Configura??es do Minist?rio + Jornada da Secretaria).
 
 ## Tipo de vers?o
 
