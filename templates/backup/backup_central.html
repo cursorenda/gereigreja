@@ -166,10 +166,10 @@ function getCsrfToken() {
 
 function mensagemErroBackup(response, data, fallback) {
     if (response && (response.redirected || response.status === 401 || (data && data.codigo === 'sessao_expirada'))) {
-        return 'Sess?o expirada. Fa?a login novamente para continuar.';
+        return 'Sessão expirada. Faça login novamente para continuar.';
     }
     if (response && response.status === 403 || (data && data.codigo === 'acesso_negado')) {
-        return (data && data.erro) ? data.erro : 'Acesso negado. Esta opera??o ? restrita ao superusu?rio da plataforma.';
+        return (data && data.erro) ? data.erro : 'Acesso negado. Esta operação é restrita ao superusuário da plataforma.';
     }
     if (response && response.status >= 500) {
         return 'Falha no servidor ao processar o backup. Tente novamente ou verifique os logs.';
@@ -180,23 +180,23 @@ function mensagemErroBackup(response, data, fallback) {
 async function lerRespostaJson(response) {
     const contentType = (response.headers.get('Content-Type') || '').toLowerCase();
     if (response.redirected) {
-        return { data: { codigo: 'sessao_expirada', erro: 'Sess?o expirada. Fa?a login novamente para continuar.' }, response: response };
+        return { data: { codigo: 'sessao_expirada', erro: 'Sessão expirada. Faça login novamente para continuar.' }, response: response };
     }
     if (!contentType.includes('application/json')) {
         if (response.status === 401) return { data: { codigo: 'sessao_expirada' }, response: response };
         if (response.status === 403) return { data: { codigo: 'acesso_negado' }, response: response };
-        return { data: { erro: 'Resposta inv?lida do servidor.' }, response: response };
+        return { data: { erro: 'Resposta inválida do servidor.' }, response: response };
     }
     try {
         const data = await response.json();
         return { data: data, response: response };
     } catch (e) {
-        return { data: { erro: 'Resposta inv?lida do servidor.' }, response: response };
+        return { data: { erro: 'Resposta inválida do servidor.' }, response: response };
     }
 }
 
 function iniciarBackup(tipo) {
-    if (confirm(`Iniciar backup do tipo ${tipo}? Esta opera??o pode levar alguns minutos.`)) {
+    if (confirm(`Iniciar backup do tipo ${tipo}? Esta operação pode levar alguns minutos.`)) {
         tipoBackupAtual = tipo;
         document.getElementById('progresso-container').style.display = 'block';
         document.getElementById('progresso-bar').style.width = '0%';

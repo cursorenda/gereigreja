@@ -32,21 +32,21 @@ def _is_ajax_request(request):
     return request.headers.get('X-Requested-With') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', '')
 
 
-def _backup_access_denied(request, message='Acesso negado. Esta opera??o ? restrita ao superusu?rio da plataforma.'):
+def _backup_access_denied(request, message='Acesso negado. Esta operação é restrita ao superusuário da plataforma.'):
     if _is_ajax_request(request):
         return JsonResponse({'erro': message, 'codigo': 'acesso_negado'}, status=403)
     return HttpResponseForbidden(message)
 
 
 def _backup_login_required(request):
-    message = 'Sess?o expirada. Fa?a login novamente para continuar.'
+    message = 'Sessão expirada. Faça login novamente para continuar.'
     if _is_ajax_request(request):
         return JsonResponse({'erro': message, 'codigo': 'sessao_expirada'}, status=401)
     return redirect(f"/admin/login/?next={request.get_full_path()}")
 
 
 def superuser_backup_required(view_func):
-    """Restringe backup global ao superusu?rio da plataforma (n?o inclui admin de minist?rio)."""
+    """Restringe backup global ao superusuário da plataforma (não inclui admin de ministério)."""
     @wraps(view_func)
     def _wrapped(request, *args, **kwargs):
         if not request.user.is_authenticated:

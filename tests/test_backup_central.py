@@ -60,6 +60,10 @@ class BackupCentralAutorizacaoTests(TestCase):
         self.assertIn('application/json', response.get('Content-Type', ''))
         data = response.json()
         self.assertEqual(data.get('codigo'), 'acesso_negado')
+        self.assertEqual(
+            data.get('erro'),
+            'Acesso negado. Esta operação é restrita ao superusuário da plataforma.',
+        )
 
     def test_staff_comum_contexto_valido_nao_pode_acoes_globais(self):
         self._login_staff_comum()
