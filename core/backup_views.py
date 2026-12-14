@@ -1,13 +1,14 @@
 from django.contrib import admin
 from django.urls import path
-from django.http import HttpResponse, FileResponse, JsonResponse
-from django.shortcuts import render
+from django.http import HttpResponse, FileResponse, JsonResponse, HttpResponseForbidden
+from django.shortcuts import render, redirect
 from django.contrib.admin.views.decorators import staff_member_required
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.core.management import call_command
 from django.core import serializers
 from django.apps import apps
+from functools import wraps
 from deploy.models import BackupHistorico
 from django.core.files.storage import default_storage
 
@@ -25,6 +26,35 @@ try:
     load_dotenv()
 except ImportError:
     pass
+
+
+def _is_ajax_request(request):
+    return request.headers.get('X-Requested-With') == 'XMLHttpRequest' or 'application/json' in request.headers.get('Accept', '')
+
+
+def _backup_access_denied(request, message='Acesso negado. Esta operação é restrita ao superusuário da plataforma.'):
+    if _is_ajax_request(request):
+        return JsonResponse({'erro': message, 'codigo': 'acesso_negado'}, status=403)
+    return HttpResponseForbidden(message)
+
+
+def _backup_login_required(request):
+    message = 'Sessão expirada. Faça login novamente para continuar.'
+    if _is_ajax_request(request):
+        return JsonResponse({'erro': message, 'codigo': 'sessao_expirada'}, status=401)
+    return redirect(f"/admin/login/?next={request.get_full_path()}")
+
+
+def superuser_backup_required(view_func):
+    """Restringe backup global ao superusuário da plataforma (não inclui admin de ministério)."""
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return _backup_login_required(request)
+        if not request.user.is_superuser:
+            return _backup_access_denied(request)
+        return view_func(request, *args, **kwargs)
+    return _wrapped
 
 
 def _rotacao_backups(dias_retencao=30):
@@ -187,7 +217,7 @@ def _adicionar_storage_ao_zip(zipf, storage, path=''):
     return total_arquivos
 
 # View para backup JSON (funciona em qualquer ambiente)
-@staff_member_required
+@superuser_backup_required
 def backup_json(request):
     """Backup usando Django dumpdata - funciona no servidor sem pg_dump"""
     try:
@@ -210,7 +240,7 @@ def backup_json(request):
 
 # View para backup SQL (apenas para ambiente local com pg_dump)
 # View para backup SQL (apenas para ambiente local com pg_dump)
-@staff_member_required
+@superuser_backup_required
 def backup_custom(request):
     """Backup usando pg_dump - apenas funciona localmente ou com pg_dump instalado"""
     try:
@@ -259,7 +289,7 @@ def backup_custom(request):
         return HttpResponse(f'Erro ao gerar backup: {e}<br><br>Use <a href="/backup/json/">Backup JSON</a> que funciona em qualquer ambiente.', status=500)
 
 # View para backup SQL
-@staff_member_required
+@superuser_backup_required
 def backup_sql(request):
     """Backup SQL usando pg_dump - apenas funciona localmente"""
     try:
@@ -307,7 +337,7 @@ def backup_sql(request):
         return HttpResponse(f'Erro ao gerar backup: {e}<br><br>Use <a href="/backup/json/">Backup JSON</a> que funciona em qualquer ambiente.', status=500)
 
 # View para backup de arquivos (media)
-@staff_member_required
+@superuser_backup_required
 def backup_arquivos(request):
     """Backup de todos os arquivos da pasta media (uploads, fotos, documentos)"""
     try:
@@ -352,7 +382,7 @@ def backup_arquivos(request):
 
 
 # Dashboard central de backups
-@staff_member_required
+@superuser_backup_required
 def backup_central(request):
     """Página central com todos os backups, histórico e barra de progresso."""
     try:
@@ -384,7 +414,7 @@ def backup_central(request):
         return HttpResponse(f'Erro ao listar backups: {e}', status=500)
 
 
-@staff_member_required
+@superuser_backup_required
 def backup_status(request):
     """API endpoint que retorna status de progresso do backup em andamento."""
     try:
@@ -431,7 +461,7 @@ def _limpar_progresso():
         pass
 
 
-@staff_member_required
+@superuser_backup_required
 def iniciar_backup(request, tipo):
     """Inicia backup do tipo especificado em thread separada."""
     if request.method != 'POST':
@@ -497,7 +527,7 @@ def iniciar_backup(request, tipo):
     return JsonResponse({'sucesso': True, 'mensagem': f'Backup {tipo} iniciado'})
 
 
-@staff_member_required
+@superuser_backup_required
 def deletar_backup(request, backup_id):
     """Deleta um backup e seu arquivo associado."""
     if request.method != 'DELETE':
@@ -521,7 +551,7 @@ def deletar_backup(request, backup_id):
         return JsonResponse({'erro': str(e)}, status=500)
 
 
-@staff_member_required
+@superuser_backup_required
 def download_backup(request, backup_id):
     """Download de um arquivo de backup."""
     try:
