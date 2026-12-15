@@ -57,6 +57,9 @@ Arquitetura técnica pertence às famílias técnicas.
 | [10-Fase-1-Completa.md](10-Fase-1-Completa.md) | Registro de conclusão de fase | Histórico da iniciativa; revisar para relatório/release |
 | [POLITICA_COMERCIAL_PLANOS_E_ROADMAP.md](POLITICA_COMERCIAL_PLANOS_E_ROADMAP.md) | Política comercial/roadmap de planos (decisões registradas + propostas + futuro) | Ativo como registro de produto; **não** é regra canônica de app/sistema nem altera código/planos |
 | [ANALISE_ONBOARDING_DELEGACAO_PASTORAL.md](ANALISE_ONBOARDING_DELEGACAO_PASTORAL.md) | Análise do primeiro acesso, delegação e responsabilidade pastoral | Análise (não canônica; sem mudança de código/permissão) |
+| [ESPECIFICACAO-ONBOARDING-IGREJA-INDEPENDENTE.md](ESPECIFICACAO-ONBOARDING-IGREJA-INDEPENDENTE.md) | Especificação da jornada de cadastro/onboarding de Igreja Independente (varredura 46 achados) | Especificação (documentação; sem implementação) |
+| [VARREDURA-ONBOARDING-SEDE.md](VARREDURA-ONBOARDING-SEDE.md) | Varredura do cadastro e primeiro acesso como Sede (compara??o com Independente) | Diagn?stico (documenta??o; sem implementa??o) |
+| [VARREDURA-ONBOARDING-REDE.md](VARREDURA-ONBOARDING-REDE.md) | Varredura da experi?ncia de Rede (Sede + congrega??o, contexto, limites) | Diagn?stico (documenta??o; sem implementa??o) |
 
 ## Estado real da pasta
 

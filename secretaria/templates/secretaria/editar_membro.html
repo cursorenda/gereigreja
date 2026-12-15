@@ -129,9 +129,38 @@
         </div>
     </section>
 
+    {% if jornada_ficha and jornada_ficha.mesma_igreja %}
+    <div class="card mb-3 border-{% if jornada_ficha.conferida %}success{% else %}warning{% endif %}">
+        <div class="card-body py-3">
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2">
+                <div>
+                    <strong><i class="fas fa-clipboard-check me-1"></i> Jornada da Secretaria</strong>
+                    <div class="small text-muted">
+                        {% if jornada_ficha.conferida %}
+                            Ficha conferida para a igreja em uso. Esta etapa já foi registrada.
+                        {% else %}
+                            Revisão iniciada ao abrir esta ficha. Confirme somente quando terminar a conferência.
+                        {% endif %}
+                    </div>
+                </div>
+                <div>
+                    {% if jornada_ficha.conferida %}
+                        <span class="badge bg-success">Conferida</span>
+                    {% elif jornada_ficha.pode_confirmar %}
+                        <form method="post" action="{{ jornada_ficha.confirm_url }}" class="m-0">
+                            {% csrf_token %}
+                            <button type="submit" class="btn btn-success btn-sm">Conferi a ficha</button>
+                        </form>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% elif jornada_ficha and not jornada_ficha.mesma_igreja %}
+    <div class="alert alert-warning py-2 mb-3">Esta ficha não pertence à igreja ativa. Selecione a igreja correta para confirmar a Jornada da Secretaria.</div>
+    {% endif %}
 
-
-    <!-- Barra de Navegação entre Pessoas (Seletor Moderno) -->
+    <!-- Barra de Navega��ǜo entre Pessoas (Seletor Moderno) -->ção entre Pessoas (Seletor Moderno) -->
     <div class="card mb-3">
         <div class="card-body py-2">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">

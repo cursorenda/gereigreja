@@ -1,6 +1,6 @@
-"""
+﻿"""
 secretaria/views/membros.py
-Views de listagem, detalhe, edição, criação, status e ficha dos membros.
+Views de listagem, detalhe, ediÃ§Ã£o, criaÃ§Ã£o, status e ficha dos membros.
 """
 import logging
 from datetime import datetime
@@ -12,11 +12,13 @@ from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Q
+from django.core.exceptions import PermissionDenied
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import get_random_string
+from django.views.decorators.http import require_POST
 
 from configuracao.models import Igreja, PerfilUsuario
 from configuracao.services_assinatura import contar_pessoas_ativas, ministerio_pode_adicionar_pessoa_ativa, obter_limite_pessoas_ativas
@@ -33,6 +35,7 @@ from secretaria.utils import (
     get_allowed_churches_for_membros,
     is_admin_org,
     has_membro_edit_permission,
+    has_membro_view_permission,
     filter_people_by_name_or_nickname,
     serializar_versao_pessoa,
 )
@@ -67,7 +70,7 @@ def lista_membros(request):  # noqa: E302
     if query:
         membros_queryset = filter_people_by_name_or_nickname(membros_queryset, query)
 
-    # Filtro GET de igreja na página (só se nenhuma igreja ativa globalmente)
+    # Filtro GET de igreja na pÃ¡gina (sÃ³ se nenhuma igreja ativa globalmente)
     igreja_id_get = request.GET.get('igreja')
     if igreja_id_get and not request.igreja_ativa:
         if allowed_churches.filter(pk=igreja_id_get).exists():
@@ -77,20 +80,20 @@ def lista_membros(request):  # noqa: E302
     status_pendentes_qs = StatusPessoa.objects.filter(
         nome__iexact="Pendente"
     ) | StatusPessoa.objects.filter(
-        nome__iexact="Aguardando aprovação"
+        nome__iexact="Aguardando aprovaÃ§Ã£o"
     )
     status_pessoa = StatusPessoa.objects.filter(
-        nome__in=["Ativo", "Desligado", "Em Disciplina", "Inativo", "Pendente", "Aguardando aprovação"]
+        nome__in=["Ativo", "Desligado", "Em Disciplina", "Inativo", "Pendente", "Aguardando aprovaÃ§Ã£o"]
     ).order_by('nome')
 
-    # Filtros extras - tipos, status, gênero
+    # Filtros extras - tipos, status, gÃªnero
     tipo_id = request.GET.get('tipo')
     if tipo_id and tipo_id.isdigit():
         membros_queryset = membros_queryset.filter(tipo_pessoa_id=tipo_id)
     status_id = request.GET.get('status')
     if status_id and status_id.isdigit():
         membros_queryset = membros_queryset.filter(status_pessoa_id=status_id)
-    # Filtro rápido para status pendente
+    # Filtro rÃ¡pido para status pendente
     if request.GET.get('pendentes') == '1':
         membros_queryset = membros_queryset.filter(status_pessoa__in=status_pendentes_qs)
     genero = request.GET.get('genero')
@@ -103,7 +106,7 @@ def lista_membros(request):  # noqa: E302
         membros_queryset = membros_queryset.filter(tags__in=tag_ids).distinct()
     todas_tags = Tag.objects.all().order_by('nome')
 
-    # Ordenação clicável
+    # OrdenaÃ§Ã£o clicÃ¡vel
     ORDEM_CAMPOS = {
         'nome': 'nome',
         'data_nascimento': 'nascimento',
@@ -124,7 +127,7 @@ def lista_membros(request):  # noqa: E302
 
     membros_queryset = membros_queryset.select_related('igreja', 'tipo_pessoa', 'status_pessoa').order_by(order_field)
 
-    # Paginação
+    # PaginaÃ§Ã£o
     page = request.GET.get('page', 1)
     paginator = Paginator(membros_queryset, 25)
     try:
@@ -181,9 +184,9 @@ def detalhe_membro(request, membro_id):
         if contexto and contexto.tipo in {'pastor-local', 'secretario-local'}:
             allowed_churches = allowed_churches.filter(pk=contexto.igreja_id)
     membro = get_object_or_404(Membro, pk=membro_id, igreja__in=allowed_churches)
-    # Impede visualização se o membro não pertence à igreja ativa
+    # Impede visualizaÃ§Ã£o se o membro nÃ£o pertence Ã  igreja ativa
     if request.igreja_ativa and membro.igreja != request.igreja_ativa:
-        messages.warning(request, "O membro selecionado não pertence à igreja ativa atual.")
+        messages.warning(request, "O membro selecionado nÃ£o pertence Ã  igreja ativa atual.")
         return redirect('secretaria:lista_pessoas')
 
     tags = membro.tags.all()
@@ -203,14 +206,14 @@ def detalhe_membro(request, membro_id):
     except Exception as e:
         print(f"[DEBUG _get_navigation_context] igreja_ativa exception: {e}")
 
-    # Aprovação manual
+    # AprovaÃ§Ã£o manual
     if request.method == 'POST' and pode_aprovar and membro.status_pessoa.nome == 'Pendente' and request.POST.get('aprovar_membro') == '1':
         status_ativo = StatusPessoa.objects.filter(nome__iexact='Ativo').first()
         if status_ativo:
             if not ministerio_pode_adicionar_pessoa_ativa(ministerio):
                 limite = obter_limite_pessoas_ativas(ministerio)
                 total_ativos = contar_pessoas_ativas(ministerio)
-                messages.error(request, f'Limite de pessoas ativas do plano atingido ({total_ativos}/{limite}). Faça upgrade para aprovar mais pessoas.')
+                messages.error(request, f'Limite de pessoas ativas do plano atingido ({total_ativos}/{limite}). FaÃ§a upgrade para aprovar mais pessoas.')
                 return redirect('secretaria:detalhe_membro', membro_id=membro.pk)
             membro.status_pessoa = status_ativo
             salvar_pessoa_com_capacidade(membro, user=request.user)
@@ -244,7 +247,7 @@ def detalhe_membro(request, membro_id):
 @login_required
 @page_access_required('secretaria_pessoas', navegacional=False)
 def imprimir_lista_membros(request):
-    """View para impressão da lista de membros com filtros aplicados."""
+    """View para impressÃ£o da lista de membros com filtros aplicados."""
     ministerio = get_ministerio_or_error(request)
     allowed_churches = getattr(request, 'igrejas_permitidas', None)
     if allowed_churches is None:
@@ -309,21 +312,21 @@ def imprimir_lista_membros(request):
         if status:
             filtros_aplicados.append(f"Status: {status.nome}")
     if genero:
-        filtros_aplicados.append(f"Gênero: {genero}")
+        filtros_aplicados.append(f"GÃªnero: {genero}")
     if tag_ids:
         tags = Tag.objects.filter(pk__in=tag_ids)
         filtros_aplicados.append(f"Tags: {', '.join([t.nome for t in tags])}")
     ordem_nomes = {
         'nome': 'Nome',
         'data_nascimento': 'Data de Nascimento',
-        'genero': 'Gênero',
+        'genero': 'GÃªnero',
         'tipo': 'Tipo',
         'status': 'Status',
         'igreja': 'Igreja',
     }
     ordem_legivel = ordem_nomes.get(order_by, 'Nome')
     direcao_legivel = 'Crescente' if order_dir == 'asc' else 'Decrescente'
-    filtros_aplicados.append(f"Ordenação: {ordem_legivel} ({direcao_legivel})")
+    filtros_aplicados.append(f"OrdenaÃ§Ã£o: {ordem_legivel} ({direcao_legivel})")
 
     context = {
         'membros': membros,
@@ -351,7 +354,7 @@ def _editar_membro(request, membro_id):
     allowed_churches = get_allowed_churches_for_membros(request.user)
     membros = Membro.objects.all()
     if request.method == 'POST' and 'submit_membro_form' in request.POST:
-        # Refetch bloqueado antes de instanciar o form ou comparar a versão.
+        # Refetch bloqueado antes de instanciar o form ou comparar a versÃ£o.
         bloquear_ministerio_capacidade(pk=ministerio.pk)
         membros = membros.select_for_update(of=('self',))
     membro = get_object_or_404(membros, pk=membro_id, igreja__in=allowed_churches)
@@ -361,7 +364,7 @@ def _editar_membro(request, membro_id):
     original_grau = membro.grau_eclesiastico
     versao_pessoa = serializar_versao_pessoa(membro.atualizado_em)
     if request.igreja_ativa and membro.igreja != request.igreja_ativa:
-        messages.warning(request, "O membro selecionado não pertence à igreja ativa atual.")
+        messages.warning(request, "O membro selecionado nÃ£o pertence Ã  igreja ativa atual.")
         return redirect('secretaria:lista_pessoas')
 
     user_associado = User.objects.filter(email__iexact=membro.email, perfil__ministerio=ministerio).first()
@@ -394,7 +397,7 @@ def _editar_membro(request, membro_id):
                 try:
                     membro_editado = form.save(commit=False)
                     if not is_admin_org(request.user) and not allowed_churches.filter(pk=membro_editado.igreja_id).exists():
-                        messages.error(request, "Erro: Igreja selecionada inválida para sua permissão.")
+                        messages.error(request, "Erro: Igreja selecionada invÃ¡lida para sua permissÃ£o.")
                     else:
                         critical_changed = (
                             membro_editado.tipo_pessoa_id != original_tipo_id or
@@ -460,8 +463,8 @@ def _editar_membro(request, membro_id):
                             else:
                                 return redirect('secretaria:lista_membros')
                 except Exception as e:
-                    logger.exception(f"Erro ao salvar edição do membro {membro_id} para ministério {ministerio.id}")
-                    messages.error(request, f"Ocorreu um erro ao salvar as alterações: {e}")
+                    logger.exception(f"Erro ao salvar ediÃ§Ã£o do membro {membro_id} para ministÃ©rio {ministerio.id}")
+                    messages.error(request, f"Ocorreu um erro ao salvar as alteraÃ§Ãµes: {e}")
             else:
                 messages.error(request, "Erro ao atualizar membro. Verifique os campos.")
 
@@ -479,7 +482,7 @@ def _editar_membro(request, membro_id):
                                 first_name=membro.nome,
                                 last_name=membro.apelido or '',
                             )
-                            messages.info(request, "Nova conta de usuário criada. O usuário precisará usar a função 'Esqueci a senha' para definir sua primeira senha.")
+                            messages.info(request, "Nova conta de usuÃ¡rio criada. O usuÃ¡rio precisarÃ¡ usar a funÃ§Ã£o 'Esqueci a senha' para definir sua primeira senha.")
 
                         user_associado.is_active = user_management_form.cleaned_data['is_active']
                         user_associado.is_staff = user_management_form.cleaned_data['is_staff']
@@ -498,18 +501,18 @@ def _editar_membro(request, membro_id):
                         perfil_associado.ministerio = ministerio
                         perfil_associado.save()
 
-                    messages.success(request, f"Acesso do usuário {user_associado.username} atualizado com sucesso!")
+                    messages.success(request, f"Acesso do usuÃ¡rio {user_associado.username} atualizado com sucesso!")
                     redirect_url = reverse('secretaria:editar_membro', args=[membro_id]) + '?tab=acesso-sistema'
                     return redirect(redirect_url)
                 except Exception as e:
-                    logger.exception(f"Erro ao gerenciar acesso do usuário para membro {membro_id}: {e}")
-                    messages.error(request, f"Erro ao gerenciar acesso do usuário: {e}")
+                    logger.exception(f"Erro ao gerenciar acesso do usuÃ¡rio para membro {membro_id}: {e}")
+                    messages.error(request, f"Erro ao gerenciar acesso do usuÃ¡rio: {e}")
                 form = MembroForm(
                     instance=membro, ministerio=ministerio, user=request.user,
                     allowed_churches=allowed_churches, igreja_inicial=membro.igreja,
                 )
             else:
-                messages.error(request, "Erro ao gerenciar acesso do usuário. Verifique os campos.")
+                messages.error(request, "Erro ao gerenciar acesso do usuÃ¡rio. Verifique os campos.")
                 form = MembroForm(
                     instance=membro, ministerio=ministerio, user=request.user,
                     allowed_churches=allowed_churches, igreja_inicial=membro.igreja,
@@ -556,7 +559,7 @@ def _editar_membro(request, membro_id):
             break
 
     for h in historico_status_membro:
-        pass  # Bloco mantido para evitar erro de indentação
+        pass  # Bloco mantido para evitar erro de indentaÃ§Ã£o
 
     acompanhamentos_visita = membro.acompanhamentos_visita.all()
     filtro_tipo = request.GET.get('filtro_tipo', '').strip()
@@ -568,10 +571,36 @@ def _editar_membro(request, membro_id):
             filtro_data_dt = datetime.strptime(filtro_data, '%Y-%m-%d').date()
             acompanhamentos_visita = acompanhamentos_visita.filter(data__date=filtro_data_dt)
         except ValueError:
-            logger.debug('editar_membro: filtro_data inválido recebido: %s', filtro_data)
+            logger.debug('editar_membro: filtro_data invÃ¡lido recebido: %s', filtro_data)
 
     cargos_historico = MembroCargo.objects.filter(membro=membro).select_related('cargo').order_by('-data_inicio')
     nav_context = _get_navigation_context(membro_id, request.igreja_ativa)
+
+    # Jornada da Secretaria: abrir ficha inicia revisão (somente contexto válido, Sede/Independente)
+    jornada_ficha = None
+    try:
+        igreja_ativa = getattr(request, 'igreja_ativa', None)
+        tipo_ativa = (getattr(igreja_ativa, 'tipo_igreja', '') or '').lower() if igreja_ativa else ''
+        igreja_ativa_sede_ou_indep = tipo_ativa in ('sede', 'independente')
+        if igreja_ativa and igreja_ativa_sede_ou_indep and membro.igreja_id == igreja_ativa.id and request.method == 'GET':
+            from secretaria.services_jornada_secretaria import iniciar_revisao_ficha, get_progresso
+            iniciar_revisao_ficha(igreja=igreja_ativa, membro=membro, user=request.user)
+        if igreja_ativa and igreja_ativa_sede_ou_indep and membro.igreja_id == igreja_ativa.id:
+            from secretaria.services_jornada_secretaria import get_progresso
+            progresso_js = get_progresso(igreja_ativa)
+            jornada_ficha = {
+                'progresso': progresso_js,
+                'pode_confirmar': has_membro_view_permission(request.user) and not (progresso_js and progresso_js.ficha_conferida_em),
+                'conferida': bool(progresso_js and progresso_js.ficha_conferida_em),
+                'confirm_url': reverse('secretaria:confirmar_ficha_jornada', args=[membro.pk]),
+                'mesma_igreja': True,
+            }
+        elif getattr(request, 'igreja_ativa', None):
+            if membro.igreja_id != getattr(igreja_ativa, 'id', None):
+                jornada_ficha = {'mesma_igreja': False}
+            # mesma igreja mas não Sede/Independente: não exibe jornada
+    except Exception:
+        jornada_ficha = None
 
     context = {
         'form': form,
@@ -589,6 +618,7 @@ def _editar_membro(request, membro_id):
         'historico_status_membro': historico_status_membro,
         'ultima_data_mudanca_tipo': ultima_data_mudanca_tipo,
         'ultima_data_mudanca_status': ultima_data_mudanca_status,
+        'jornada_ficha': jornada_ficha,
     }
     context.update(nav_context)
     return render(request, 'secretaria/editar_membro.html', context)
@@ -602,7 +632,7 @@ def criar_membro(request):  # noqa: E302
     igreja_inicial_para_form = None
 
     if not is_admin_org(request.user) and not allowed_churches.exists():
-        messages.error(request, "Você não tem permissão para adicionar membros ou não está associado a nenhuma igreja específica.")
+        messages.error(request, "VocÃª nÃ£o tem permissÃ£o para adicionar membros ou nÃ£o estÃ¡ associado a nenhuma igreja especÃ­fica.")
         return redirect('secretaria:lista_membros')
 
     if request.method == 'POST':
@@ -617,7 +647,7 @@ def criar_membro(request):  # noqa: E302
             try:
                 novo_membro = form.save(commit=False)
                 if not is_admin_org(request.user) and not allowed_churches.filter(pk=novo_membro.igreja_id).exists():
-                    messages.error(request, "Erro: Igreja selecionada inválida para sua permissão.")
+                    messages.error(request, "Erro: Igreja selecionada invÃ¡lida para sua permissÃ£o.")
                 else:
                     status_destino_nome = getattr(getattr(novo_membro, 'status_pessoa', None), 'nome', '').strip().lower()
                     if status_destino_nome == 'ativo' and not ministerio_pode_adicionar_pessoa_ativa(ministerio):
@@ -625,7 +655,7 @@ def criar_membro(request):  # noqa: E302
                         total_ativos = contar_pessoas_ativas(ministerio)
                         messages.error(
                             request,
-                            f'Limite de pessoas ativas do plano atingido ({total_ativos}/{limite}). Faça upgrade para cadastrar mais pessoas ativas.'
+                            f'Limite de pessoas ativas do plano atingido ({total_ativos}/{limite}). FaÃ§a upgrade para cadastrar mais pessoas ativas.'
                         )
                         return render(
                             request,
@@ -659,7 +689,7 @@ def criar_membro(request):  # noqa: E302
                     else:
                         return redirect('secretaria:lista_membros')
             except Exception as e:
-                logger.exception(f"Erro ao salvar novo membro para ministério {ministerio.id}")
+                logger.exception(f"Erro ao salvar novo membro para ministÃ©rio {ministerio.id}")
                 messages.error(request, f"Ocorreu um erro ao salvar o membro: {e}")
         else:
             messages.error(request, "Erro ao cadastrar membro. Verifique os campos.")
@@ -703,23 +733,23 @@ def alternar_status_membro(request, membro_id):  # noqa: E302
                 status_inativo_novo = StatusPessoa.objects.get(nome__iexact=NOME_STATUSPESSOA_INATIVO)
                 if membro.status_pessoa and membro.status_pessoa.nome.lower() == 'ativo':
                     membro.status_pessoa = status_inativo_novo
-                    acao = "inativado (para relatórios)"
+                    acao = "inativado (para relatÃ³rios)"
                 else:
                     membro.status_pessoa = status_ativo_novo
-                    acao = "ativado (para relatórios)"
+                    acao = "ativado (para relatÃ³rios)"
                 salvar_pessoa_com_capacidade(membro, update_fields=['status_pessoa'], user=request.user)
             messages.success(request, f'Membro "{membro.nome}" foi {acao} com sucesso.')
 
         except StatusPessoa.DoesNotExist:
-            messages.error(request, f"Erro: Os status '{NOME_STATUSPESSOA_ATIVO}' ou '{NOME_STATUSPESSOA_INATIVO}' não foram encontrados no cadastro de Status de Pessoa. Verifique os nomes e o cadastro.")
+            messages.error(request, f"Erro: Os status '{NOME_STATUSPESSOA_ATIVO}' ou '{NOME_STATUSPESSOA_INATIVO}' nÃ£o foram encontrados no cadastro de Status de Pessoa. Verifique os nomes e o cadastro.")
         except ValidationError as exc:
             messages.error(request, ' '.join(exc.messages))
         except Exception as e:
-            logger.exception(f"Erro ao alternar status do membro {membro_id} para ministério {ministerio.id}")
+            logger.exception(f"Erro ao alternar status do membro {membro_id} para ministÃ©rio {ministerio.id}")
             messages.error(request, f"Ocorreu um erro ao alternar o status do membro: {e}")
         return redirect('secretaria:lista_membros')
     else:
-        messages.error(request, "Ação inválida.")
+        messages.error(request, "AÃ§Ã£o invÃ¡lida.")
         return redirect('secretaria:lista_membros')
 
 
@@ -752,3 +782,33 @@ def ficha_membro_impressao(request, membro_id):  # noqa: E302
         'titulo_pagina': f"Ficha Cadastral - {membro.nome}",
     }
     return render(request, 'secretaria/membro/ficha_membro_impressao.html', context)
+
+@login_required
+@page_access_required('secretaria_pessoas')
+@require_POST
+def confirmar_ficha_jornada(request, membro_id):
+    """Confirma revisão da ficha (Jornada da Secretaria). Só conta no POST explícito."""
+    ministerio = get_ministerio_or_error(request)
+    allowed_churches = get_allowed_churches_for_membros(request.user)
+    membro = get_object_or_404(Membro, pk=membro_id, igreja__in=allowed_churches)
+
+    igreja_ativa = getattr(request, 'igreja_ativa', None)
+    tipo_ativa = (getattr(igreja_ativa, 'tipo_igreja', '') or '').lower() if igreja_ativa else ''
+    if not igreja_ativa or membro.igreja_id != igreja_ativa.id:
+        messages.error(request, 'Selecione a igreja correta antes de confirmar a ficha.')
+        return redirect('secretaria:editar_membro', membro_id=membro.pk)
+    if tipo_ativa not in ('sede', 'independente'):
+        messages.error(request, 'A Jornada da Secretaria está disponível apenas para Sede ou Independente.')
+        return redirect('secretaria:editar_membro', membro_id=membro.pk)
+
+    # valida permissão de visualização/atuação no contexto (mesma base do destino da ficha)
+    if not has_membro_view_permission(request.user):
+        raise PermissionDenied('Você não tem permissão para confirmar esta ficha.')
+
+    from secretaria.services_jornada_secretaria import confirmar_ficha
+    _, erro = confirmar_ficha(igreja=igreja_ativa, membro=membro, user=request.user)
+    if erro:
+        messages.error(request, erro)
+    else:
+        messages.success(request, 'Ficha conferida. Esta etapa foi registrada para a igreja em uso.')
+    return redirect('secretaria:editar_membro', membro_id=membro.pk)

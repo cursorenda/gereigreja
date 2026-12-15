@@ -18,18 +18,21 @@ def _url_absoluta(url):
 
 
 @register.simple_tag
-def sistema_imagem_url(tipo, variacao='original', fallback_path=''):
+def sistema_imagem_url(tipo, variacao='original', fallback_path='', descricao=''):
     """Retorna a URL da imagem ativa da galeria para tipo/variacao.
 
     Se não houver imagem ativa, usa o fallback_path (caminho static relativo)
     quando informado.
     """
     try:
-        imagem = SistemaImagem.objects.filter(
-            tipo=tipo,
-            variacao=variacao,
-            ativo=True,
-        ).order_by('-data_upload').first()
+        filtros = {
+            'tipo': tipo,
+            'variacao': variacao,
+            'ativo': True,
+        }
+        if descricao:
+            filtros['descricao'] = descricao
+        imagem = SistemaImagem.objects.filter(**filtros).order_by('-data_upload').first()
 
         if imagem and imagem.imagem:
             return imagem.imagem.url

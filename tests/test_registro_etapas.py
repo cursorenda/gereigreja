@@ -54,12 +54,12 @@ class RegistroEtapasTemplateTests(TestCase):
         parser = RegistrationParser(response.content.decode())
         self.assertEqual(parser.steps, {
             '0': ['primeiro_nome', 'ultimo_nome', 'email', 'senha', 'confirmar_senha'],
-            '1': ['nome_fantasia_org'],
-            '2': ['nome_igreja', 'tipo_igreja', 'estado_igreja', 'cidade_igreja', 'aceito_termos'],
+            '1': ['tipo_igreja', 'nome_igreja', 'nome_fantasia_org'],
+            '2': ['estado_igreja', 'cidade_igreja', 'aceito_termos'],
         })
         self.assertEqual(len(parser.forms), 1)
         self.assertEqual(parser.forms[0]['method'], 'post')
-        # Sem action: o navegador envia à URL atual, incluindo a query de origem.
+        # Sem action: o navegador envia ? URL atual, incluindo a query de origem.
         self.assertNotIn('action', parser.forms[0])
         self.assertTrue(any(item.get('name') == 'csrfmiddlewaretoken' for item in parser.inputs))
         self.assertEqual(sum(item.get('type') == 'submit' for item in parser.buttons), 1)
@@ -172,7 +172,7 @@ const { chromium } = require(process.env.GEREIGREJA_PLAYWRIGHT_MODULE);
         await page.locator('#registration-next').click();
         assert.equal(await current(), '0');
         assert.equal(await page.locator(':focus').getAttribute('name'), 'primeiro_nome');
-        for (const [name, value] of Object.entries({primeiro_nome:'João', ultimo_nome:'Silva', email:'joao@example.com', senha:'Forte!Cadastro973$', confirmar_senha:'Diferente'})) {
+        for (const [name, value] of Object.entries({primeiro_nome:'Jo?o', ultimo_nome:'Silva', email:'joao@example.com', senha:'Forte!Cadastro973$', confirmar_senha:'Diferente'})) {
             await page.locator('[name="' + name + '"]').fill(value);
         }
         await page.locator('#registration-next').click();
@@ -180,10 +180,9 @@ const { chromium } = require(process.env.GEREIGREJA_PLAYWRIGHT_MODULE);
         assert.equal(await page.locator(':focus').getAttribute('name'), 'confirmar_senha');
         await page.locator('[name="confirmar_senha"]').fill('Forte!Cadastro973$');
         await page.locator('[name="confirmar_senha"]').press('Enter');
-        assert.equal(await current(), '1');
-        assert.equal(await page.locator(':focus').textContent(), 'Seu Ministério');
+        assert.equal(await current(), '1');        assert.equal(await page.locator(':focus').textContent(), 'Sua igreja');
         await page.keyboard.press('Tab');
-        assert.equal(await page.locator(':focus').getAttribute('name'), 'nome_fantasia_org');
+        assert.equal(await page.locator(':focus').getAttribute('name'), 'tipo_igreja');
         assert.notEqual(await page.locator(':focus').evaluate(el => getComputedStyle(el).outlineStyle), 'none');
         await page.locator('#registration-back').click();
         assert.equal(await page.locator('[name="email"]').inputValue(), 'joao@example.com');
@@ -191,21 +190,20 @@ const { chromium } = require(process.env.GEREIGREJA_PLAYWRIGHT_MODULE);
         await page.locator('#registration-next').click();
         await page.locator('#registration-next').click();
         assert.equal(await current(), '1');
-        await page.locator('[name="nome_fantasia_org"]').fill('Ministério Vida');
+        await page.locator('[name="tipo_igreja"]').selectOption('independente');
+        await page.locator('[name="nome_igreja"]').fill('Comunidade Esperan?a');
         await page.locator('#registration-next').click();
         assert.equal(await current(), '2');
         assert.equal(posts, 0);
-        await page.locator('[name="nome_igreja"]').fill('Comunidade Esperança');
-        await page.locator('[name="tipo_igreja"]').selectOption('independente');
         await page.locator('[name="estado_igreja"]').selectOption('SP');
-        await page.locator('[name="cidade_igreja"]').fill('São Paulo');
+        await page.locator('[name="cidade_igreja"]').fill('S?o Paulo');
         await page.locator('#registration-submit').click();
         assert.equal(posts, 0);
         assert.equal(await page.locator(':focus').getAttribute('name'), 'aceito_termos');
         await page.locator('[name="aceito_termos"]').check();
         await page.locator('#registration-back').click();
         await page.locator('#registration-next').click();
-        assert.equal(await page.locator('[name="cidade_igreja"]').inputValue(), 'São Paulo');
+        assert.equal(await page.locator('[name="cidade_igreja"]').inputValue(), 'S?o Paulo');
         assert.equal(await page.locator('[name="aceito_termos"]').isChecked(), true);
         for (const width of [1280, 390, 320]) {
             await page.setViewportSize({width, height: 1000});
@@ -221,7 +219,7 @@ const { chromium } = require(process.env.GEREIGREJA_PLAYWRIGHT_MODULE);
                 await page.screenshot({path:path.join(process.env.GEREIGREJA_REGISTRO_CAPTURES, 'mobile-igreja.png'), fullPage:true});
             }
         }
-        // Dois pedidos de envio no mesmo ciclo: só o primeiro pode navegar.
+        // Dois pedidos de envio no mesmo ciclo: s? o primeiro pode navegar.
         await Promise.all([
             page.waitForResponse(response => response.request().method() === 'POST'),
             page.locator('form').evaluate(form => { form.requestSubmit(); form.requestSubmit(); }),
@@ -230,8 +228,9 @@ const { chromium } = require(process.env.GEREIGREJA_PLAYWRIGHT_MODULE);
         assert.equal(posts, 1);
         assert.equal(postUrl.searchParams.get('origem'), 'campanha-premium');
         assert.ok(payload.get('csrfmiddlewaretoken'));
-        assert.equal(payload.get('nome_fantasia_org'), 'Ministério Vida');
-        assert.equal(payload.get('nome_igreja'), 'Comunidade Esperança');
+        assert.equal(payload.get('nome_fantasia_org'), 'Comunidade Esperan?a');
+        assert.equal(payload.get('nome_igreja'), 'Comunidade Esperan?a');
+        assert.equal(payload.get('tipo_igreja'), 'independente');
         assert.equal(payload.get('senha'), 'Forte!Cadastro973$');
         await page.goBack();
         assert.match(await page.locator('#registration-status').textContent(), /^Etapa /);

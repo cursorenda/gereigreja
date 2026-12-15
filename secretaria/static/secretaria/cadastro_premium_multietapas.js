@@ -185,7 +185,8 @@
       if (!el) return '';
       var container = el.closest('.col-md-4, .col-md-6, .col-md-3, .col-md-8, .col-12');
       var label = container ? container.querySelector('label') : null;
-      return label ? normalizeText(label.textContent).replace(/\s+/g, ' ').trim() : (el.id || '').replace('id_', '');
+      var text = label ? label.textContent : ((el.id || '').replace('id_', ''));
+      return normalizeText(text).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
     }
 
     function clearFieldError(el) {
@@ -250,7 +251,7 @@
         progressText.textContent = percentage + '% concluido';
       }
       if (progressCount) {
-        progressCount.textContent = completed + ' de ' + maxStep + ' etapas concluidas';
+        progressCount.textContent = completed + ' de ' + maxStep + ' etapas concluídas';
       }
       if (progressStatus) {
         progressStatus.textContent = completed >= maxStep
@@ -405,7 +406,7 @@
 
     function requiredIdsForStep(step) {
       if (step === 1) {
-        var required = ['id_nome', 'id_tipo_pessoa', 'id_status_pessoa', 'id_genero'];
+        var required = ['id_nome', 'id_tipo_pessoa', 'id_status_pessoa'];
         if (isStatusInativo(normalizeText(selectedText(statusSelect)))) {
           required.push('id_sub_status_inativo');
         }
@@ -431,22 +432,43 @@
           invalid.push(el);
           var label = getFieldLabel(el);
           invalidLabels.push(label);
-          setFieldError(el, 'Campo obrigatorio: ' + label + '.');
+          var message = (el.id === 'id_tipo_entrada')
+            ? 'Selecione o tipo de entrada.'
+            : 'Campo obrigatório: ' + label + '.';
+          setFieldError(el, message);
         } else {
           clearFieldError(el);
         }
       });
 
       if (invalid.length > 0) {
-        setStepAlert('Preencha os campos obrigatorios desta etapa: ' + invalidLabels.join(', ') + '.');
+        setStepAlert('Preencha os campos obrigatórios desta etapa: ' + invalidLabels.join(', ') + '.');
         invalid[0].focus();
         invalid[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
-        announce('Existem campos obrigatorios pendentes na etapa ' + currentStep + '.');
+        announce('Existem campos obrigatórios pendentes na etapa ' + currentStep + '.');
         return false;
       }
       setStepAlert('');
       announce('Etapa ' + currentStep + ' validada com sucesso.');
       return true;
+    }
+
+    function syncTipoEntradaRequirement() {
+      var tipo = currentTipoName();
+      var required = isTipoMembro(tipo);
+      var input = document.getElementById('id_tipo_entrada');
+      var marker = document.getElementById('tipo-entrada-required');
+      var help = document.getElementById('tipo-entrada-help');
+      if (input) {
+        input.required = required;
+        input.setAttribute('aria-required', required ? 'true' : 'false');
+        if (!required) {
+          input.value = '';
+          clearFieldError(input);
+        }
+      }
+      if (marker) marker.style.display = required ? 'inline' : 'none';
+      if (help) help.style.display = required ? 'block' : 'none';
     }
 
     function updateSummary() {
@@ -458,15 +480,15 @@
       var tipo = currentTipoName();
       if (!summaryFluxo) return;
       if (isTipoVisitante(tipo)) {
-        summaryFluxo.textContent = 'Visitante ate Etapa 2';
+        summaryFluxo.textContent = 'Visitante até Etapa 2';
       } else if (isTipoCongregado(tipo) || isTipoNovoConvertido(tipo)) {
-        summaryFluxo.textContent = 'Congregado/Novo Convertido ate Etapa 3';
+        summaryFluxo.textContent = 'Congregado/Novo Convertido até Etapa 3';
       } else if (isTipoMembro(tipo) && isWorkerRank(grauSelect ? grauSelect.value : '')) {
-        summaryFluxo.textContent = 'Membro obreiro ate Etapa 5';
+        summaryFluxo.textContent = 'Membro obreiro até Etapa 5';
       } else if (isTipoMembro(tipo)) {
-        summaryFluxo.textContent = 'Membro comum ate Etapa 4';
+        summaryFluxo.textContent = 'Membro comum até Etapa 4';
       } else {
-        summaryFluxo.textContent = 'Fluxo minimo ate Etapa 2';
+        summaryFluxo.textContent = 'Fluxo mínimo até Etapa 2';
       }
     }
 
@@ -512,7 +534,7 @@
           currentStep = step;
           showStep(currentStep);
         } else {
-          setStepAlert('Esta etapa sera liberada automaticamente conforme Tipo de Pessoa e Grau Eclesiastico.');
+          setStepAlert('Esta etapa será liberada automaticamente conforme Tipo de Pessoa e Grau Eclesiástico.');
         }
       });
     });
@@ -524,6 +546,7 @@
       tipoSelect.addEventListener('change', function () {
         toggleGrauEclesiastico();
         updateStatusOptions();
+        syncTipoEntradaRequirement();
         applyStepGates();
         updateSummary();
       });
@@ -571,9 +594,9 @@
     form.addEventListener('submit', function (event) {
       if (!validateCurrentStep()) {
         event.preventDefault();
-        setStepAlert('Revise os campos obrigatorios antes de finalizar o cadastro.');
+        setStepAlert('Revise os campos obrigatórios antes de finalizar o cadastro.');
       } else {
-        announce('Formulario validado. Enviando cadastro.');
+        announce('Formulário validado. Enviando cadastro.');
       }
     });
 
@@ -581,6 +604,7 @@
     toggleGrauEclesiastico();
     toggleSubStatusInativo();
     toggleCamposCasamento();
+    syncTipoEntradaRequirement();
     applyStepGates();
     setupPhotoPreview();
     setupCountriesDatalist();

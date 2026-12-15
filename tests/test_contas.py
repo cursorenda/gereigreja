@@ -71,18 +71,33 @@ class RegistroUsuarioOrganizacaoTest(TestCase):
 		from financeiro.models import ContaBancaria, PoliticaFinanceiraIgreja
 		self.assertEqual(ContaBancaria.objects.filter(igreja=igreja, nome_identificacao='Caixa Principal').count(), 1)
 		self.assertTrue(PoliticaFinanceiraIgreja.objects.filter(igreja=igreja).exists())
-		self.assertEqual(response.url, reverse('configuracao:editar_igreja_config', args=[igreja.id]))
+		self.assertEqual(response.url, reverse('configuracao:editar_igreja_config', args=[igreja.id]) + '?aba=geral')
 
 
 class RegistroPremiumFormTest(TestCase):
     def test_campos_obrigatorios(self):
         for campo in dados_registro():
+            # Para Independente, o nome do minist?rio ? reaproveitado do nome da igreja.
+            if campo == 'nome_fantasia_org':
+                continue
             with self.subTest(campo=campo):
                 dados = dados_registro()
                 dados.pop(campo)
                 form = RegistroForm(dados)
                 self.assertFalse(form.is_valid())
                 self.assertIn(campo, form.errors)
+
+    def test_nome_ministerio_obrigatorio_para_sede(self):
+        dados = dados_registro(tipo_igreja='sede', nome_fantasia_org='')
+        form = RegistroForm(dados)
+        self.assertFalse(form.is_valid())
+        self.assertIn('nome_fantasia_org', form.errors)
+
+    def test_independente_reaproveita_nome_da_igreja_sem_duplicidade(self):
+        dados = dados_registro(tipo_igreja='independente', nome_fantasia_org='')
+        form = RegistroForm(dados)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data['nome_fantasia_org'], dados['nome_igreja'])
 
     def test_rejeita_tipo_estado_cidade_e_tamanhos_invalidos(self):
         for campo, valor in [

@@ -48,8 +48,8 @@
     <div class="registration-card">
         <ol class="registration-steps" aria-label="Etapas do cadastro" hidden>
             <li aria-current="step"><span class="registration-step-number" aria-hidden="true">1</span><span>Sua conta<span class="visually-hidden" data-step-status></span></span></li>
-            <li><span class="registration-step-number" aria-hidden="true">2</span><span>Ministério<span class="visually-hidden" data-step-status></span></span></li>
-            <li><span class="registration-step-number" aria-hidden="true">3</span><span>Primeira igreja<span class="visually-hidden" data-step-status></span></span></li>
+            <li><span class="registration-step-number" aria-hidden="true">2</span><span>Sua igreja<span class="visually-hidden" data-step-status></span></span></li>
+            <li><span class="registration-step-number" aria-hidden="true">3</span><span>Localização<span class="visually-hidden" data-step-status></span></span></li>
         </ol>
         <p id="registration-status" class="registration-status" role="status" aria-live="polite" aria-atomic="true" hidden></p>
         {% for message in messages %}
@@ -83,27 +83,30 @@
                 </div>
             </fieldset>
             <fieldset data-registration-step="1">
-                <legend tabindex="-1">Seu Ministério</legend>
-                <p class="registration-muted small mb-4">Como a sua organização é conhecida?</p>
+                <legend tabindex="-1">Sua igreja</legend>
+                <p class="registration-muted small mb-4">Escolha o tipo antes do nome. Isso define como sua igreja será cadastrada.</p>
                 <div class="mb-3">
-                    <label class="form-label" for="{{ form.nome_fantasia_org.id_for_label }}">{{ form.nome_fantasia_org.label }}</label>
+                    <label class="form-label" for="{{ form.tipo_igreja.id_for_label }}">{{ form.tipo_igreja.label }}</label>
+                    {{ form.tipo_igreja }}
+                    <p class="registration-muted small mt-2 mb-0" id="tipo-hint"><strong>Igreja Independente</strong>: igreja única, sem filiais. <strong>Sede</strong>: igreja principal de uma rede, com possibilidade de congregações depois.</p>
+                    {% if form.tipo_igreja.errors %}<div class="registration-error text-danger" id="{{ form.tipo_igreja.id_for_label }}-errors" data-server-error>{% for error in form.tipo_igreja.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.nome_igreja.id_for_label }}" id="label-nome-igreja">Nome da igreja</label>
+                    {{ form.nome_igreja }}
+                    <p class="registration-muted small mt-2 mb-0" id="nome-igreja-hint">Esse será o nome da igreja exibido no sistema.</p>
+                    {% if form.nome_igreja.errors %}<div class="registration-error text-danger" id="{{ form.nome_igreja.id_for_label }}-errors" data-server-error>{% for error in form.nome_igreja.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
+                </div>
+                <div class="mb-3" id="grupo-nome-ministerio" hidden>
+                    <label class="form-label" for="{{ form.nome_fantasia_org.id_for_label }}">Nome do Ministério / organização (sede)</label>
                     {{ form.nome_fantasia_org }}
-                    <p class="registration-muted small mt-2 mb-0" id="ministry-hint">O Ministério reúne sua organização. A primeira igreja pode ter outro nome.</p>
+                    <p class="registration-muted small mt-2 mb-0" id="ministry-hint">Para sede/rede, informe o nome do ministério/organização. O nome da igreja sede pode ser o mesmo ou outro.</p>
                     {% if form.nome_fantasia_org.errors %}<div class="registration-error text-danger" id="{{ form.nome_fantasia_org.id_for_label }}-errors" data-server-error>{% for error in form.nome_fantasia_org.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
                 </div>
             </fieldset>
             <fieldset data-registration-step="2">
-                <legend tabindex="-1">Sua primeira igreja</legend>
-                <p class="registration-muted small mb-4">Informe os dados reais da sua sede ou igreja independente no Brasil. Todos os campos são obrigatórios.</p>
-                {% for field in form %}
-                    {% if field.name == 'nome_igreja' or field.name == 'tipo_igreja' %}
-                        <div class="mb-3">
-                            <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
-                            {{ field }}
-                            {% if field.errors %}<div class="registration-error text-danger" id="{{ field.id_for_label }}-errors" data-server-error>{% for error in field.errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
-                        </div>
-                    {% endif %}
-                {% endfor %}
+                <legend tabindex="-1">Localização e confirmação</legend>
+                <p class="registration-muted small mb-4">Informe a cidade e o estado da igreja. Você poderá completar os demais dados depois, na aba Geral.</p>
                 <div class="row">
                     <div class="col-md-4 mb-3">
                         <label class="form-label" for="{{ form.estado_igreja.id_for_label }}">{{ form.estado_igreja.label }}</label>
@@ -145,15 +148,41 @@
     const back = document.getElementById('registration-back');
     const next = document.getElementById('registration-next');
     const submit = document.getElementById('registration-submit');
-    const labels = ['Sua conta', 'Ministério', 'Primeira igreja'];
+    const labels = ['Sua conta', 'Sua igreja', 'Localização'];
     let current = 0;
     let submitting = false;
+    const field = name => form.elements.namedItem(name);
+    const tipoField = field('tipo_igreja');
+    const nomeIgrejaField = field('nome_igreja');
+    const nomeMinisterioField = field('nome_fantasia_org');
+    const grupoMinisterio = document.getElementById('grupo-nome-ministerio');
+    const nomeIgrejaHint = document.getElementById('nome-igreja-hint');
+    const labelNomeIgreja = document.getElementById('label-nome-igreja');
+    function syncTipo() {
+        const isSede = tipoField && tipoField.value === 'sede';
+        const isIndep = tipoField && tipoField.value === 'independente';
+        if (grupoMinisterio) grupoMinisterio.hidden = !isSede;
+        if (nomeMinisterioField) {
+            nomeMinisterioField.required = !!isSede;
+            if (!isSede) {
+                nomeMinisterioField.value = isIndep ? (nomeIgrejaField ? nomeIgrejaField.value : '') : nomeMinisterioField.value;
+            }
+        }
+        if (labelNomeIgreja) labelNomeIgreja.textContent = isSede ? 'Nome da igreja sede' : 'Nome da igreja';
+        if (nomeIgrejaHint) nomeIgrejaHint.textContent = isSede
+            ? 'Informe o nome da igreja sede. O nome do ministério/organização pode ser o mesmo ou outro.'
+            : 'Esse será o nome da igreja exibido no sistema.';
+    }
 
     const controls = step => Array.from(step.querySelectorAll('input, select'));
-    const field = name => form.elements.namedItem(name);
     const confirmation = field('confirmar_senha');
-    function checkConfirmation() {
+        function checkConfirmation() {
         confirmation.setCustomValidity(confirmation.value && confirmation.value !== field('senha').value ? 'As senhas não coincidem.' : '');
+    }
+    function syncMinisterioNome() {
+        if (tipoField && tipoField.value === 'independente' && nomeMinisterioField && nomeIgrejaField) {
+            nomeMinisterioField.value = nomeIgrejaField.value;
+        }
     }
     function showStep(index, moveFocus = true) {
         current = index;
@@ -189,10 +218,14 @@
     form.addEventListener('input', event => {
         const control = event.target;
         if (control === field('senha') || control === confirmation) checkConfirmation();
+        if (control === tipoField || control === nomeIgrejaField) { syncTipo(); syncMinisterioNome(); }
         control.removeAttribute('aria-invalid');
     });
+    if (tipoField) tipoField.addEventListener('change', () => { syncTipo(); syncMinisterioNome(); });
     form.addEventListener('submit', event => {
         if (submitting) { event.preventDefault(); return; }
+        syncTipo();
+        syncMinisterioNome();
         if (current < steps.length - 1) {
             event.preventDefault();
             if (validateStep(current)) showStep(current + 1);
@@ -201,6 +234,7 @@
         for (let i = 0; i < steps.length; i++) {
             if (!validateStep(i)) { event.preventDefault(); return; }
         }
+
         submitting = true;
         form.setAttribute('aria-busy', 'true');
         [back, next, submit].forEach(button => { button.disabled = true; });
@@ -214,12 +248,14 @@
             control.setAttribute('aria-describedby', error.id);
         }
     });
-    const hints = {senha: 'password-hint', nome_fantasia_org: 'ministry-hint'};
+    const hints = {senha: 'password-hint', nome_fantasia_org: 'ministry-hint', tipo_igreja: 'tipo-hint', nome_igreja: 'nome-igreja-hint'};
     Object.entries(hints).forEach(([name, id]) => {
         const control = field(name);
-        control.setAttribute('aria-describedby', [id, control.getAttribute('aria-describedby')].filter(Boolean).join(' '));
+        if (!control) return;
+        const desc = [id, control.getAttribute('aria-describedby')].filter(Boolean).join(' ');
+        if (desc) control.setAttribute('aria-describedby', desc);
     });
-    const autocomplete = {primeiro_nome: 'given-name', ultimo_nome: 'family-name', email: 'email', senha: 'new-password', confirmar_senha: 'new-password', nome_fantasia_org: 'organization', estado_igreja: 'address-level1', cidade_igreja: 'address-level2'};
+    const autocomplete = {primeiro_nome: 'given-name', ultimo_nome: 'family-name', email: 'email', senha: 'new-password', confirmar_senha: 'new-password', nome_fantasia_org: 'organization', nome_igreja: 'organization', estado_igreja: 'address-level1', cidade_igreja: 'address-level2'};
     Object.entries(autocomplete).forEach(([name, value]) => { field(name).autocomplete = value; });
     document.querySelectorAll('#registration-errors [data-error-link]').forEach(link => {
         link.addEventListener('click', event => {
@@ -240,6 +276,8 @@
     form.noValidate = true;
     progress.hidden = false;
     status.hidden = false;
+    syncTipo();
+    syncMinisterioNome();
     const firstError = steps.findIndex(step => step.querySelector('[data-server-error]'));
     showStep(firstError >= 0 ? firstError : 0, firstError >= 0);
 })();

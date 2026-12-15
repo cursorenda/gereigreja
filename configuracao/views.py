@@ -595,11 +595,28 @@ def lista_igrejas(request):
         from secretaria.models import Membro
         tem_membros = Membro.objects.filter(igreja__ministerio=ministerio).exists()
 
+        # Jornada 1 (entrada em Configurações do Ministério)
+        jornada_estrutura_config = None
+        try:
+            from configuracao.services_estrutura_igrejas import avaliar_estrutura_para_jornada
+            avaliacao_j = avaliar_estrutura_para_jornada(ministerio)
+            concluida_em = getattr(ministerio, 'jornada_estrutura_organizada_em', None)
+            jornada_estrutura_config = {
+                'concluida': bool(concluida_em),
+                'data': concluida_em,
+                'pendencias': avaliacao_j.get('pendencias', []),
+                'precisa_revisao': bool(concluida_em and avaliacao_j.get('pendencias')),
+                'url': reverse('configuracao:jornada_estrutura_igreja'),
+            }
+        except Exception:
+            jornada_estrutura_config = None
+
         context = {
             'igrejas': igrejas_qs,
             'ministerio': ministerio,
             'current_q': query,
             'tem_membros': tem_membros,  # Adicionar flag
+            'jornada_estrutura_config': jornada_estrutura_config,
         }
         return render(request, 'configuracao/igrejas/lista_igrejas.html', context)
     except Exception as e:
@@ -1273,21 +1290,44 @@ def excluir_igreja(request, igreja_id):
     ministerio = get_ministerio_or_error(request)
     igreja = get_object_or_404(Igreja, pk=pk, ministerio=ministerio)
 
+    def _tem_dependencias_operacionais(igreja_obj):
+        return (
+            igreja_obj.membros.exists() or
+            igreja_obj.receitas.exists() or
+            igreja_obj.despesas.exists() or
+            igreja_obj.contas_a_pagar_financeiro.exists() or
+            igreja_obj.fechamentos_caixa.exists()
+        )
+
     # --- VERIFICAÇÃO IMPORTANTE: Impedir exclusão se tiver dependências ---
     # Verificar se há membros, receitas, despesas, contas a pagar, etc. associados
-    if igreja.membros.exists() or \
-       igreja.receitas.exists() or \
-       igreja.despesas.exists() or \
-       igreja.contas_a_pagar_financeiro.exists() or \
-       igreja.fechamentos_caixa.exists():
+    if _tem_dependencias_operacionais(igreja):
         messages.error(request, f'Não é possível excluir a igreja "{igreja.nome_igreja}", pois ela possui membros ou registros financeiros associados.')
+        return redirect('configuracao:lista_igrejas')
+
+    from configuracao.services_estrutura_igrejas import issues_exclusao_igreja
+    issues_sub = issues_exclusao_igreja(igreja)
+    if issues_sub:
+        for msg in issues_sub:
+            messages.error(request, msg)
         return redirect('configuracao:lista_igrejas')
     # --- FIM DA VERIFICAÇÃO ---
 
     if request.method == 'POST':
         try:
-            nome_igreja = igreja.nome_igreja
-            igreja.delete()
+            with transaction.atomic():
+                ministerio = bloquear_ministerio_capacidade(pk=ministerio.pk)
+                igreja = get_object_or_404(Igreja, pk=pk, ministerio=ministerio)
+                if _tem_dependencias_operacionais(igreja):
+                    messages.error(request, f'Não é possível excluir a igreja "{igreja.nome_igreja}", pois ela possui membros ou registros financeiros associados.')
+                    return redirect('configuracao:lista_igrejas')
+                issues_sub = issues_exclusao_igreja(igreja)
+                if issues_sub:
+                    for msg in issues_sub:
+                        messages.error(request, msg)
+                    return redirect('configuracao:lista_igrejas')
+                nome_igreja = igreja.nome_igreja
+                igreja.delete()
             messages.success(request, f'Igreja "{nome_igreja}" excluída com sucesso!')
         except Exception as e:
             logger.exception(f"Erro ao excluir igreja {pk} para ministério {ministerio.id}")
@@ -1298,7 +1338,156 @@ def excluir_igreja(request, igreja_id):
         context = {'igreja': igreja, 'ministerio': ministerio}
         return render(request, 'configuracao/igrejas/confirmar_excluir_igreja.html', context)
 
+
+
 # ==================================================
+# ========= JORNADAS - PRIMEIRA META (ESTRUTURA) =========
+# ==================================================
+
+@login_required
+@contexto_ministerial_required()
+def jornada_estrutura_igreja(request):
+    '''Primeira meta das Jornadas: Organize a estrutura da sua igreja.'''
+    from django.utils import timezone
+    from configuracao.services_estrutura_igrejas import avaliar_estrutura_para_jornada
+
+    if not is_admin_ministerio(request.user):
+        messages.error(request, 'Apenas o Administrador do Ministério pode acessar esta etapa das Jornadas.')
+        return redirect('secretaria:dashboard')
+
+    ministerio = get_ministerio_or_error(request)
+    avaliacao = avaliar_estrutura_para_jornada(ministerio)
+    resumo = avaliacao['resumo']
+    pendencias = avaliacao['pendencias']
+    motivos_bloqueio = avaliacao['motivos_bloqueio']
+
+    # Próximo passo: Secretaria só quando igreja ativa for Sede/Independente e autorizada pelo destino.
+    igreja_contexto = getattr(request, 'igreja_ativa', None)
+    pode_ir_secretaria = False
+    proxima_url_secretaria = None
+    url_gestao_ministerio = reverse('configuracao:lista_igrejas')
+    igreja_ativa_id_sessao = request.session.get('igreja_ativa_id')
+    igreja_ativa_valida = bool(
+        igreja_ativa_id_sessao
+        and Igreja.objects.filter(pk=igreja_ativa_id_sessao, ministerio_id=ministerio.id).exists()
+    )
+    tipo_igreja_ativa = (getattr(igreja_contexto, 'tipo_igreja', '') or '').lower() if igreja_contexto else ''
+    igreja_ativa_e_sede_ou_independente = tipo_igreja_ativa in ('sede', 'independente')
+    if (
+        igreja_contexto
+        and getattr(igreja_contexto, 'ministerio_id', None) == ministerio.id
+        and igreja_ativa_id_sessao == igreja_contexto.pk
+        and igreja_ativa_valida
+        and igreja_ativa_e_sede_ou_independente
+    ):
+        # mesma autorização do destino (atuação + igreja ativa + módulo/página)
+        try:
+            from contas.contexto_atuacao_enforcement import AcessoComContexto, avaliar_acesso_com_contexto
+            decisao_secretaria = avaliar_acesso_com_contexto(request, 'dashboard_secretaria')
+            if decisao_secretaria is AcessoComContexto.PERMITIDO:
+                pode_ir_secretaria = True
+                proxima_url_secretaria = reverse('secretaria:dashboard')
+        except Exception:
+            pode_ir_secretaria = False
+
+    if request.method == 'POST':
+        resposta = (request.POST.get('resposta') or '').strip()
+        confirmar = request.POST.get('confirmar') == '1'
+
+        if resposta == 'parte_de_ministerio':
+            # Terceira opção: orientar fluxo de vínculo autorizado existente; manter pendente.
+            messages.info(
+                request,
+                'Esta igreja faz parte de um ministério existente. Solicite ao Administrador do Ministério da rede um convite/vínculo para a unidade correta. '
+                'Enquanto o vínculo não for autorizado, esta meta permanece pendente.'
+            )
+            return redirect('configuracao:jornada_estrutura_igreja')
+
+        if resposta not in ('independente', 'sede'):
+            messages.error(request, 'Selecione uma opção para continuar.')
+            return redirect('configuracao:jornada_estrutura_igreja')
+
+        if not confirmar:
+            # mostra resumo antes da confirmação (re-render com seleção)
+            context = {
+                'ministerio': ministerio,
+                'avaliacao': avaliacao,
+                'resumo': resumo,
+                'pendencias': pendencias,
+                'motivos_bloqueio': motivos_bloqueio,
+                'resposta_selecionada': resposta,
+                'mostrar_confirmacao': True,
+                'pode_ir_secretaria': pode_ir_secretaria,
+                'proxima_url_secretaria': proxima_url_secretaria,
+                'url_gestao_ministerio': url_gestao_ministerio,
+                'igreja_ativa_e_sede_ou_independente': igreja_ativa_e_sede_ou_independente,
+                'ja_concluida': bool(ministerio.jornada_estrutura_organizada_em),
+            }
+            return render(request, 'configuracao/jornadas/estrutura_igreja.html', context)
+
+        # Confirmação: revalidar no servidor estrutura, ministério e permissão do usuário.
+        with transaction.atomic():
+            ministerio_locked = Ministerio.objects.select_for_update().get(pk=ministerio.pk)
+            # permissão (admin ministerio) já checada; contexto ministerial já resolvido
+            avaliacao_atual = avaliar_estrutura_para_jornada(ministerio_locked)
+            resumo_atual = avaliacao_atual['resumo']
+            pendencias_atual = avaliacao_atual['pendencias']
+
+            if resposta == 'independente':
+                if not avaliacao_atual['pode_confirmar_independente']:
+                    messages.error(request, 'Não foi possível confirmar como igreja independente. Revise a estrutura antes de concluir.')
+                    context = {
+                        'ministerio': ministerio_locked,
+                        'avaliacao': avaliacao_atual,
+                        'resumo': resumo_atual,
+                        'pendencias': pendencias_atual,
+                        'motivos_bloqueio': avaliacao_atual['motivos_bloqueio'],
+                        'resposta_selecionada': resposta,
+                        'mostrar_confirmacao': True,
+                        'pode_ir_secretaria': pode_ir_secretaria,
+                        'proxima_url_secretaria': proxima_url_secretaria,
+                        'ja_concluida': bool(ministerio_locked.jornada_estrutura_organizada_em),
+                    }
+                    return render(request, 'configuracao/jornadas/estrutura_igreja.html', context, status=400)
+            elif resposta == 'sede':
+                if not avaliacao_atual['pode_confirmar_rede']:
+                    messages.error(request, 'Não foi possível confirmar a estrutura do ministério. Revise os vínculos antes de concluir.')
+                    context = {
+                        'ministerio': ministerio_locked,
+                        'avaliacao': avaliacao_atual,
+                        'resumo': resumo_atual,
+                        'pendencias': pendencias_atual,
+                        'motivos_bloqueio': avaliacao_atual['motivos_bloqueio'],
+                        'resposta_selecionada': resposta,
+                        'mostrar_confirmacao': True,
+                        'pode_ir_secretaria': pode_ir_secretaria,
+                        'proxima_url_secretaria': proxima_url_secretaria,
+                        'ja_concluida': bool(ministerio_locked.jornada_estrutura_organizada_em),
+                    }
+                    return render(request, 'configuracao/jornadas/estrutura_igreja.html', context, status=400)
+
+            # idempotente
+            if not ministerio_locked.jornada_estrutura_organizada_em:
+                ministerio_locked.jornada_estrutura_organizada_em = timezone.now()
+                ministerio_locked.save(update_fields=['jornada_estrutura_organizada_em'])
+
+        messages.success(request, 'Estrutura confirmada. Esta meta foi concluída para o ministério.')
+        return redirect('configuracao:jornada_estrutura_igreja')
+
+    context = {
+        'ministerio': ministerio,
+        'avaliacao': avaliacao,
+        'resumo': resumo,
+        'pendencias': pendencias,
+        'motivos_bloqueio': motivos_bloqueio,
+        'resposta_selecionada': request.GET.get('resposta', ''),
+        'mostrar_confirmacao': request.GET.get('confirmar') == '1',
+        'pode_ir_secretaria': pode_ir_secretaria,
+        'proxima_url_secretaria': proxima_url_secretaria,
+        'ja_concluida': bool(ministerio.jornada_estrutura_organizada_em),
+    }
+    return render(request, 'configuracao/jornadas/estrutura_igreja.html', context)
+
 # ========= FIM: VIEWS PARA GERENCIAR IGREJAS =========
 # ==================================================
 
@@ -1375,20 +1564,21 @@ def editar_ministerio(request):
     """ Permite ao Admin do Minist. editar os dados da sua própria ministério. """
     ministerio = get_ministerio_or_error(request) # Pega a ministério do usuário
     if request.method == 'POST':
-    # print(request.FILES) # Removido para produção
-        # Passa a instância para editar o objeto correto
-        form = MinisterioEditForm(request.POST, request.FILES, instance=ministerio)
-        if form.is_valid():
-            try:
-                form.save()
-                messages.success(request, 'Dados do ministério atualizados com sucesso!')
-                # Redireciona de volta para a página de detalhes
-                return redirect('configuracao:detalhes_ministerio')
-            except Exception as e:
-                logger.exception(f"Erro ao salvar ministério {ministerio.id}")
-                messages.error(request, f'Erro ao salvar dados do ministério: {e}')
-        else:
-            messages.error(request, 'Por favor, corrija os erros no formulário.')
+        try:
+            with transaction.atomic():
+                ministerio = bloquear_ministerio_capacidade(pk=ministerio.pk)
+                form = MinisterioEditForm(request.POST, request.FILES, instance=ministerio)
+                if form.is_valid():
+                    form.save()
+                    messages.success(request, 'Dados do ministério atualizados com sucesso!')
+                    # Redireciona de volta para a página de detalhes
+                    return redirect('configuracao:detalhes_ministerio')
+                else:
+                    messages.error(request, 'Por favor, corrija os erros no formulário.')
+        except Exception as e:
+            logger.exception(f"Erro ao salvar ministério {ministerio.id}")
+            messages.error(request, f'Erro ao salvar dados do ministério: {e}')
+            form = MinisterioEditForm(request.POST, request.FILES, instance=ministerio)
     else:
         # GET: Exibe o formulário preenchido com os dados atuais
         form = MinisterioEditForm(instance=ministerio)
@@ -1763,15 +1953,18 @@ def _render_editar_igreja_config_page(
 @contexto_ministerial_required()
 def editar_igreja_config(request, igreja_id): # Renomeei para evitar conflito com outras views editar_igreja
     ministerio = get_ministerio_or_error(request) # Usar a função auxiliar
-    # Garante que a igreja a ser editada pertence à ministério do usuário
+    # Garante que a igreja a ser editada pertence ao ministério do usuário
     igreja = get_object_or_404(Igreja, pk=igreja_id, ministerio=ministerio)
 
     if request.method == 'POST':
-        form = IgrejaEditForm(request.POST, request.FILES, instance=igreja, ministerio=ministerio)
-        if form.is_valid():
-            form.save()
-            messages.success(request, f"Dados da igreja '{igreja.nome_igreja}' atualizados com sucesso!")
-            return redirect('configuracao:editar_igreja_config', igreja_id=igreja.id)
+        with transaction.atomic():
+            ministerio = bloquear_ministerio_capacidade(pk=ministerio.pk)
+            igreja = get_object_or_404(Igreja, pk=igreja_id, ministerio=ministerio)
+            form = IgrejaEditForm(request.POST, request.FILES, instance=igreja, ministerio=ministerio)
+            if form.is_valid():
+                form.save()
+                messages.success(request, f"Dados da igreja '{igreja.nome_igreja}' atualizados com sucesso!")
+                return redirect('configuracao:editar_igreja_config', igreja_id=igreja.id)
 
         messages.error(request, "Erro ao atualizar os dados da igreja. Verifique os campos.")
         return _render_editar_igreja_config_page(request, ministerio, igreja, form=form, status_code=400)

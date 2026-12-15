@@ -146,7 +146,45 @@
           </div>
         </section>
 
-        {% if dashboard_visibility.alertas.financeiro and total_contas_vencidas > 0 or dashboard_visibility.alertas.assinatura and assinatura_alerta %}
+        {% if jornada_secretaria %}
+        <section class="secdash-focus-block" aria-label="Jornada da Secretaria">
+          <div class="secdash-section-head secdash-focus-block-head">
+            <h3>Jornada da Secretaria</h3>
+            <p>Próxima ação para cuidar dos cadastros da igreja.</p>
+          </div>
+          <div class="secdash-insights-grid secdash-alerts-grid">
+            <article class="secdash-insight-card secdash-alert-card {% if jornada_secretaria.conferida %}is-ok{% else %}is-warning{% endif %}">
+              <div class="head">
+                <span><i class="fas fa-address-book"></i> Secretaria da igreja</span>
+              </div>
+              <p class="small text-muted mb-2">Igreja em uso: <strong>{{ jornada_secretaria.igreja.nome_igreja }}</strong></p>
+              {% if jornada_secretaria.conferida %}
+                <p><strong>Ficha conferida.</strong> A primeira revisão foi registrada para esta igreja.</p>
+                {% if jornada_secretaria.pode_localizar %}
+                  <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-outline-secondary btn-sm mt-2">Localizar e conferir uma ficha</a>
+                {% endif %}
+              {% elif not jornada_secretaria.tem_pessoas %}
+                <p><strong>Cadastre a primeira pessoa</strong> desta igreja para iniciar a Secretaria.</p>
+                {% if jornada_secretaria.pode_cadastrar %}
+                  <a href="{{ jornada_secretaria.url_cadastrar }}" class="btn btn-primary btn-sm mt-2">Cadastrar primeira pessoa</a>
+                {% elif jornada_secretaria.pode_localizar %}
+                  <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-outline-secondary btn-sm mt-2">Ver pessoas</a>
+                {% endif %}
+              {% else %}
+                <p><strong>Localize e confira uma ficha.</strong> Abra uma ficha para iniciar a revisão e confirme quando terminar.</p>
+                {% if jornada_secretaria.pode_localizar %}
+                  <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-primary btn-sm mt-2">Localizar e conferir uma ficha</a>
+                {% endif %}
+                {% if jornada_secretaria.pode_cadastrar %}
+                  <a href="{{ jornada_secretaria.url_cadastrar }}" class="btn btn-outline-secondary btn-sm mt-2">Cadastrar pessoa</a>
+                {% endif %}
+              {% endif %}
+            </article>
+          </div>
+        </section>
+        {% endif %}
+
+                {% if dashboard_visibility.alertas.financeiro and total_contas_vencidas > 0 or dashboard_visibility.alertas.assinatura and assinatura_alerta %}
         <section class="secdash-focus-block secdash-focus-alerts" aria-label="Alertas de gestão">
           <div class="secdash-section-head secdash-focus-block-head">
             <h3>Alertas de Gestão</h3>

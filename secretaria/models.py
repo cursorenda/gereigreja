@@ -1455,3 +1455,33 @@ class TransferenciaMembro(models.Model):
 
     def __str__(self):
         return f"{self.membro} de {self.igreja_origem} para {self.igreja_destino} ({self.get_status_display()})"
+
+class JornadaSecretariaProgresso(models.Model):
+    """Progresso da Jornada da Secretaria por igreja (escopo local da igreja)."""
+
+    igreja = models.OneToOneField(
+        'configuracao.Igreja', on_delete=models.CASCADE, related_name='jornada_secretaria'
+    )
+    igreja_confirmada_em = models.DateTimeField(null=True, blank=True)
+    ficha_revisao_iniciada_em = models.DateTimeField(null=True, blank=True)
+    ficha_revisao_membro = models.ForeignKey(
+        'secretaria.Membro', null=True, blank=True, on_delete=models.SET_NULL, related_name='+'
+    )
+    ficha_revisao_iniciada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+'
+    )
+    ficha_conferida_em = models.DateTimeField(null=True, blank=True)
+    ficha_conferida_membro = models.ForeignKey(
+        'secretaria.Membro', null=True, blank=True, on_delete=models.SET_NULL, related_name='+'
+    )
+    ficha_conferida_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+'
+    )
+    atualizado_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Jornada da Secretaria (progresso)'
+        verbose_name_plural = 'Jornadas da Secretaria (progresso)'
+
+    def __str__(self):
+        return f'Jornada Secretaria - {self.igreja_id}'

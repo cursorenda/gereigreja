@@ -191,5 +191,8 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
         ministry = Ministerio.objects.get(nome_fantasia='Ministério Novo')
         self.assertTrue(ministry.ativo)
         self.assertEqual(ministry.assinatura.status, 'gratuita')
-        self.assertRedirects(response, reverse('configuracao:editar_igreja_config', args=[ministry.igrejas.get().pk]),
-                             fetch_redirect_response=False)
+        self.assertRedirects(
+            response,
+            f"{reverse('configuracao:editar_igreja_config', args=[ministry.igrejas.get().pk])}?aba=geral",
+            fetch_redirect_response=False,
+        )

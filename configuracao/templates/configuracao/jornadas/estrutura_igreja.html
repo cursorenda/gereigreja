@@ -1,0 +1,142 @@
+{% extends 'base_com_menu.html' %}
+{% load static %}
+
+{% block title %}Jornadas | Organize a estrutura da sua igreja{% endblock %}
+
+{% block content %}
+<div class="container-fluid px-4">
+    <h1 class="mt-4">Organize a estrutura da sua igreja</h1>
+    <ol class="breadcrumb mb-4">
+        <li class="breadcrumb-item"><a href="{% url 'secretaria:dashboard' %}">Dashboard</a></li>
+        <li class="breadcrumb-item active">Jornadas</li>
+    </ol>
+
+    <div class="row">
+        <div class="col-lg-8">
+            <div class="card mb-4">
+                <div class="card-header bg-primary text-white">
+                    <i class="fas fa-sitemap me-1"></i> Como sua igreja está organizada?
+                </div>
+                <div class="card-body">
+                    <p class="mb-3">Escolha a opção que descreve a estrutura do seu ministério. Antes de concluir, confira o resumo abaixo.</p>
+
+                    {% if ja_concluida %}
+                        <div class="alert alert-success">
+                            <strong>Meta concluída.</strong> A estrutura foi confirmada para este ministério em {{ ministerio.jornada_estrutura_organizada_em|date:'d/m/Y H:i' }}.
+                        </div>
+                    {% endif %}
+
+                    {% if pendencias %}
+                        <div class="alert alert-warning">
+                            <strong>Revise a estrutura do seu ministério.</strong>
+                            <p class="mb-2">Foram encontradas inconsistências legadas. Elas não foram corrigidas automaticamente e o acesso operacional existente foi preservado. Revise os vínculos antes de confirmar esta meta.</p>
+                            <ul class="mb-0">
+                                {% for p in pendencias %}
+                                    <li><strong>{{ p.igreja }}</strong> ({{ p.tipo }}): {{ p.issue }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                    {% endif %}
+
+                    <form method="post" class="mt-3">
+                        {% csrf_token %}
+                        <div class="list-group mb-3">
+                            <label class="list-group-item">
+                                <input class="form-check-input me-2" type="radio" name="resposta" value="independente" {% if resposta_selecionada == 'independente' %}checked{% endif %}>
+                                <strong>Somos uma igreja independente</strong>
+                                <div class="small text-muted">Confirmar a igreja única do ministério. Eventual expansão passa pelo fluxo explícito de mudança para rede.</div>
+                            </label>
+                            <label class="list-group-item">
+                                <input class="form-check-input me-2" type="radio" name="resposta" value="sede" {% if resposta_selecionada == 'sede' %}checked{% endif %}>
+                                <strong>Somos a igreja principal de um ministério</strong>
+                                <div class="small text-muted">Confirmar a Sede. Uma rede pode começar com apenas uma Sede e concluir esta meta; Regionais/Congregações podem ser cadastradas depois.</div>
+                            </label>
+                            <label class="list-group-item">
+                                <input class="form-check-input me-2" type="radio" name="resposta" value="parte_de_ministerio" {% if resposta_selecionada == 'parte_de_ministerio' %}checked{% endif %}>
+                                <strong>Nossa igreja faz parte de um ministério</strong>
+                                <div class="small text-muted">Orientar convite ou solicitação de vínculo à rede existente. A solicitação fica pendente até autorização.</div>
+                            </label>
+                        </div>
+
+                        {% if resposta_selecionada == 'parte_de_ministerio' or not resposta_selecionada %}
+                            <div class="alert alert-info">
+                                <strong>Faz parte de um ministério?</strong> Solicite ao Administrador do Ministério da rede um convite/vínculo para a unidade correta. Esta meta permanecerá pendente até o vínculo ser autorizado.
+                            </div>
+                        {% endif %}
+
+                        {% if mostrar_confirmacao and resposta_selecionada != 'parte_de_ministerio' %}
+                            <input type="hidden" name="confirmar" value="1">
+                            <div class="alert alert-secondary">
+                                <strong>Resumo antes da confirmação</strong>
+                                <ul class="mb-0 mt-2">
+                                    <li>Tipo identificado: <strong>{{ resumo.tipo }}</strong></li>
+                                    <li>Total de unidades: <strong>{{ resumo.total }}</strong></li>
+                                    <li>Sedes: <strong>{{ resumo.sedes|length }}</strong>{% if resumo.sedes %} — {% for s in resumo.sedes %}{{ s.nome_igreja }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</li>
+                                    <li>Regionais: <strong>{{ resumo.regionais|length }}</strong></li>
+                                    <li>Congregações: <strong>{{ resumo.congregacoes|length }}</strong></li>
+                                    <li>Congregações ligadas diretamente à Sede: <strong>{{ resumo.congregacoes_direto_sede|length }}</strong></li>
+                                    <li>Opção “Permitir congregações ligadas diretamente à Sede”: <strong>{% if resumo.permite_congregacao_direto_sede %}Ativada{% else %}Desativada{% endif %}</strong></li>
+                                </ul>
+                                {% if motivos_bloqueio %}
+                                    <div class="mt-2 text-danger">
+                                        <strong>Não é possível concluir agora:</strong>
+                                        <ul class="mb-0">
+                                            {% for m in motivos_bloqueio %}<li>{{ m }}</li>{% endfor %}
+                                        </ul>
+                                    </div>
+                                {% endif %}
+                            </div>
+                            <button type="submit" class="btn btn-success">Confirmar estrutura</button>
+                            <a href="{% url 'configuracao:jornada_estrutura_igreja' %}" class="btn btn-outline-secondary">Voltar</a>
+                        {% else %}
+                            <button type="submit" class="btn btn-primary">Continuar</button>
+                        {% endif %}
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card mb-4">
+                <div class="card-header"><i class="fas fa-info-circle me-1"></i> Resumo da estrutura</div>
+                <div class="card-body">
+                    <p class="mb-1"><strong>Ministério:</strong> {{ ministerio.nome_fantasia|default:ministerio.razao_social }}</p>
+                    <p class="mb-1"><strong>Tipo identificado:</strong> {{ resumo.tipo }}</p>
+                    <p class="mb-1"><strong>Total de unidades:</strong> {{ resumo.total }}</p>
+                    <p class="mb-1"><strong>Sedes:</strong> {{ resumo.sedes|length }}</p>
+                    <p class="mb-1"><strong>Regionais:</strong> {{ resumo.regionais|length }}</p>
+                    <p class="mb-1"><strong>Congregações:</strong> {{ resumo.congregacoes|length }}</p>
+                    <p class="mb-1"><strong>Congregações direto na Sede:</strong> {{ resumo.congregacoes_direto_sede|length }}</p>
+                    <p class="mb-0"><strong>Vínculo direto à Sede:</strong> {% if resumo.permite_congregacao_direto_sede %}Ativado{% else %}Desativado{% endif %}</p>
+
+                    {% if resumo.tipo == 'rede' and resumo.sedes|length == 1 and not pendencias %}
+                        <div class="alert alert-success mt-3 mb-0">Uma rede com uma única Sede pode concluir esta meta.</div>
+                    {% elif resumo.tipo == 'independente' and resumo.total == 1 and not pendencias %}
+                        <div class="alert alert-success mt-3 mb-0">A estrutura independente pode ser confirmada.</div>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="card mb-4">
+                <div class="card-header"><i class="fas fa-arrow-right me-1"></i> Próximo passo</div>
+                <div class="card-body">
+                    {% if ja_concluida %}
+                        {% if pode_ir_secretaria and proxima_url_secretaria %}
+                            <p>Meta concluída. O próximo passo é a Jornada da Secretaria desta igreja.</p>
+                            <a class="btn btn-outline-primary" href="{{ proxima_url_secretaria }}">Ir para a Secretaria</a>
+                        {% else %}
+                            <p>Meta concluída. Você pode voltar à gestão da estrutura do ministério.</p>
+                            <a class="btn btn-outline-primary" href="{{ url_gestao_ministerio }}">Voltar para a estrutura do ministério</a>
+                            {% if not igreja_ativa_e_sede_ou_independente %}
+                                <div class="small text-muted mt-2">A Jornada da Secretaria fica disponível quando a igreja ativa for Sede ou Independente.</div>
+                            {% endif %}
+                        {% endif %}
+                    {% else %}
+                        <p class="mb-0 text-muted">Confirme a estrutura para concluir esta meta. Depois, mostraremos o próximo passo adequado ao seu contexto.</p>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

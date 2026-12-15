@@ -1,0 +1,71 @@
+name: Release v1.17.0 Regressions CI
+
+on:
+  pull_request:
+    branches:
+      - master
+      - main
+    paths:
+      - '.github/workflows/release-v117-regressions-ci.yml'
+      - 'configuracao/**'
+      - 'contas/**'
+      - 'secretaria/**'
+      - 'templates/**'
+      - 'static/**'
+      - 'tests/test_aprovacao_primeiro_acesso.py'
+      - 'tests/test_contas.py'
+      - 'tests/test_registro_etapas.py'
+      - 'tests/test_secretaria_visitante_presenca.py'
+      - 'tests/test_estrutura_igrejas.py'
+      - 'tests/test_estrutura_igrejas_integracao.py'
+      - 'tests/test_jornada_estrutura_igreja.py'
+      - 'tests/test_jornada_estrutura_igreja_real.py'
+      - 'tests/test_jornada_secretaria_real.py'
+      - 'core/settings_test.py'
+      - 'requirements.txt'
+  workflow_dispatch:
+
+jobs:
+  release-v117-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DJANGO_SETTINGS_MODULE: core.settings_test
+      DJANGO_DEBUG: "True"
+      DJANGO_SECRET_KEY: ci-release-v117-secret-key
+      CLOUDINARY_CLOUD_NAME: ci
+      CLOUDINARY_API_KEY: ci
+      CLOUDINARY_API_SECRET: ci
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Ensure Logs Directory
+        run: mkdir -p logs
+
+      - name: Run release regression suites (Contas/Secretaria/Estrutura/Jornadas)
+        run: |
+          python manage.py test \
+            tests.test_aprovacao_primeiro_acesso \
+            tests.test_contas \
+            tests.test_registro_etapas \
+            tests.test_secretaria_visitante_presenca \
+            tests.test_estrutura_igrejas \
+            tests.test_estrutura_igrejas_integracao \
+            tests.test_jornada_estrutura_igreja \
+            tests.test_jornada_estrutura_igreja_real \
+            tests.test_jornada_secretaria_real \
+            --settings=core.settings_test -v 2

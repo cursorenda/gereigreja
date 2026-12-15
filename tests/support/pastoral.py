@@ -16,7 +16,9 @@ from tests.support.pessoa_usuario import criar_pessoa_com_usuario_coerente, asso
 @transaction.atomic
 def pastor_explicito_para_teste(usuario, igrejas=None, *, pessoa=None, suceder=False):
     """Factory opt-in: nenhum signal, patch de autorização ou sincronização por Group."""
-    if not settings.SETTINGS_MODULE.startswith('core.settings_test'):
+    settings_module = str(settings.SETTINGS_MODULE or '')
+    allowed_exact = {'core.settings_test', 'core.test_settings'}
+    if not (settings_module in allowed_exact or settings_module.startswith('core.settings_test_')):
         raise ValidationError('Fixture pastoral exclusiva de banco de testes.')
     perfil = PerfilUsuario.objects.get(user=usuario)
     igrejas = list(igrejas if igrejas is not None else perfil.igrejas_permitidas.all())

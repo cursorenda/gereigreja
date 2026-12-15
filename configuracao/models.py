@@ -334,6 +334,19 @@ class Ministerio(models.Model):
         verbose_name='Permitir emissao da carteirinha pelas igrejas locais',
         help_text='Se desmarcado, somente a secretaria ministerial/presidencia pode gerar e imprimir carteirinhas.'
     )
+    permite_congregacao_vinculo_direto_sede = models.BooleanField(
+        default=False,
+        verbose_name='Permitir congregação vinculada diretamente à Sede',
+        help_text='Quando marcado, uma congregação pode ficar vinculada à Sede sem Regional. '
+                  'Quando desmarcado, congregações devem ficar vinculadas a uma Regional.'
+    )
+
+    jornada_estrutura_organizada_em = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Jornada: estrutura organizada em',
+        help_text='Data/hora em que a primeira meta das Jornadas (Organize a estrutura da sua igreja) foi confirmada para este ministério.'
+    )
 
     # --- CAMPO PARA INTEGRAÇÃO COM GATEWAY DE PAGAMENTO ---
     stripe_customer_id = models.CharField(
@@ -584,6 +597,37 @@ class Igreja(models.Model):
     data_cadastro = models.DateTimeField(auto_now_add=True, verbose_name="Data de Cadastro")
     data_atualizacao = models.DateTimeField(auto_now=True, verbose_name="Data de Atualização")
  
+
+    def clean(self):
+        super().clean()
+        if not self.ministerio_id or not self.tipo_igreja:
+            return
+        from configuracao.services_estrutura_igrejas import has_structural_change, validate_igreja_estrutura
+        old = None
+        if self.pk:
+            old = Igreja.objects.filter(pk=self.pk).only('tipo_igreja', 'igreja_superior_id', 'ministerio_id').first()
+        mudou = True if old is None else has_structural_change(
+            instance=old,
+            tipo_igreja=self.tipo_igreja,
+            igreja_superior_id=self.igreja_superior_id,
+            ministerio_id=self.ministerio_id,
+        )
+        if not mudou:
+            return
+        ministerio = self.ministerio if self.ministerio_id else None
+        # if ministerio relation not loaded but id exists, fetch minimal
+        if ministerio is None and self.ministerio_id:
+            ministerio = Ministerio.objects.filter(pk=self.ministerio_id).first()
+        elif ministerio is not None and not getattr(ministerio, 'pk', None):
+            ministerio = Ministerio.objects.filter(pk=self.ministerio_id).first()
+        validate_igreja_estrutura(
+            tipo_igreja=self.tipo_igreja,
+            igreja_superior=self.igreja_superior,
+            ministerio=ministerio,
+            instance=self,
+            enforce=True,
+        )
+
     def __str__(self):
         min_nome = self.ministerio.nome_fantasia if self.ministerio else "Sem Ministério"
         return f"{self.nome_igreja} ({self.get_tipo_igreja_display()}) - [{min_nome}]"

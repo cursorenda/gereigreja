@@ -304,6 +304,95 @@ class IgrejaAdmin(admin.ModelAdmin):
 
         return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
+    def _tem_dependencias_operacionais_igreja(self, igreja_obj):
+        return (
+            igreja_obj.membros.exists() or
+            igreja_obj.receitas.exists() or
+            igreja_obj.despesas.exists() or
+            igreja_obj.contas_a_pagar_financeiro.exists() or
+            igreja_obj.fechamentos_caixa.exists()
+        )
+
+    def _validar_exclusao_igreja_no_admin(self, obj_locked):
+        from django.core.exceptions import ValidationError
+        from configuracao.services_estrutura_igrejas import bloquear_exclusao_igreja_com_subordinadas
+
+        if self._tem_dependencias_operacionais_igreja(obj_locked):
+            raise ValidationError(
+                f'Não é possível excluir a igreja "{obj_locked.nome_igreja}", pois ela possui membros ou registros financeiros associados.'
+            )
+        bloquear_exclusao_igreja_com_subordinadas(obj_locked)
+
+    def delete_model(self, request, obj):
+        from django.db import transaction
+        from configuracao.services_assinatura import bloquear_ministerio_capacidade
+
+        with transaction.atomic():
+            if obj.ministerio_id:
+                bloquear_ministerio_capacidade(pk=obj.ministerio_id)
+            obj_locked = Igreja.objects.select_for_update().get(pk=obj.pk)
+            self._validar_exclusao_igreja_no_admin(obj_locked)
+            super().delete_model(request, obj_locked)
+
+    def delete_queryset(self, request, queryset):
+        from django.db import transaction
+        from configuracao.services_assinatura import bloquear_ministerio_capacidade
+
+        # Preserva o conjunto autorizado pelo queryset original.
+        ids = list(queryset.values_list('pk', flat=True))
+        if not ids:
+            return
+        with transaction.atomic():
+            # Ordem estável; lock de ministérios antes dos locks das igrejas (mesma ordem da exclusão individual).
+            ministerio_ids = list(
+                queryset.order_by('ministerio_id', 'pk').values_list('ministerio_id', flat=True)
+            )
+            seen = set()
+            for mid in ministerio_ids:
+                if mid and mid not in seen:
+                    seen.add(mid)
+                    bloquear_ministerio_capacidade(pk=mid)
+
+            objs = list(
+                queryset.select_for_update().select_related('ministerio').order_by('ministerio_id', 'pk')
+            )
+            for obj in objs:
+                self._validar_exclusao_igreja_no_admin(obj)
+            # Preserva o queryset original (conjunto autorizado).
+            super().delete_queryset(request, queryset.filter(pk__in=[o.pk for o in objs]))
+
+    def delete_view(self, request, object_id, extra_context=None):
+        from django.contrib import messages
+        from django.core.exceptions import ValidationError
+        from django.http import HttpResponseRedirect
+
+        try:
+            return super().delete_view(request, object_id, extra_context)
+        except ValidationError as e:
+            msg = ' '.join(e.messages) if hasattr(e, 'messages') else str(e)
+            self.message_user(request, msg, level=messages.ERROR)
+            return HttpResponseRedirect(request.path)
+
+    def _delete_selected_action(self, modeladmin, request, queryset):
+        # Action delete_selected com tratamento de ValidationError (sem 500).
+        from django.contrib import messages
+        from django.contrib.admin.actions import delete_selected as django_delete_selected
+        from django.core.exceptions import ValidationError
+
+        try:
+            return django_delete_selected(modeladmin, request, queryset)
+        except ValidationError as e:
+            msg = ' '.join(e.messages) if hasattr(e, 'messages') else str(e)
+            modeladmin.message_user(request, msg, level=messages.ERROR)
+            return None
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        if 'delete_selected' in actions:
+            func, name, desc = actions['delete_selected']
+            actions['delete_selected'] = (self._delete_selected_action, name, desc)
+        return actions
+
 
 # Registrar UserAdmin com PerfilUsuarioInline no admin global.
 # auditoria/admin.py não registra mais User no admin.site.

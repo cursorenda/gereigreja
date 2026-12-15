@@ -23,14 +23,25 @@ class VisitantePresencaFlowTest(TestCase):
         perfil = PerfilUsuario.objects.create(user=self.test_user, ministerio=self.ministerio)
         perfil.igrejas_permitidas.add(self.igreja)
 
-        # Ensure test_user has a group that grants permission (Admin Ministerio)
-        group, _ = Group.objects.get_or_create(name='Admin Ministerio')
+        # Ensure test_user has a group that grants permission (Secretario Local / Recepção)
+        group, _ = Group.objects.get_or_create(name='Secretario Local')
         self.test_user.groups.add(group)
         self.test_user.groups.add(Group.objects.get_or_create(name='Pastor Local')[0])
 
         # Create TipoPessoa 'Visitante' and StatusPessoa 'Ativo'
         self.tipo_visitante, _ = TipoPessoa.objects.get_or_create(nome='Visitante')
         self.status_ativo, _ = StatusPessoa.objects.get_or_create(nome='Ativo')
+
+        # Plano/assinatura real (pioneiro/gratuita) com Secretaria e capacidade dispon?vel.
+        from configuracao.models import Plano, AssinaturaMinisterio
+        plano, _ = Plano.objects.get_or_create(
+            codigo_plano='pioneiro',
+            defaults={'nome': 'Pioneiro', 'ativo': True, 'limite_membros': 50, 'limite_igrejas': 1},
+        )
+        AssinaturaMinisterio.objects.get_or_create(
+            ministerio=self.ministerio,
+            defaults={'plano': plano, 'status': 'gratuita', 'data_inicio': timezone.now()},
+        )
 
         # Create an Evento in the igreja
         now = timezone.now()
@@ -58,7 +69,7 @@ class VisitantePresencaFlowTest(TestCase):
         # Now register presence via AJAX
         pres_payload = {'evento': str(self.evento.pk), 'membro': str(visitante_id)}
         resp2 = self.client.post('/sistema/visitantes/ajax-registrar-presenca-evento/', pres_payload, HTTP_X_REQUESTED_WITH='XMLHttpRequest')
-        self.assertEqual(resp2.status_code, 200, msg=f'Presença status unexpected: {resp2.content[:200]}')
+        self.assertEqual(resp2.status_code, 200, msg=f'Presen?a status unexpected: {resp2.content[:200]}')
         data2 = resp2.json()
         self.assertIn('presenca', data2)
 

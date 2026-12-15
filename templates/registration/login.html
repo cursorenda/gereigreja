@@ -1,121 +1,229 @@
 {% extends 'base_publico.html' %}
 {% load static %}
+{% load sistema_imagens_tags %}
 
-{% block title %}Login - Gereigreja{% endblock %}
+{% block title %}Entre no GereIgreja{% endblock %}
 
 {% block content %}
 <style>
-    .login-page .card-header {
+    .login-page {
+        max-width: 460px;
+        margin: 0 auto;
+    }
+    .login-card {
+        border: 0;
+        border-radius: 16px;
+        box-shadow: 0 10px 30px rgba(13, 130, 129, 0.10);
+        overflow: hidden;
+    }
+    .login-card .card-header {
         background: linear-gradient(135deg, #0d8281 0%, #0a6665 100%);
-        color: #ffffff;
+        color: #fff;
         border-bottom: 0;
+        padding: 1.5rem 1.25rem;
     }
-
-    .login-page .card-header h1 {
-        color: #ffffff !important;
+    .login-card .card-header h1 {
+        color: #fff;
+        font-size: 1.6rem;
+        font-weight: 700;
+        margin: 0;
+        text-align: center;
     }
-
-    .login-page .card {
-        border-radius: 14px;
+    .login-card .card-header p {
+        color: rgba(255,255,255,0.9);
+        margin: .35rem 0 0;
+        text-align: center;
+        font-size: .95rem;
     }
-
-    .login-page .btn-primary {
+    .login-card .card-body {
+        padding: 1.5rem;
+    }
+    .login-page .form-label {
+        font-weight: 600;
+        color: #244;
+        margin-bottom: .4rem;
+    }
+    .login-page .form-control {
+        min-height: 48px;
+        border-radius: 10px;
+        border-color: #cfdedd;
+    }
+    .login-page .form-control:focus {
+        border-color: #0d8281;
+        box-shadow: 0 0 0 .2rem rgba(13, 130, 129, 0.15);
+    }
+    .login-page .btn-login {
+        min-height: 48px;
+        width: 100%;
+        border-radius: 10px;
         background-color: #0d8281;
         border-color: #0d8281;
+        font-weight: 700;
+        font-size: 1rem;
     }
-
-    .login-page .btn-primary:hover,
-    .login-page .btn-primary:focus {
+    .login-page .btn-login:hover,
+    .login-page .btn-login:focus {
         background-color: #0a6665;
         border-color: #0a6665;
     }
-
     .login-page a {
         color: #0d8281;
     }
-
-    .login-page a:hover {
+    .login-page a:hover,
+    .login-page a:focus {
         color: #0a6665;
+    }
+    .password-toggle-btn {
+        min-height: 48px;
+        border-radius: 0 10px 10px 0;
+        border-color: #cfdedd;
+        color: #0d8281;
+        background: #f7fbfb;
+        font-weight: 600;
+        padding-left: .9rem;
+        padding-right: .9rem;
+    }
+    .password-toggle-btn:hover,
+    .password-toggle-btn:focus {
+        color: #0a6665;
+        border-color: #0d8281;
+        background: #eef8f7;
+    }
+    .input-group .form-control {
+        border-radius: 10px 0 0 10px;
+    }
+    .login-links {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: .75rem;
+        flex-wrap: wrap;
+    }
+    @media (max-width: 576px) {
+        .login-page-wrap {
+            margin-top: 1rem !important;
+        }
+        .login-card .card-body {
+            padding: 1.1rem;
+        }
+        .login-card .card-header {
+            padding: 1.25rem 1rem;
+        }
     }
 </style>
 
-<div class="container mt-5">
+<div class="container login-page-wrap mt-4 mt-md-5">
     <div class="row justify-content-center">
-        <div class="col-lg-5 login-page">
-            <div class="card shadow-lg border-0 rounded-lg mt-5">
-                <div class="card-header">
-                    <h1 class="text-center font-weight-light my-4">Login</h1>
-                </div>
-                <div class="card-body">
-                    {# --- ADICIONAR ESTE BLOCO --- #}
-                    {% if messages %}
-                        {% for message in messages %}
-                            <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
-                                {{ message|safe }}
-                                <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-                            </div>
-                        {% endfor %}
-                    {% endif %}
-                    {# --- FIM DO BLOCO --- #}
-
-                    {% if form.errors %}
-                        <div class="alert alert-danger" role="alert">
-                            Seu nome de usuário e senha não correspondem. Por favor, tente novamente.
+        <div class="col-12 col-md-8 col-lg-5">
+            <div class="login-page">
+                <div class="card login-card">
+                    <div class="card-header">
+                        <div class="text-center mb-2">
+                            <img src="{% sistema_imagem_url 'logo' 'original' 'img/logo_gereigreja.png' 'Logo Gereigreja' %}" alt="Logo GereIgreja" style="height:56px;width:auto;max-width:100%;object-fit:contain;">
                         </div>
-                    {% endif %}
-
-                    {% if next %}
-                        {% if user.is_authenticated %}
-                        <div class="alert alert-danger" role="alert">
-                            <strong>Você já está logado,</strong> mas sua conta não tem permissão para acessar a página solicitada.
-                            <br><small>Entre em contato com o administrador para obter as permissões necessárias.</small>
-                        </div>
-                        {% else %}
-                        <!-- <div class="alert alert-info" role="alert">
-                            Por favor, faça login para ver esta página.
-                        </div> -->
+                        <h1>Entre no GereIgreja</h1>
+                        <p>Acesse sua conta para continuar.</p>
+                    </div>
+                    <div class="card-body">
+                        {% if messages %}
+                            {% for message in messages %}
+                                <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+                                    {{ message|safe }}
+                                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Fechar"></button>
+                                </div>
+                            {% endfor %}
                         {% endif %}
-                    {% endif %}
 
-                    <form method="post" action="{% url 'login' %}">
-                        {% csrf_token %}
+                        {% if form.errors %}
+                            <div class="alert alert-danger" role="alert">
+                                Seu e-mail e senha não correspondem. Por favor, tente novamente.
+                            </div>
+                        {% endif %}
 
-                        <div class="form-floating mb-3">
-                            <input class="form-control {% if form.username.errors %}is-invalid{% endif %}" id="id_username" type="text" name="username" placeholder="Nome de usuário" required autofocus>
-                            <label for="{{ form.username.id_for_label }}">E-mail (utilizado no registro)</label>
-                            {% if form.username.errors %}
-                                <div class="invalid-feedback">
-                                    {{ form.username.errors|striptags }}
-                                </div>
+                        {% if next %}
+                            {% if user.is_authenticated %}
+                            <div class="alert alert-danger" role="alert">
+                                <strong>Você já está logado,</strong> mas sua conta não tem permissão para acessar a página solicitada.
+                                <br><small>Entre em contato com o administrador para obter as permissões necessárias.</small>
+                            </div>
                             {% endif %}
-                        </div>
+                        {% endif %}
 
-                        <div class="form-floating mb-3">
-                            <input class="form-control {% if form.password.errors %}is-invalid{% endif %}" id="id_password" type="password" name="password" placeholder="Senha" required>
-                            <label for="id_password">Senha</label>
-                            {% if form.password.errors %}
-                                <div class="invalid-feedback">
-                                    {{ form.password.errors|striptags }}
+                        <form method="post" action="{% url 'login' %}" id="loginForm" novalidate>
+                            {% csrf_token %}
+
+                            <div class="mb-3">
+                                <label for="id_username" class="form-label">E-mail</label>
+                                <input class="form-control {% if form.username.errors %}is-invalid{% endif %}" id="id_username" type="text" name="username" value="{{ form.username.value|default:'' }}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Digite seu e-mail" required autofocus>
+                                {% if form.username.errors %}
+                                    <div class="invalid-feedback d-block">
+                                        {{ form.username.errors|striptags }}
+                                    </div>
+                                {% endif %}
+                            </div>
+
+                            <div class="mb-3">
+                                <label for="id_password" class="form-label">Senha</label>
+                                <div class="input-group">
+                                    <input class="form-control {% if form.password.errors %}is-invalid{% endif %}" id="id_password" type="password" name="password" autocomplete="current-password" placeholder="Digite sua senha" required>
+                                    <button type="button" class="btn password-toggle-btn" id="togglePassword" aria-controls="id_password" aria-pressed="false" aria-label="Mostrar senha">
+                                        <span id="togglePasswordText">Mostrar</span>
+                                    </button>
                                 </div>
-                            {% endif %}
-                        </div>
+                                {% if form.password.errors %}
+                                    <div class="invalid-feedback d-block">
+                                        {{ form.password.errors|striptags }}
+                                    </div>
+                                {% endif %}
+                            </div>
 
-                        {# Campo oculto para redirecionar após o login bem-sucedido #}
-                        <input type="hidden" name="next" value="{{ next }}">
+                            <input type="hidden" name="next" value="{{ next }}">
 
-                        <div class="d-flex align-items-center justify-content-between mt-4 mb-0">
-                            {# Em login.html #}
-                            <a class="small" href="{% url 'contas:password_reset' %}">Esqueceu a senha?</a>
-                                                        <button class="btn btn-primary" type="submit">Login</button>
-                        </div>
-                    </form>
-                </div>
-                <div class="card-footer text-center py-3">
-                    {# Linha CORRIGIDA: #}
-                       <div class="small"><a href="{% url 'contas:registrar' %}">Não tem uma conta? Cadastre-se!</a></div>
+                            <div class="d-grid mt-4">
+                                <button class="btn btn-primary btn-login" type="submit" id="loginSubmitBtn">Entrar</button>
+                            </div>
+
+                            <div class="login-links mt-3">
+                                <a class="small" href="{% url 'contas:password_reset' %}">Esqueci minha senha</a>
+                                <a class="small fw-semibold" href="{% url 'contas:registrar' %}">Cadastrar minha igreja</a>
+                            </div>
+                        </form>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
 </div>
+
+<script>
+(function() {
+    var btn = document.getElementById('togglePassword');
+    var input = document.getElementById('id_password');
+    var text = document.getElementById('togglePasswordText');
+    if (btn && input) {
+        btn.addEventListener('click', function() {
+            var showing = input.type === 'text';
+            input.type = showing ? 'password' : 'text';
+            btn.setAttribute('aria-pressed', String(!showing));
+            btn.setAttribute('aria-label', showing ? 'Mostrar senha' : 'Ocultar senha');
+            if (text) text.textContent = showing ? 'Mostrar' : 'Ocultar';
+        });
+    }
+
+    var form = document.getElementById('loginForm');
+    var submitBtn = document.getElementById('loginSubmitBtn');
+    if (form && submitBtn) {
+        form.addEventListener('submit', function() {
+            if (submitBtn.disabled) return false;
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Entrando...';
+        });
+    }
+})();
+</script>
+
+{% endblock %}
+
+{% block auth_footer %}
+  {% include 'includes/auth_footer.html' with auth_footer_centered=True %}
 {% endblock %}
