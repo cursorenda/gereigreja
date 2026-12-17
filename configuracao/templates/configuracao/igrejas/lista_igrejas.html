@@ -14,6 +14,35 @@
             border: 1px solid rgba(13, 110, 253, .15);
             background: #f8fbff;
         }
+        @media (max-width: 767.98px) {
+            .ig-list {
+                overflow-x: visible;
+            }
+            .ig-list table,
+            .ig-list tbody {
+                display: block;
+            }
+            .ig-list thead {
+                display: none;
+            }
+            .ig-list .ig-church-row {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr);
+                gap: .5rem;
+                padding: .75rem;
+                margin-bottom: .75rem;
+                border: var(--bs-border-width) solid var(--bs-border-color);
+                border-radius: var(--bs-border-radius);
+            }
+            .ig-list .ig-church-row > * {
+                min-width: 0;
+                padding: 0;
+                border: 0;
+                background: transparent;
+                box-shadow: none;
+                overflow-wrap: anywhere;
+            }
+        }
     </style>
 
     <h1 class="mt-4">Gerenciar Igrejas</h1>
@@ -92,28 +121,28 @@
             </div>
 
             {# Tabela de Igrejas #}
-            <div class="table-responsive">
-                <table class="table table-hover align-middle">
+            <div class="table-responsive ig-list">
+                <table class="table table-hover align-middle" role="table" aria-label="Igrejas do ministério">
                     <thead>
-                        <tr>
-                            <th>Nome da Igreja</th>
-                            <th>Tipo da Igreja</th>
-                            <th>Cidade/Estado</th>
-                            <th>Responsável</th>
-                            <th>Telefone</th>
-                            <th class="text-end">Ações</th>
+                        <tr role="row">
+                            <th scope="col">Nome da Igreja</th>
+                            <th scope="col">Tipo da Igreja</th>
+                            <th scope="col">Cidade/Estado</th>
+                            <th scope="col">Responsável</th>
+                            <th scope="col">Telefone</th>
+                            <th scope="col" class="text-end">Ações</th>
                         </tr>
                     </thead>
-                    <tbody>
+                    <tbody role="rowgroup">
                         {% for igreja in igrejas %}
-                        <tr>
-                            <td>{{ igreja.nome_igreja }}</td>
-                            <td><span class="badge bg-primary">{{ igreja.get_tipo_igreja_display|default:"-" }}</span></td>
-                            <td>{{ igreja.cidade|default:"-" }} / {{ igreja.get_estado_display|default:igreja.estado|default:"-" }}</td>
-                            <td>{{ igreja.pastor_local|default:"-" }}</td>
-                            <td>{{ igreja.telefone|default:"-" }}</td>
-                            <td class="text-end">
-                                <a href="{% url 'configuracao:editar_igreja_config' igreja.pk %}" class="btn btn-primary btn-sm" title="Editar configurações da igreja">
+                        <tr class="ig-church-row" role="row">
+                            <th scope="row" role="rowheader">{{ igreja.nome_igreja }}</th>
+                            <td role="cell"><span class="badge bg-primary">{{ igreja.get_tipo_igreja_display|default:"-" }}</span></td>
+                            <td class="order-2" role="cell"><span class="d-md-none fw-semibold">Cidade/Estado:</span> {{ igreja.cidade|default:"-" }} / {{ igreja.get_estado_display|default:igreja.estado|default:"-" }}</td>
+                            <td class="order-2" role="cell"><span class="d-md-none fw-semibold">Responsável:</span> {{ igreja.pastor_local|default:"-" }}</td>
+                            <td class="order-2" role="cell"><span class="d-md-none fw-semibold">Telefone:</span> {{ igreja.telefone|default:"-" }}</td>
+                            <td class="order-1 text-md-end" role="cell">
+                                <a href="{% url 'configuracao:editar_igreja_config' igreja.pk %}" class="btn btn-primary btn-sm" title="Editar configurações da igreja" aria-label="Configurar Igreja: {{ igreja.nome_igreja }}">
                                     <i class="fas fa-sliders-h me-1"></i> Configurar Igreja
                                 </a>
                                 {# Formulário de Exclusão #}
