@@ -348,6 +348,48 @@ class Ministerio(models.Model):
         help_text='Data/hora em que a primeira meta das Jornadas (Organize a estrutura da sua igreja) foi confirmada para este ministério.'
     )
 
+    jornada_implantacao_funcao = models.CharField(
+        max_length=40,
+        blank=True,
+        default='',
+        choices=[
+            ('pastor_responsavel', 'Pastor responsável pela igreja'),
+            ('secretario', 'Secretário(a)'),
+            ('tesoureiro', 'Tesoureiro(a)'),
+            ('dirigente', 'Dirigente / líder local'),
+            ('ajudando_implantacao', 'Estou ajudando na implantação'),
+            ('outro', 'Outra função'),
+        ],
+        verbose_name='Jornada: função declarada na implantação',
+        help_text='Declaração informativa de quem está configurando a igreja. Não comprova autoridade pastoral e não concede permissões.'
+    )
+    jornada_implantacao_conduz = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        choices=[
+            ('sim', 'Sim, vou conduzir a implantação'),
+            ('nao', 'Não vou conduzir a implantação'),
+        ],
+        verbose_name='Jornada: conduz a implantação',
+        help_text='Indica se a pessoa que respondeu está conduzindo a implantação. Não nomeia outra pessoa e não concede permissões.'
+    )
+    jornada_implantacao_atualizada_em = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name='Jornada: identificação da implantação atualizada em',
+        help_text='Data/hora da última atualização da declaração de implantação (Jornada).'
+    )
+    jornada_implantacao_registrada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='jornadas_implantacao_registradas',
+        verbose_name='Jornada: identificação registrada por',
+        help_text='Usuário que registrou/atualizou a declaração de implantação. Registro compartilhado do ministério; não concede permissões.'
+    )
+
     # --- CAMPO PARA INTEGRAÇÃO COM GATEWAY DE PAGAMENTO ---
     stripe_customer_id = models.CharField(
         max_length=255, blank=True, null=True,
