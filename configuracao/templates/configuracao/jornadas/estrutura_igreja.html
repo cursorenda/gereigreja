@@ -94,6 +94,106 @@
                     </form>
                 </div>
             </div>
+
+            {% if pode_identificar_implantacao %}
+            <div class="card mb-4 border-info" id="identificacao-implantacao">
+                <div class="card-header bg-info text-dark">
+                    <i class="fas fa-user-check me-1"></i> Identificação na implantação
+                </div>
+                <div class="card-body">
+                    <p class="mb-2">Esta etapa ajuda a orientar os próximos passos da implantação. Suas respostas são informativas: elas <strong>não comprovam autoridade pastoral</strong>, <strong>não criam grupo</strong>, <strong>não atribuem permissão</strong> e <strong>não alteram</strong> o seletor de atuação.</p>
+                    {% if implantacao_identificada %}
+                        <div class="alert alert-success py-2">
+                            <strong>Identificação registrada.</strong>
+                            {% if implantacao_registrada_por %}
+                                Registrada por <strong>{{ implantacao_registrada_por.get_full_name|default:implantacao_registrada_por.username }}</strong>.
+                            {% else %}
+                                Registro compartilhado do ministério.
+                            {% endif %}
+                            {% if ministerio.jornada_implantacao_atualizada_em %}
+                                <span class="small text-muted">(Atualizado em {{ ministerio.jornada_implantacao_atualizada_em|date:'d/m/Y H:i' }})</span>
+                            {% endif %}
+                            <div class="small">Você pode revisar suas respostas quando precisar.</div>
+                        </div>
+                    {% endif %}
+
+                    {% if confirmar_substituicao_identificacao or conflito_versao_identificacao %}
+                        <div class="alert {% if conflito_versao_identificacao %}alert-danger{% else %}alert-warning{% endif %} py-2">
+                            {% if conflito_versao_identificacao %}
+                                <strong>Conflito de atualização.</strong> O registro atual foi preservado. Confira o que está registrado e a resposta que você digitou antes de decidir.
+                            {% else %}
+                                <strong>Substituição de registro.</strong> Esta declaração foi registrada anteriormente por <strong>{{ autor_registro_anterior }}</strong>. Como você é outro administrador autorizado, confirme explicitamente se deseja substituir o registro atual.
+                            {% endif %}
+                            <div class="mt-2 small">
+                                <div class="fw-semibold">Registro atual (persistido)</div>
+                                <div>Função declarada: <strong>{{ funcao_persistida_label|default:'(não informado)' }}</strong></div>
+                                <div>Conduz implantação: <strong>{{ conduz_persistida_label|default:'(não informado)' }}</strong></div>
+                                <div>Autoria: <strong>{% if implantacao_registrada_por %}{{ implantacao_registrada_por.get_full_name|default:implantacao_registrada_por.username }}{% else %}{{ autor_registro_anterior|default:'não identificado' }}{% endif %}</strong>{% if ministerio.jornada_implantacao_atualizada_em %} <span class="text-muted">({{ ministerio.jornada_implantacao_atualizada_em|date:'d/m/Y H:i' }})</span>{% endif %}</div>
+                            </div>
+                            <div class="mt-2 small">
+                                <div class="fw-semibold">Sua resposta em revisão (não salva)</div>
+                                <div>Função declarada: <strong>{{ funcao_digitada_label|default:'(não informado)' }}</strong></div>
+                                <div>Conduz implantação: <strong>{{ conduz_digitada_label|default:'(não informado)' }}</strong></div>
+                            </div>
+                        </div>
+                    {% endif %}
+
+                    <form method="post" class="mt-3">
+                        {% csrf_token %}
+                        <input type="hidden" name="acao" value="salvar_identificacao_implantacao">
+                        <input type="hidden" name="versao_vista" value="{{ implantacao_versao }}">
+                        <input type="hidden" name="destino_original" value="{{ destino_original|default:'continuar' }}">
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Qual é a sua função declarada na igreja?</label>
+                            {% for value, label in funcao_declarada_choices %}
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="funcao_declarada" id="funcao_{{ value }}" value="{{ value }}" {% if funcao_declarada_atual == value %}checked{% endif %} required>
+                                <label class="form-check-label" for="funcao_{{ value }}">{{ label }}</label>
+                            </div>
+                            {% endfor %}
+                            <div class="form-text">Declaração informativa. Não substitui confirmação institucional/pastoral.</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Você vai conduzir a implantação desta igreja no GereIgreja?</label>
+                            {% for value, label in conduz_implantacao_choices %}
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="conduz_implantacao" id="conduz_{{ value }}" value="{{ value }}" {% if conduz_implantacao_atual == value %}checked{% endif %} required>
+                                <label class="form-check-label" for="conduz_{{ value }}">{{ label }}</label>
+                            </div>
+                            {% endfor %}
+                            <div class="form-text">Se você não for conduzir, você pode continuar sem nomear outra pessoa agora.</div>
+                        </div>
+
+                        <div class="alert alert-warning py-2 mb-3">
+                            <strong>Convites e acesso:</strong> aceitar um convite vincula a pessoa ao ministério. O acesso às funções do sistema só acontece depois que um gestor autorizado atribuir papel e igrejas permitidas. Esta etapa não altera grupos, permissões nem regras de aceite.
+                        </div>
+
+                        {% if confirmar_substituicao_identificacao %}
+                        <div class="form-check mb-3">
+                            <input class="form-check-input" type="checkbox" name="confirmar_substituicao" id="confirmar_substituicao" value="1" required>
+                            <label class="form-check-label" for="confirmar_substituicao">Confirmo que desejo substituir o registro anterior de {{ autor_registro_anterior }} por esta declaração.</label>
+                        </div>
+                        {% endif %}
+
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="submit" name="destino" value="convidar" class="btn btn-primary">
+                                <i class="fas fa-envelope me-1"></i> {% if confirmar_substituicao_identificacao or conflito_versao_identificacao %}Salvar esta resposta e convidar alguém agora{% else %}Salvar e convidar alguém agora{% endif %}
+                            </button>
+                            <button type="submit" name="destino" value="continuar" class="btn btn-outline-secondary">
+                                {% if confirmar_substituicao_identificacao or conflito_versao_identificacao %}Salvar esta resposta e continuar depois{% else %}Salvar e continuar depois{% endif %}
+                            </button>
+                            {% if confirmar_substituicao_identificacao or conflito_versao_identificacao %}
+                            <button type="submit" name="acao" value="manter_registro_implantacao_atual" class="btn btn-outline-dark" formnovalidate>
+                                Manter registro atual
+                            </button>
+                            {% endif %}
+                        </div>
+                    </form>
+                </div>
+            </div>
+            {% endif %}
         </div>
 
         <div class="col-lg-4">
