@@ -1,8 +1,11 @@
 # Resumo da Release v1.17.0
 
 - **Versão:** v1.17.0 (minor)
-- **Data de preparação:** 14/12/2026
-- **Status:** preparada localmente; **não publicada/não deployada**
+- **Data:** 14/12/2026
+- **Status:** **PUBLICADA em produção (Render, `gereigreja`/master)** — evidência operacional confirmada.
+  - v1.17.0 inicial: SHA `a4e0245`, deploy 14/12/2026 (horário de Brasília).
+  - Atualização v1.17.0: SHA `2a77903aab1f690e3baf55b718d21e4874ee6c18`, deploy 17/12/2026 16:06 BRT (SHA ativo na preparação da v1.18.0).
+  - Nota: resumo anterior indicava "preparada localmente / não publicada"; corrigido.
 - **Base:** `master` após `da866cf` (v1.16.1), preparada na branch `release/v1.17.0` (PR #7).
 - **Escopo funcional:** cadastro de pessoas e Recepção, cadastro da igreja e login, e Jornadas (Da estrutura da igreja à primeira ficha).
 

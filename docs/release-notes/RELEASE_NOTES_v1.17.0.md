@@ -1,6 +1,9 @@
 # Release Notes — v1.17.0 (14/12/2026)
 
-> Status: **preparada localmente / NÃO publicada**. Deploy e migrations de produção dependem de autorização explícita e pré-requisitos.
+> Status: **PUBLICADA em produção (Render, serviço `gereigreja`, branch `master`)** — evidência operacional confirmada pelo administrador/Render.
+> - **v1.17.0 inicial:** SHA `a4e0245` — deploy em 14/12/2026 (horário de Brasília).
+> - **Atualização v1.17.0:** SHA `2a77903aab1f690e3baf55b718d21e4874ee6c18` — deploy em 17/12/2026 16:06 BRT (SHA ativo no momento da preparação da v1.18.0).
+> Nota: texto original indicava "preparada localmente / NÃO publicada"; corrigido para refletir a publicação real.
 
 ## Resumo
 
