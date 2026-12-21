@@ -68,4 +68,6 @@ jobs:
             tests.test_jornada_estrutura_igreja \
             tests.test_jornada_estrutura_igreja_real \
             tests.test_jornada_secretaria_real \
+            tests.test_jornada_identidade_implantacao \
+            tests.test_jornada_implantacao_0050_db_default \
             --settings=core.settings_test -v 2

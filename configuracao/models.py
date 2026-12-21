@@ -352,6 +352,7 @@ class Ministerio(models.Model):
         max_length=40,
         blank=True,
         default='',
+        db_default='',
         choices=[
             ('pastor_responsavel', 'Pastor responsável pela igreja'),
             ('secretario', 'Secretário(a)'),
@@ -367,6 +368,7 @@ class Ministerio(models.Model):
         max_length=20,
         blank=True,
         default='',
+        db_default='',
         choices=[
             ('sim', 'Sim, vou conduzir a implantação'),
             ('nao', 'Não vou conduzir a implantação'),
