@@ -1343,6 +1343,47 @@ def excluir_igreja(request, igreja_id):
 # ==================================================
 # ========= JORNADAS - PRIMEIRA META (ESTRUTURA) =========
 # ==================================================
+def _versao_identificacao_implantacao(ministerio):
+    dt = ministerio.jornada_implantacao_atualizada_em
+    return dt.isoformat() if dt else ''
+
+
+def _label_choice(field_name, value):
+    for k, label in Ministerio._meta.get_field(field_name).choices:
+        if k == value:
+            return label
+    return ''
+
+
+def _contexto_jornada_estrutura(request, ministerio, avaliacao, resumo, pendencias, motivos_bloqueio, pode_ir_secretaria, proxima_url_secretaria, url_gestao_ministerio, igreja_ativa_e_sede_ou_independente, pode_identificar_implantacao, *, resposta_selecionada='', mostrar_confirmacao=False):
+    return {
+        'ministerio': ministerio,
+        'avaliacao': avaliacao,
+        'resumo': resumo,
+        'pendencias': pendencias,
+        'motivos_bloqueio': motivos_bloqueio,
+        'resposta_selecionada': resposta_selecionada,
+        'mostrar_confirmacao': mostrar_confirmacao,
+        'pode_ir_secretaria': pode_ir_secretaria,
+        'proxima_url_secretaria': proxima_url_secretaria,
+        'url_gestao_ministerio': url_gestao_ministerio,
+        'igreja_ativa_e_sede_ou_independente': igreja_ativa_e_sede_ou_independente,
+        'ja_concluida': bool(ministerio.jornada_estrutura_organizada_em),
+        'pode_identificar_implantacao': pode_identificar_implantacao,
+        'funcao_declarada_atual': ministerio.jornada_implantacao_funcao,
+        'conduz_implantacao_atual': ministerio.jornada_implantacao_conduz,
+        'funcao_declarada_choices': Ministerio._meta.get_field('jornada_implantacao_funcao').choices,
+        'conduz_implantacao_choices': Ministerio._meta.get_field('jornada_implantacao_conduz').choices,
+        'implantacao_identificada': bool(ministerio.jornada_implantacao_funcao and ministerio.jornada_implantacao_conduz),
+        'implantacao_registrada_por': ministerio.jornada_implantacao_registrada_por,
+        'implantacao_versao': _versao_identificacao_implantacao(ministerio),
+        'funcao_persistida_label': _label_choice('jornada_implantacao_funcao', ministerio.jornada_implantacao_funcao),
+        'conduz_persistida_label': _label_choice('jornada_implantacao_conduz', ministerio.jornada_implantacao_conduz),
+        'funcao_digitada_label': '',
+        'conduz_digitada_label': '',
+        'destino_original': '',
+    }
+
 
 @login_required
 @contexto_ministerial_required()
@@ -1360,6 +1401,9 @@ def jornada_estrutura_igreja(request):
     resumo = avaliacao['resumo']
     pendencias = avaliacao['pendencias']
     motivos_bloqueio = avaliacao['motivos_bloqueio']
+
+    estrutura_confirmada_independente = bool(ministerio.jornada_estrutura_organizada_em) and resumo.get('tipo') == 'independente' and not pendencias
+    pode_identificar_implantacao = estrutura_confirmada_independente
 
     # Próximo passo: Secretaria só quando igreja ativa for Sede/Independente e autorizada pelo destino.
     igreja_contexto = getattr(request, 'igreja_ativa', None)
@@ -1391,6 +1435,101 @@ def jornada_estrutura_igreja(request):
             pode_ir_secretaria = False
 
     if request.method == 'POST':
+        acoes = request.POST.getlist('acao')
+        acao = (request.POST.get('acao') or '').strip()
+        if 'manter_registro_implantacao_atual' in acoes:
+            acao = 'manter_registro_implantacao_atual'
+        if acao in ('salvar_identificacao_implantacao', 'manter_registro_implantacao_atual'):
+            if not pode_identificar_implantacao:
+                messages.error(request, 'Esta etapa está disponível apenas para Igreja Independente com estrutura confirmada.')
+                return redirect('configuracao:jornada_estrutura_igreja')
+            if acao == 'manter_registro_implantacao_atual':
+                messages.info(request, 'Nenhuma alteração foi salva. O registro atual foi mantido.')
+                return redirect('configuracao:jornada_estrutura_igreja')
+
+            funcao = (request.POST.get('funcao_declarada') or '').strip()
+            conduz = (request.POST.get('conduz_implantacao') or '').strip()
+            versao_vista = (request.POST.get('versao_vista') or '').strip()
+            destino_original = (
+                request.POST.get('destino')
+                or request.POST.get('destino_original')
+                or 'continuar'
+            ).strip()
+            if destino_original not in ('convidar', 'continuar'):
+                destino_original = 'continuar'
+            funcoes_validas = {k for k, _ in Ministerio._meta.get_field('jornada_implantacao_funcao').choices}
+            conduz_validos = {k for k, _ in Ministerio._meta.get_field('jornada_implantacao_conduz').choices}
+            if funcao not in funcoes_validas or conduz not in conduz_validos:
+                messages.error(request, 'Selecione sua função declarada e informe se você vai conduzir a implantação.')
+                return redirect('configuracao:jornada_estrutura_igreja')
+
+            with transaction.atomic():
+                ministerio_locked = Ministerio.objects.select_for_update().get(pk=ministerio.pk)
+                avaliacao_atual = avaliar_estrutura_para_jornada(ministerio_locked)
+                resumo_atual = avaliacao_atual['resumo']
+                pendencias_atual = avaliacao_atual['pendencias']
+                pode_identificar_implantacao_atual = bool(ministerio_locked.jornada_estrutura_organizada_em) and resumo_atual.get('tipo') == 'independente' and not pendencias_atual
+                if not pode_identificar_implantacao_atual:
+                    messages.error(request, 'Esta etapa está disponível apenas para Igreja Independente com estrutura confirmada.')
+                    return redirect('configuracao:jornada_estrutura_igreja')
+
+                versao_atual = _versao_identificacao_implantacao(ministerio_locked)
+                registro_existente = bool(ministerio_locked.jornada_implantacao_funcao and ministerio_locked.jornada_implantacao_conduz)
+                autor_anterior = ministerio_locked.jornada_implantacao_registrada_por
+                autor_anterior_id = getattr(autor_anterior, 'pk', None)
+                autor_nome = ''
+                if autor_anterior_id:
+                    autor_nome = autor_anterior.get_full_name().strip() or autor_anterior.get_username()
+                elif registro_existente:
+                    autor_nome = 'um administrador anterior (não identificado)'
+
+                def _render_conflito(msg, *, exigir_confirmacao=False, conflito_versao=False):
+                    messages.warning(request, msg)
+                    contexto_sub = _contexto_jornada_estrutura(request, ministerio_locked, avaliacao_atual, resumo_atual, pendencias_atual, avaliacao_atual['motivos_bloqueio'], pode_ir_secretaria, proxima_url_secretaria, url_gestao_ministerio, igreja_ativa_e_sede_ou_independente, pode_identificar_implantacao_atual)
+                    contexto_sub.update({
+                        'funcao_declarada_atual': funcao,
+                        'conduz_implantacao_atual': conduz,
+                        'funcao_digitada_label': _label_choice('jornada_implantacao_funcao', funcao),
+                        'conduz_digitada_label': _label_choice('jornada_implantacao_conduz', conduz),
+                        'confirmar_substituicao_identificacao': exigir_confirmacao,
+                        'autor_registro_anterior': autor_nome,
+                        'implantacao_versao': versao_atual,
+                        'conflito_versao_identificacao': conflito_versao,
+                        'destino_original': destino_original,
+                    })
+                    return render(request, 'configuracao/jornadas/estrutura_igreja.html', contexto_sub)
+
+                if versao_vista != versao_atual:
+                    return _render_conflito(
+                        'Esta declaração foi atualizada enquanto você revisava. O registro atual foi preservado; confira abaixo o que está registrado e a resposta que você digitou antes de decidir.',
+                        conflito_versao=True,
+                    )
+
+                eh_outro_autor = registro_existente and (autor_anterior_id != request.user.pk)
+                confirmou_substituicao = request.POST.get('confirmar_substituicao') == '1'
+                if eh_outro_autor and not confirmou_substituicao:
+                    return _render_conflito(
+                        f'Esta declaração já foi registrada por {autor_nome}. Revise os dados e confirme a atualização explícita para substituí-la.',
+                        exigir_confirmacao=True,
+                    )
+
+                agora = timezone.now()
+                atual_em = ministerio_locked.jornada_implantacao_atualizada_em
+                if atual_em and agora <= atual_em:
+                    agora = atual_em + timedelta(microseconds=1)
+
+                ministerio_locked.jornada_implantacao_funcao = funcao
+                ministerio_locked.jornada_implantacao_conduz = conduz
+                ministerio_locked.jornada_implantacao_atualizada_em = agora
+                ministerio_locked.jornada_implantacao_registrada_por = request.user
+                ministerio_locked.save(update_fields=['jornada_implantacao_funcao', 'jornada_implantacao_conduz', 'jornada_implantacao_atualizada_em', 'jornada_implantacao_registrada_por'])
+
+            if destino_original == 'convidar':
+                messages.success(request, 'Identificação registrada. Você pode convidar alguém agora. O acesso só será liberado após atribuição por gestor autorizado.')
+                return redirect('contas:enviar_convite')
+            messages.success(request, 'Identificação registrada. Você pode revisar esta resposta quando precisar.')
+            return redirect('configuracao:jornada_estrutura_igreja')
+
         resposta = (request.POST.get('resposta') or '').strip()
         confirmar = request.POST.get('confirmar') == '1'
 
@@ -1422,6 +1561,12 @@ def jornada_estrutura_igreja(request):
                 'url_gestao_ministerio': url_gestao_ministerio,
                 'igreja_ativa_e_sede_ou_independente': igreja_ativa_e_sede_ou_independente,
                 'ja_concluida': bool(ministerio.jornada_estrutura_organizada_em),
+                'pode_identificar_implantacao': pode_identificar_implantacao,
+                'funcao_declarada_atual': ministerio.jornada_implantacao_funcao,
+                'conduz_implantacao_atual': ministerio.jornada_implantacao_conduz,
+                'funcao_declarada_choices': Ministerio._meta.get_field('jornada_implantacao_funcao').choices,
+                'conduz_implantacao_choices': Ministerio._meta.get_field('jornada_implantacao_conduz').choices,
+                'implantacao_identificada': bool(ministerio.jornada_implantacao_funcao and ministerio.jornada_implantacao_conduz),
             }
             return render(request, 'configuracao/jornadas/estrutura_igreja.html', context)
 
@@ -1446,6 +1591,7 @@ def jornada_estrutura_igreja(request):
                         'mostrar_confirmacao': True,
                         'pode_ir_secretaria': pode_ir_secretaria,
                         'proxima_url_secretaria': proxima_url_secretaria,
+                        'url_gestao_ministerio': url_gestao_ministerio,
                         'ja_concluida': bool(ministerio_locked.jornada_estrutura_organizada_em),
                     }
                     return render(request, 'configuracao/jornadas/estrutura_igreja.html', context, status=400)
@@ -1462,6 +1608,7 @@ def jornada_estrutura_igreja(request):
                         'mostrar_confirmacao': True,
                         'pode_ir_secretaria': pode_ir_secretaria,
                         'proxima_url_secretaria': proxima_url_secretaria,
+                        'url_gestao_ministerio': url_gestao_ministerio,
                         'ja_concluida': bool(ministerio_locked.jornada_estrutura_organizada_em),
                     }
                     return render(request, 'configuracao/jornadas/estrutura_igreja.html', context, status=400)
@@ -1484,7 +1631,19 @@ def jornada_estrutura_igreja(request):
         'mostrar_confirmacao': request.GET.get('confirmar') == '1',
         'pode_ir_secretaria': pode_ir_secretaria,
         'proxima_url_secretaria': proxima_url_secretaria,
+        'url_gestao_ministerio': url_gestao_ministerio,
         'ja_concluida': bool(ministerio.jornada_estrutura_organizada_em),
+        'pode_identificar_implantacao': pode_identificar_implantacao,
+        'funcao_declarada_atual': ministerio.jornada_implantacao_funcao,
+        'conduz_implantacao_atual': ministerio.jornada_implantacao_conduz,
+        'funcao_declarada_choices': Ministerio._meta.get_field('jornada_implantacao_funcao').choices,
+        'conduz_implantacao_choices': Ministerio._meta.get_field('jornada_implantacao_conduz').choices,
+        'implantacao_identificada': bool(ministerio.jornada_implantacao_funcao and ministerio.jornada_implantacao_conduz),
+        'implantacao_registrada_por': ministerio.jornada_implantacao_registrada_por,
+        'implantacao_versao': _versao_identificacao_implantacao(ministerio),
+        'confirmar_substituicao_identificacao': False,
+        'autor_registro_anterior': '',
+        'conflito_versao_identificacao': False,
     }
     return render(request, 'configuracao/jornadas/estrutura_igreja.html', context)
 
