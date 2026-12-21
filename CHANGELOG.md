@@ -1,8 +1,59 @@
+# v1.18.0 — 21/12/2026 (preparação)
+
+> **Release CANDIDATA / NÃO PUBLICADA.** Release **minor**. Deploy e migrations de produção dependem de autorização explícita, pré-requisitos operacionais (ambiente/banco exatos, backup atual, restore comprovado, janela de manutenção, plano de reversão) e checklist de publicação.
+>
+> - **Data de preparação:** 21/12/2026
+> - **Data efetiva de publicação:** a confirmar (somente após deploy autorizado e homologação pós-publicação)
+> - **SHA funcional homologado (base desta preparação):** `1b78e9c0aa901afd6e03db43c462f9219fd22c6f` (master)
+> - **SHA final da release:** a definir (será o SHA que contiver o CHANGELOG da v1.18.0 e a preparação documental integrada; `1b78e9c` é apenas o SHA funcional homologado, não o SHA final)
+> - **SHA efetivamente publicado:** a confirmar no momento do deploy
+
+Release minor após `v1.17.0`. Base produtiva confirmada no Render: serviço `gereigreja`, branch `master`, SHA ativo `2a77903aab1f690e3baf55b718d21e4874ee6c18` (v1.17.0, atualização publicada 17/12/2026 16:06 BRT). Delta real desta preparação (sobre o SHA funcional homologado): 5 commits / 10 arquivos (migrations `configuracao.0049` e `configuracao.0050`). O SHA final da release/da publicação pode diferir se houver correções aprovadas antes do deploy; não usar `1b78e9c` como SHA definitivo de deploy.
+
+### 1. Funcionalidades e correções (delta real)
+
+- **Jornada Independente (Configurações > Jornadas) — identificação da implantação (PR #11, Refs #10):** etapa informativa para registrar quem está conduzindo a implantação (função declarada + se conduz a implantação), com autoria e data. Não comprova autoridade pastoral e não concede permissões.
+- **Concorrência segura na declaração (PR #11):** proteção contra salvamentos simultâneos. Quando outro administrador registra declaração no intervalo (ou a declaração original não tem autor identificado), o sistema exige confirmação explícita antes de substituir. **Quando a versão vista ficou desatualizada por alteração mais recente que o usuário não viu, a confirmação não permite substituir:** o sistema exige nova revisão antes de salvar. A resposta do usuário é preservada em conflito (reenvio sem retrabalho).
+- **Orientação pós-declaração (PR #11):** mantém encaminhamento para convidar colaboradores/definir acessos pelo fluxo canônico (sem conceder permissões automaticamente).
+- **Compatibilidade de cadastro durante migração/rollback (PR #16, Refs #10):** correção corretiva da `0049` (NOT NULL sem default persistente no PostgreSQL) via migration `0050_jornada_implantacao_db_defaults` (`db_default=''`), preservando a `0049` imutável. Evita quebra de cadastro de Ministério em janela mista/rollback de código.
+
+### 2. Migrations
+
+Novas nesta release (aplicar somente com autorização e pré-requisitos; ver runbook):
+
+```text
+configuracao.0049_ministerio_jornada_identificacao_implantacao
+configuracao.0050_jornada_implantacao_db_defaults
+```
+
+Dependências: base produtiva confirmada em `2a77903` (v1.17.0). A 0050 depende da 0049 e deve ser aplicada na mesma janela controlada antes de reabrir cadastros/gravações.
+
+### 3. Validação (pré-release, ambientes descartáveis)
+
+- CI PR #16 (run 50839854400, SUCCESS): 134 testes, 133 aprovados, 1 skip Playwright preexistente.
+- PostgreSQL real descartável P3.13 (regularizado, RUN_ID 6644928f0fc7): 29 testes OK (3 regressão 0050 + 4 concorrência real PR #11 + 22 identidade implantação), guardas respeitadas.
+- SQLite (core.settings_test): 101 testes OK (71 jornada/estrutura/0050 + 30 contas/permissões/login) sem repetir suítes desnecessariamente.
+- Homologação visual PR #11 (Playwright, sandbox descartável) preservada como evidência anterior.
+- Cenários A-E (compatibilidade/rollback) aprovados em PostgreSQL descartável, incluindo cadastro real C/E após correção.
+
+### 4. Pendências para publicação (obrigatórias)
+
+- [ ] Confirmação do estado das migrations no banco produtivo (0049/0050) antes do deploy.
+- [ ] Backup atualizado + restore comprovado em ambiente isolado; RPO/RTO/rollback definidos.
+- [ ] Janela de manutenção + bloqueio efetivo de gravações incompatíveis (web/cron/outros escritores).
+- [ ] Aplicar 0049 e 0050 na mesma janela controlada antes de reabrir cadastro; validar defaults no PostgreSQL.
+- [ ] Deploy manual do SHA aprovado (Render, AutoDeploy desativado).
+- [ ] Smoke pós-deploy e homologação pós-publicação; monitoramento do Cron Job.
+- [ ] Marcar release como publicada somente após confirmação do deploy/homologação.
+
 # v1.17.0 — 14/12/2026
 
-⚠️ **Release preparada localmente** — NÃO publicada em produção. Deploy/migrations de produção pendentes de autorização explícita e pré-requisitos (ambiente/banco exatos, backup atual, restore comprovado, plano de reversão).
+> **Publicada em produção (Render, serviço `gereigreja`, branch `master`)** — evidência operacional confirmada pelo administrador/Render.
+> - **v1.17.0 inicial:** SHA `a4e0245` — deploy em 14/12/2026 (horário de Brasília).
+> - **Atualização v1.17.0:** SHA `2a77903aab1f690e3baf55b718d21e4874ee6c18` — deploy em 17/12/2026 16:06 BRT (SHA ativo no momento da preparação da v1.18.0).
+> Nota: o texto original desta seção foi preparado antes da publicação e mantinha status "não publicada"; corrigido para refletir a publicação real.
 
-Release minor após `v1.16.1` (`da866cf`), preparada na branch `release/v1.17.0` (PR #7), ainda não publicada no origin/master no momento da preparação.
+Release minor após `v1.16.1` (`da866cf`), preparada na branch `release/v1.17.0` (PR #7) e publicada em produção (inicial `a4e0245`, atualização `2a77903`).
 
 ### 1. Funcionalidades (por escopo)
 
@@ -43,7 +94,9 @@ Dependências já versionadas na base (HEAD): `configuracao.0046_alteracao_check
 
 # v1.16.1 — 10/12/2026
 
-⚠️ **Candidata / ainda não publicada.** Pacote corretivo local validado em testes (`core.settings_test`), sem deploy, sem publicação, sem commit/push nesta etapa. Não altera regras comerciais, planos, migrations ou configurações de produção.
+> **Publicada em produção (Render)** — SHA `da866cf`, deploy em 11/12/2026 (evidência operacional confirmada pelo administrador/Render). Nota: o texto original desta seção indicava "Candidata / ainda não publicada" no momento da preparação local; status corrigido para refletir a publicação real.
+
+Pacote corretivo validado em testes (`core.settings_test`) antes da publicação. Não altera regras comerciais, planos, migrations ou configurações de produção.
 
 Base de referência: v1.16.0 publicada em 09/12/2026 (commit `358422c586f642ff1bc68a3cc96d437631a954f2`).
 
