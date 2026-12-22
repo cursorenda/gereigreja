@@ -53,10 +53,12 @@ Classificar pelo **risco efetivo** (não só pelo tipo de mudança). Autenticaç
 |---|---|---|---|
 | **N1 baixo** | visual, texto, docs, SEO sem lógica | check/lint/build aplicável + revisão visual | CI/gate verde; sem migration |
 | **N2 médio** | funcional sem alteração estrutural | N1 + testes do app/fluxo afetado + regressões relacionadas + `makemigrations --check --dry-run` | revisão + evidência de teste |
-| **N3 alto** | migration/alteração estrutural | N2 + migration em PostgreSQL descartável (migrations habilitadas) + `migrate/plan` + smoke + compatibilidade de rollback avaliada | backup especial + restore comprovado + RPO/RTO + janela + bloqueio de escritores quando aplicável + autorização explícita |
-| **N4 crítico** | dados críticos, segurança, infra, tenant/auth/permissão sensível | N3 quando houver schema + testes segurança/tenant + revisão focada | dupla confirmação alvo+ação; plano rollback/comunicação; sem dados produtivos em CI; sem credencial exposta |
+| **N3 alto** | migration/alteração estrutural | N2 + migration em PostgreSQL descartável (migrations habilitadas) + `migrate --plan` + smoke + compatibilidade de rollback avaliada | backup especial + restore comprovado + RPO/RTO + janela + bloqueio de escritores quando aplicável + autorização explícita |
+| **N4 crítico** | dados críticos, segurança, infra, tenant/auth/permissão sensível | N3 quando houver schema + testes segurança/tenant + revisão focada | dupla confirmação alvo+ação; plano rollback/comunicação; sem dados produtivos em CI; sem credencial exposta; transformação/exclusão de dados exige proteção adequada de backup e recuperação mesmo sem migration de schema |
 
 **N1/N2:** não exigem novo backup especial nem nova restauração por commit, PR, merge ou deploy, desde que a política operacional vigente esteja atendida e não haja risco adicional identificado. N3/N4 seguem os bloqueadores acima.
+
+**Aplicação proporcional:** todas as seções deste checklist são aplicadas proporcionalmente ao risco e ao escopo efetivamente alterado. Pode-se marcar **N/A — Não aplicável** com justificativa objetiva, sem exigir testes de módulos não afetados quando não houver risco de regressão. **Nunca** dispensar controles obrigatórios do nível de risco aplicável.
 
 Tipos (podem coexistir com o nível): Hotfix, Corretiva, Evolutiva, Nova Funcionalidade, Major. O nível N1–N4 define a profundidade de validação/aprovação.
 
@@ -70,7 +72,7 @@ Separar obrigatoriamente (não tratar como sinônimos):
 - **Pull Request** — proposta de merge com escopo, risco N1–N4, testes, impacto de migration/rollback.
 - **Merge** — integração após gates verdes e aprovação.
 - **Release** — versão candidata/aprovada (notas/changelog/tag/SHA); não implica deploy.
-- **Deploy** — publicação no ambiente alvo autorizado.
+- **Deploy** — publicação no ambiente alvo autorizado. Documentação exclusivamente interna pode ser integrada (merge) sem exigir deploy, quando não houver mudança de runtime/ambiente.
 - **Backup operacional** — rotina recorrente de proteção/recuperabilidade.
 - **Backup especial pré-migration** — snapshot consistente antes de janela N3/N4.
 - **Comprovação de restauração** — restore isolado periódico/antes da janela para provar recuperabilidade.
@@ -241,7 +243,7 @@ Distinguir claramente:
 
 - **Backup operacional recorrente:** rotina diária (proposta inicial) para proteção contínua; integridade (SHA-256) por execução; credenciais protegidas pelo SO (não IA/chat/repo); automação preferencial com `pg_dump -w` em ambiente controlado. **Política proposta — depende da conclusão e homologação da P1; não declarar automação inexistente como ativa.**
 - **Backup especial pré-migration:** snapshot consistente imediatamente antes de janela N3/N4, com alvo confirmado, hash, metadados e retenção definida.
-- **Comprovação periódica de restauração:** restore isolado (proposta inicial semanal) para provar recuperabilidade; registrar exit codes, checks agregados e tempo (RTO observado). **Política proposta — depende da P1.**
+- **Comprovação periódica de restauração:** restore isolado (proposta inicial semanal) para provar recuperabilidade; registrar exit codes, checks agregados e **tempo observado de restauração do banco** (distinto do **RTO completo** da recuperação do serviço, que inclui diagnóstico, decisão, restore, validação e retorno operacional). **Política proposta — depende da P1.**
 
 **Distinção de ambientes:** CI e desenvolvimento usam bancos descartáveis/dados sintéticos (sem dados produtivos). Restaurações operacionais isoladas usam dados reais protegidos, em ambiente controlado, com acesso restrito, sem integração externa e sem exposição a agentes/CI.
 
@@ -253,6 +255,7 @@ Antes de janela produtiva, registrar um relatório único:
 
 - Release/SHA(s) alvo / ambiente-alvo / risco (N1–N4).
 - Checklist: CI/gates, testes, migrations planejadas, backup, restore comprovado, RPO/RTO, bloqueio de escritores, rollback, comunicação.
+- Itens não aplicáveis podem ser marcados **N/A** (com justificativa objetiva), inclusive migrations, backup especial, restauração extraordinária, bloqueio de escritores e outros requisitos não aplicáveis ao risco/escopo.
 - Evidências: links/IDs de PR/CI, hashes, timestamps, checks agregados.
 - Pendências bloqueadoras (se houver).
 - **Parecer:** GO / GO condicionado / NO-GO.
