@@ -145,6 +145,10 @@ Antes de qualquer operação de migration com potencial de escrita:
 - verificar documentação relevante;
 - preservar backup quando aplicável.
 
+**Banco descartável/local isolado (CI ou desenvolvimento com dados sintéticos):** permitido aplicar migrations para validação quando o alvo for inequivocamente descartável/local, sem dados produtivos, com settings de teste/migrations adequado e sem contornar guardas de segurança (ex.: P3.13). Isso é distinto de **restauração operacional isolada com dados reais protegidos** (que exige autorização, ambiente controlado e tratamento de dados sensíveis). Não autoriza produção.
+
+**Verificações de compatibilidade estrutural:** em CI, `makemigrations --check --dry-run` e testes de migration só contam como prova estrutural quando executados com migrations efetivamente habilitadas (ex.: `core.settings_test_migrations`/ambiente equivalente). Não apresentar teste com migrations desabilitadas como prova de compatibilidade.
+
 Para produção, exigir:
 
 ```text
@@ -214,6 +218,29 @@ aplique
 ```
 
 isso **não** equivale a autorização para produção.
+
+### 9.1 Autorização de Janela Delimitada (exceção controlada)
+
+Para reduzir microconfirmações redundantes sem enfraquecer a segurança, o administrador pode conceder **uma autorização delimitada por janela/release**, válida apenas quando todos os campos abaixo estiverem explícitos:
+
+- objetivo e tipo de ato (commit / PR / merge / release / deploy / backup / restore / migration);
+- SHA(s) ou branch/artefato permitido(s);
+- alvo exato (repo/serviço/projeto/banco/host/ambiente);
+- escopo permitido e escopo proibido;
+- prazo/janela;
+- responsável;
+- critérios de interrupção (stop conditions);
+- plano de rollback/contingência quando aplicável.
+
+**Para autorização de criação de commits:** registrar SHA de base, branch e arquivos permitidos antes do commit; registrar o SHA resultante após o commit.
+
+Dentro dessa janela, o agente pode executar **sem nova microconfirmação** apenas os passos **pré-aprovados, não destrutivos e dentro do escopo** (ex.: inspeções, testes locais, checks, coleta de evidências, preparação de PR/diff, verificação de SHA/estado). Não repetir confirmação da **mesma ação concreta** já expressamente aprovada quando alvo, SHA, escopo, prazo e condições continuam válidos e a política permite.
+
+**Sempre exigir autorização explícita** para produção, migrations, deploy, restore produtivo e operações destrutivas. Quando essas ações já estiverem incluídas na janela, não exigir repetição da confirmação da mesma ação se alvo/SHA/escopo/prazo/condições permanecerem válidos; exigir **nova autorização** antes de qualquer desvio.
+
+**Interromper imediatamente** quando houver: SHA/alvo/escopo diferente do autorizado; ambiente/banco ambíguo; CI/check falho; dump/restore/hash divergente; migration fora da lista; conflito inesperado; erro não previsto; evidência inconsistente.
+
+Esta autorização é **temporária, delimitada e auditável**. Não cria permissão genérica, permanente ou implícita para produção/destruição.
 
 ## 10. Multi-tenancy e isolamento
 
@@ -455,7 +482,9 @@ git reset --hard
 git clean -fd
 ```
 
-sem pedido explícito.
+sem pedido/autorização explícita.
+
+Dentro de **Autorização de Janela Delimitada (§9.1)**, `git add/commit/push` podem ser executados sem nova microconfirmação **somente** se estiverem explicitamente incluídos no escopo autorizado (SHA/branch/alvo definidos) e a cada passo houver evidência de conformidade. `git reset --hard` e `git clean -fd` permanecem de alto risco: só com confirmação pontual explícita no momento do ato.
 
 Inspeções seguras como:
 

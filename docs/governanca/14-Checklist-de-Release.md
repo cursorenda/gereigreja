@@ -8,8 +8,8 @@
 
 1. Objetivo
 2. Filosofia de Release
-3. Tipos de Release
-4. Preparação
+3. Tipos de Release e Matriz de Risco (N1–N4)
+4. Preparação e Separação de Atos
 5. Checklist de Código
 6. Checklist de Banco de Dados
 7. Checklist de Segurança
@@ -21,7 +21,9 @@
 13. Deploy
 14. Pós-Deploy
 15. Rollback
-16. Princípios Finais
+16. Backup e Comprovação de Recuperabilidade
+17. Modelo de Relatório Consolidado GO/NO-GO (por release)
+18. Princípios Finais
 
 ---
 
@@ -43,29 +45,44 @@ Todo deploy deverá seguir um processo padronizado.
 
 ---
 
-# 3. Tipos de Release
+# 3. Tipos de Release e Matriz de Risco (N1–N4)
 
-O GereIgreja poderá realizar diferentes tipos de publicação:
+Classificar pelo **risco efetivo** (não só pelo tipo de mudança). Autenticação, segurança, isolamento ministerial e permissões sensíveis recebem classificação compatível com o impacto, **mesmo sem migration**.
 
-- Correção de Bugs (Hotfix)
-- Atualização Corretiva
-- Atualização Evolutiva
-- Nova Funcionalidade
-- Grande Versão (Major Release)
+| Nível | Escopo típico | Validação mínima | Bloqueadores |
+|---|---|---|---|
+| **N1 baixo** | visual, texto, docs, SEO sem lógica | check/lint/build aplicável + revisão visual | CI/gate verde; sem migration |
+| **N2 médio** | funcional sem alteração estrutural | N1 + testes do app/fluxo afetado + regressões relacionadas + `makemigrations --check --dry-run` | revisão + evidência de teste |
+| **N3 alto** | migration/alteração estrutural | N2 + migration em PostgreSQL descartável (migrations habilitadas) + `migrate/plan` + smoke + compatibilidade de rollback avaliada | backup especial + restore comprovado + RPO/RTO + janela + bloqueio de escritores quando aplicável + autorização explícita |
+| **N4 crítico** | dados críticos, segurança, infra, tenant/auth/permissão sensível | N3 quando houver schema + testes segurança/tenant + revisão focada | dupla confirmação alvo+ação; plano rollback/comunicação; sem dados produtivos em CI; sem credencial exposta |
 
-Cada tipo deverá possuir planejamento compatível com seu impacto.
+**N1/N2:** não exigem novo backup especial nem nova restauração por commit, PR, merge ou deploy, desde que a política operacional vigente esteja atendida e não haja risco adicional identificado. N3/N4 seguem os bloqueadores acima.
+
+Tipos (podem coexistir com o nível): Hotfix, Corretiva, Evolutiva, Nova Funcionalidade, Major. O nível N1–N4 define a profundidade de validação/aprovação.
 
 ---
 
-# 4. Preparação
+# 4. Preparação e Separação de Atos
+
+Separar obrigatoriamente (não tratar como sinônimos):
+
+- **Commit** — registro local da mudança (diff/teste revisados).
+- **Pull Request** — proposta de merge com escopo, risco N1–N4, testes, impacto de migration/rollback.
+- **Merge** — integração após gates verdes e aprovação.
+- **Release** — versão candidata/aprovada (notas/changelog/tag/SHA); não implica deploy.
+- **Deploy** — publicação no ambiente alvo autorizado.
+- **Backup operacional** — rotina recorrente de proteção/recuperabilidade.
+- **Backup especial pré-migration** — snapshot consistente antes de janela N3/N4.
+- **Comprovação de restauração** — restore isolado periódico/antes da janela para provar recuperabilidade.
 
 Antes da publicação verificar:
 
-- branch correta;
+- branch/SHA correto;
 - código revisado;
-- merge concluído;
+- CI/gates verdes;
 - conflitos resolvidos;
-- ambiente atualizado.
+- artefatos de release prontos;
+- autorização de janela delimitada quando houver ações produtivas (§ AGENTS 9.1).
 
 ---
 
@@ -85,15 +102,19 @@ Confirmar que:
 
 # 6. Checklist de Banco de Dados
 
-Verificar:
+Verificar (conforme N3/N4):
 
-- migrations criadas;
-- migrations testadas;
-- backup realizado;
-- rollback possível;
-- índices revisados.
+- migrations criadas e revisadas (`migrate --plan` no alvo correto);
+- `makemigrations --check --dry-run` limpo;
+- migrations testadas em PostgreSQL descartável com **migrations efetivamente habilitadas** (não usar teste com migrations desabilitadas como prova estrutural);
+- guardas de segurança (ex.: P3.13) preservadas;
+- backup especial pré-migration realizado (quando aplicável);
+- restore comprovado em ambiente isolado;
+- RPO/RTO definidos/aprovados para a janela;
+- rollback/forward-fix possível e documentado;
+- índices/locks/tempo de execução revisados.
 
-Nunca executar alterações estruturais sem backup.
+Nunca executar alterações estruturais sem backup. Nunca usar `--fake` automaticamente.
 
 ---
 
@@ -206,18 +227,43 @@ Toda release deverá possuir estratégia de retorno.
 
 O plano deverá prever:
 
-- restauração do banco;
+- restauração do banco (quando aplicável);
 - reversão do código;
 - recuperação de arquivos;
-- comunicação aos responsáveis.
+- comunicação aos responsáveis;
+- compatibilidade schema x código (especialmente após N3).
 
-Rollback faz parte da estratégia de release.
+Rollback faz parte da estratégia de release. Não improvisar `--fake`/correção manual sem diagnóstico.
+
+# 16. Backup e Comprovação de Recuperabilidade
+
+Distinguir claramente:
+
+- **Backup operacional recorrente:** rotina diária (proposta inicial) para proteção contínua; integridade (SHA-256) por execução; credenciais protegidas pelo SO (não IA/chat/repo); automação preferencial com `pg_dump -w` em ambiente controlado. **Política proposta — depende da conclusão e homologação da P1; não declarar automação inexistente como ativa.**
+- **Backup especial pré-migration:** snapshot consistente imediatamente antes de janela N3/N4, com alvo confirmado, hash, metadados e retenção definida.
+- **Comprovação periódica de restauração:** restore isolado (proposta inicial semanal) para provar recuperabilidade; registrar exit codes, checks agregados e tempo (RTO observado). **Política proposta — depende da P1.**
+
+**Distinção de ambientes:** CI e desenvolvimento usam bancos descartáveis/dados sintéticos (sem dados produtivos). Restaurações operacionais isoladas usam dados reais protegidos, em ambiente controlado, com acesso restrito, sem integração externa e sem exposição a agentes/CI.
+
+Definir por medição/aprovação: retenção, segunda cópia segura, RPO/RTO, alertas de falha/rotina vencida. Nunca usar dados produtivos em CI.
+
+# 17. Modelo de Relatório Consolidado GO/NO-GO (por release)
+
+Antes de janela produtiva, registrar um relatório único:
+
+- Release/SHA(s) alvo / ambiente-alvo / risco (N1–N4).
+- Checklist: CI/gates, testes, migrations planejadas, backup, restore comprovado, RPO/RTO, bloqueio de escritores, rollback, comunicação.
+- Evidências: links/IDs de PR/CI, hashes, timestamps, checks agregados.
+- Pendências bloqueadoras (se houver).
+- **Parecer:** GO / GO condicionado / NO-GO.
+- **Autorização de janela** (se GO): escopo, prazo, responsável, stop conditions.
+- **Resultado pós-janela:** executado, evidências, smoke, incidentes, decisão de encerrar/rollback.
 
 ---
 
-# 16. Princípios Finais
+# 18. Princípios Finais
 
-Toda publicação do GereIgreja deverá seguir este checklist.
+Toda publicação do GereIgreja deverá seguir este checklist de forma proporcional ao risco (N1–N4).
 
 Processos consistentes reduzem falhas, aumentam a confiabilidade da plataforma e preservam a experiência das igrejas que utilizam o sistema.
 
