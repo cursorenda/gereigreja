@@ -80,13 +80,13 @@ class H1SEOTest(TestCase):
         response = self.client.get(reverse('login'))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '<h1')
-        self.assertContains(response, 'Login')
+        self.assertRegex(response.content.decode('utf-8'), r'<h1(?:\s[^>]*)?>\s*Entre no GereIgreja\s*</h1>')
 
     def test_cadastro_tem_h1(self):
         response = self.client.get(reverse('contas:registrar'))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, '<h1')
-        self.assertContains(response, 'Criar Conta e Registrar Ministério')
+        self.assertRegex(response.content.decode('utf-8'), r'<h1(?:\s[^>]*)?>\s*Um novo começo para sua gestão\s*</h1>')
 
 
 class CanonicalSEOTest(TestCase):
