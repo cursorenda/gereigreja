@@ -1,5 +1,6 @@
 from django.contrib.auth.models import User
 from django.test import TestCase
+from django.core.exceptions import ValidationError
 from django.urls import reverse
 from django.db.models.signals import post_save
 from django.test import override_settings
@@ -267,3 +268,29 @@ class RegistroPremiumPersistenciaTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.context['form'].errors['senha'])
         self.assertContains(response, str(response.context['form'].errors['senha'][0]))
+
+
+class ValidadorComprimentoSenhaPortuguesTests(TestCase):
+    def test_conserva_regra_codigo_parametros_e_mensagem(self):
+        from contas.validators import MinimumLengthValidator
+
+        for minimo, palavra in ((1, 'caractere'), (12, 'caracteres')):
+            with self.subTest(minimo=minimo):
+                validador = MinimumLengthValidator(min_length=minimo)
+                mensagem = f'A senha deve ter pelo menos {minimo} {palavra}.'
+                with self.assertRaises(ValidationError) as exc:
+                    validador.validate('x' * (minimo - 1))
+                self.assertEqual(exc.exception.code, 'password_too_short')
+                self.assertEqual(exc.exception.params, {'min_length': minimo})
+                self.assertEqual(exc.exception.messages, [mensagem])
+                self.assertEqual(validador.get_help_text(), mensagem)
+                self.assertIsNone(validador.validate('x' * minimo))
+
+    @override_settings(AUTH_PASSWORD_VALIDATORS=[{
+        'NAME': 'contas.validators.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 24},
+    }])
+    def test_registro_utiliza_mensagem_configurada(self):
+        form = RegistroForm(dados_registro())
+        self.assertFalse(form.is_valid())
+        self.assertIn('A senha deve ter pelo menos 24 caracteres.', form.errors['senha'])

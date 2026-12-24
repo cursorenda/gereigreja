@@ -1,11 +1,13 @@
 """Aprovação é estado da organização; não concede atuação ou autorização."""
 from django.contrib.auth.models import Group, User
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase
+from types import SimpleNamespace
+from unittest.mock import patch
 from django.urls import reverse
 
 from contas.constants import ADMIN_MINISTERIO
 from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
-from configuracao.context_onboarding import onboarding_context
+from configuracao.context_onboarding import _pode_cadastrar_primeira_pessoa, onboarding_context
 from configuracao.models import AssinaturaMinisterio, Ministerio, PerfilUsuario, Plano
 from configuracao.models_onboarding import OnboardingStatus
 from tests.test_contas import dados_registro
@@ -59,7 +61,8 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
         self.assertRedirects(response, self.aprovacao, fetch_redirect_response=False)
         confirmation = self.client.get(response.url, follow=True)
         self.assertEqual(confirmation.request['PATH_INFO'], self.aprovacao)
-        self.assertContains(confirmation, 'Aguardando aprovação')
+        self.assertContains(confirmation, 'Cadastro recebido')
+        self.assertContains(confirmation, 'ainda não foi ativada')
 
     def test_sem_vinculo_organizacional_permanece_aguardando_acesso(self):
         self.perfil.delete()
@@ -77,7 +80,8 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
         self.assertIn(response.status_code, (200, 403))
         if response.status_code == 200:
             self.assertEqual(response.request['PATH_INFO'], self.aprovacao)
-            self.assertContains(response, 'Aguardando aprovação')
+            self.assertContains(response, 'Cadastro recebido')
+            self.assertContains(response, 'ainda não foi ativada')
 
     def test_seletor_e_espera_de_permissoes_identificam_aprovacao(self):
         self.client.force_login(self.user)
@@ -157,6 +161,7 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
         self.assertIsNone(context['onboarding_etapa'])
         self.assertIsNone(context['onboarding_ministerio_dados'])
         self.assertIsNone(context['onboarding_igreja_dados'])
+        self.assertFalse(context['onboarding_pode_cadastrar_primeira_pessoa'])
         self.assertEqual(OnboardingStatus.objects.filter(usuario=self.user).count(), before)
 
     def test_endereco_ausente_e_parcial_sem_none_nem_pontuacao_solta(self):
@@ -196,3 +201,66 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
             f"{reverse('configuracao:editar_igreja_config', args=[ministry.igrejas.get().pk])}?aba=geral",
             fetch_redirect_response=False,
         )
+
+
+class AtalhoPrimeiraPessoaTests(SimpleTestCase):
+    def setUp(self):
+        self.request = SimpleNamespace(user=SimpleNamespace(is_authenticated=True))
+        self.ministerio = SimpleNamespace(pk=10, ativo=True)
+        self.igreja = SimpleNamespace(pk=20, ministerio_id=10)
+
+    def test_somente_com_permissao_contexto_e_igreja_no_escopo(self):
+        from contas.contexto_atuacao_enforcement import AcessoComContexto
+
+        with patch('secretaria.utils.has_membro_edit_permission', return_value=True) as permissao, \
+                patch('contas.contexto_atuacao_enforcement.avaliar_acesso_com_contexto',
+                      return_value=AcessoComContexto.PERMITIDO) as contexto, \
+                patch('secretaria.utils.get_allowed_churches_for_membros') as escopo:
+            consulta = escopo.return_value.filter.return_value.exists
+            consulta.return_value = True
+            self.assertTrue(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, self.igreja))
+            escopo.assert_called_with(self.request.user, ministerio_param=self.ministerio)
+            escopo.return_value.filter.assert_called_with(pk=20, ministerio=self.ministerio)
+            consulta.return_value = False
+            self.assertFalse(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, self.igreja))
+            consulta.return_value = True
+            for negado in (AcessoComContexto.SEM_CONTEXTO, AcessoComContexto.CONTEXTO_INCOMPATIVEL,
+                           AcessoComContexto.NEGADO_PELA_POLICY):
+                contexto.return_value = negado
+                self.assertFalse(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, self.igreja))
+            contexto.return_value = AcessoComContexto.PERMITIDO
+            permissao.return_value = False
+            self.assertFalse(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, self.igreja))
+
+    def test_igreja_de_outro_ministerio_inativo_e_ausente_negam_atalho(self):
+        with patch('secretaria.utils.has_membro_edit_permission') as permissao:
+            self.assertFalse(_pode_cadastrar_primeira_pessoa(
+                self.request, self.ministerio, SimpleNamespace(pk=30, ministerio_id=11)))
+            self.assertFalse(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, None))
+            self.request.igreja_ativa = SimpleNamespace(pk=30, ministerio_id=11)
+            self.assertFalse(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, self.igreja))
+            self.request.igreja_ativa = None
+            self.ministerio.ativo = False
+            self.assertFalse(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, self.igreja))
+            permissao.assert_not_called()
+
+    def test_falha_de_permissao_nao_libera_atalho(self):
+        with patch('secretaria.utils.has_membro_edit_permission', side_effect=RuntimeError('teste')):
+            with self.assertLogs('onboarding', level='ERROR'):
+                self.assertFalse(_pode_cadastrar_primeira_pessoa(self.request, self.ministerio, self.igreja))
+
+    def test_template_so_entrega_url_do_atalho_quando_autorizado(self):
+        from django.template.loader import render_to_string
+        contexto = {
+            'mostrar_assistente': True,
+            'onboarding_ministerio_dados': {},
+            'onboarding_igreja_dados': {'nome_igreja': 'Igreja de Teste', 'contexto_ativo': False},
+        }
+        for permitido in (False, True):
+            with self.subTest(permitido=permitido):
+                contexto['onboarding_pode_cadastrar_primeira_pessoa'] = permitido
+                html = render_to_string('partials/assistente_ajuda.html', contexto)
+                self.assertEqual('data-url-cadastrar-pessoa=' in html, permitido)
+                if permitido:
+                    self.assertIn(reverse('secretaria:cadastrar_membro_premium'), html)
+                self.assertIn('data-contexto-ativo="0"', html)
