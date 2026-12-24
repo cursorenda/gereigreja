@@ -2,24 +2,56 @@
 
 // assistente.js - Lógica do assistente de ajuda/onboarding
 
+// Dados vindos de data-attributes voltam a ser texto ao renderizar HTML.
+function escapeOnboardingHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    })[char]);
+}
+
+function onboardingLocalUrl(value, fallback = '') {
+    const url = String(value ?? '');
+    if (!url.startsWith('/') || url.startsWith('//') || /[\u0000-\u0020\\]/.test(url)) {
+        return fallback;
+    }
+    return escapeOnboardingHtml(url);
+}
+
 // Array global de etapas do onboarding. Cada etapa pode ter um label e um HTML ou função de renderização.
 const etapasOnboarding = [
     {
         label: 'Etapa 1 de 4',
         // Esta etapa usa uma função para renderizar HTML dinâmico com os dados do ministério
         renderHtml: function(dados) {
+            const igrejaNome = (dados.igreja_nome || '').trim();
+            const igrejaLabel = dados.igreja_contexto_ativo === '1' ? 'Igreja em uso' : 'Igreja de referência';
+            const urlCadastrar = onboardingLocalUrl(dados.url_cadastrar_pessoa);
+            const blocoIgreja = igrejaNome
+                ? `<div class='onboarding-ministerio-box' style='background:#eef8f7; border:1px solid #cfe8e7; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
+    <b>${igrejaLabel}:</b> ${escapeOnboardingHtml(igrejaNome)}<br>
+    <span style='font-size:0.95em; color:#555;'>Você pode completar os dados da igreja depois.</span>
+</div>`
+                : `<div style='font-size:0.95em; color:#666; margin-bottom:10px;'>Você pode completar os dados da igreja depois.</div>`;
+            const blocoPrimeiraPessoa = urlCadastrar
+                ? `<div style='margin: 10px 0 12px 0;'>
+    <a href="${urlCadastrar}" class='btn btn-success btn-sm' id='onboarding-cadastrar-primeira-pessoa'>Cadastrar primeira pessoa</a>
+    <div style='font-size:0.9em; color:#666; margin-top:6px;'>Comece pelo cadastro da primeira pessoa. A configuração da igreja pode continuar depois.</div>
+</div>`
+                : '';
             return `<p><strong>Bem-vindo ao Gereigreja!</strong></p>
 <p>Confira os dados do seu ministério abaixo.<br>Se algo estiver incorreto, clique em <b>Editar dados</b> para corrigir antes de prosseguir.</p>
+${blocoIgreja}
+${blocoPrimeiraPessoa}
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
-    <b>Nome fantasia:</b> ${dados.nome_fantasia}<br>
-    <b>Razão social:</b> ${dados.razao_social}<br>
-    <b>CNPJ:</b> ${dados.cnpj}<br>
-    <b>Responsável:</b> ${dados.responsavel}<br>
-    <b>E-mail:</b> ${dados.email}<br>
-    <b>Telefone:</b> ${dados.telefone}<br>
-    <b>Endereço:</b> ${dados.endereco}
+    <b>Nome fantasia:</b> ${escapeOnboardingHtml(dados.nome_fantasia)}<br>
+    <b>Razão social:</b> ${escapeOnboardingHtml(dados.razao_social)}<br>
+    <b>CNPJ:</b> ${escapeOnboardingHtml(dados.cnpj)}<br>
+    <b>Responsável:</b> ${escapeOnboardingHtml(dados.responsavel)}<br>
+    <b>E-mail:</b> ${escapeOnboardingHtml(dados.email)}<br>
+    <b>Telefone:</b> ${escapeOnboardingHtml(dados.telefone)}<br>
+    <b>Endereço:</b> ${escapeOnboardingHtml(dados.endereco)}
 </div>
-<a href="${dados.url_editar}" class='btn btn-outline-secondary btn-sm mb-2'>Editar dados</a>
+<a href="${onboardingLocalUrl(dados.url_editar, '#')}" class='btn btn-outline-secondary btn-sm mb-2'>Editar dados</a>
 <div style='font-size:0.95em; color:#666; margin-bottom:10px;'>
     <b>Exemplo de ministério:</b><br>
     Nome fantasia: Ministério Esperança<br>
@@ -36,7 +68,7 @@ const etapasOnboarding = [
             if (!el) {
                 return `<p><strong>Etapa 2: Igreja do Ministério</strong></p><p>Nenhuma igreja cadastrada para este ministério.</p>`;
             }
-            const contextoLabel = el.getAttribute('data-contexto-label') || 'Igreja principal do ministério';
+            const contextoLabel = el.getAttribute('data-contexto-label') || 'Igreja de referência do ministério';
             const nome_igreja = el.getAttribute('data-nome-igreja') || '';
             const tipo_igreja = el.getAttribute('data-tipo-igreja') || '';
             const endereco = el.getAttribute('data-endereco') || '';
@@ -47,17 +79,17 @@ const etapasOnboarding = [
             const data_fundacao = el.getAttribute('data-data-fundacao') || '';
             return `
 <p><strong>Etapa 2: Igreja do Ministério</strong></p>
-<p>Confira os dados da igreja atualmente em contexto no sistema.</p>
+<p>Confira os dados da igreja e a identificação do contexto exibido abaixo.</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
-    <b>Contexto:</b> ${contextoLabel}<br>
-    <b>Nome da igreja:</b> ${nome_igreja}<br>
-    <b>Tipo:</b> ${tipo_igreja}<br>
-    <b>CNPJ:</b> ${cnpj}<br>
-    <b>Responsável:</b> ${responsavel}<br>
-    <b>E-mail:</b> ${email}<br>
-    <b>Telefone:</b> ${telefone}<br>
-    <b>Endereço:</b> ${endereco}<br>
-    <b>Data de fundação:</b> ${data_fundacao}
+    <b>Contexto:</b> ${escapeOnboardingHtml(contextoLabel)}<br>
+    <b>Nome da igreja:</b> ${escapeOnboardingHtml(nome_igreja)}<br>
+    <b>Tipo:</b> ${escapeOnboardingHtml(tipo_igreja)}<br>
+    <b>CNPJ:</b> ${escapeOnboardingHtml(cnpj)}<br>
+    <b>Responsável:</b> ${escapeOnboardingHtml(responsavel)}<br>
+    <b>E-mail:</b> ${escapeOnboardingHtml(email)}<br>
+    <b>Telefone:</b> ${escapeOnboardingHtml(telefone)}<br>
+    <b>Endereço:</b> ${escapeOnboardingHtml(endereco)}<br>
+    <b>Data de fundação:</b> ${escapeOnboardingHtml(data_fundacao)}
 </div>
 <div style='font-size:0.95em; color:#666; margin-bottom:10px;'>
     <b>Exemplo de igreja:</b><br>
@@ -88,11 +120,11 @@ const etapasOnboarding = [
 <p><strong>Etapa 3: Configuração do Sistema</strong></p>
 <p>Veja um resumo das principais configurações do sistema para este ministério.</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
-    <b>Dia padrão da EBD:</b> ${config.ebd_dia_semana || 'Não definido'}<br>
-    <b>Período da EBD:</b> ${config.ebd_periodo || 'Não definido'}<br>
-    <b>Horário da EBD:</b> ${config.ebd_horario || 'Não definido'}<br>
-    <b>Notificar eventos:</b> ${config.notificar_eventos || 'Não definido'}<br>
-    <b>Notificar aniversários:</b> ${config.notificar_aniversarios || 'Não definido'}
+    <b>Dia padrão da EBD:</b> ${escapeOnboardingHtml(config.ebd_dia_semana || 'Não definido')}<br>
+    <b>Período da EBD:</b> ${escapeOnboardingHtml(config.ebd_periodo || 'Não definido')}<br>
+    <b>Horário da EBD:</b> ${escapeOnboardingHtml(config.ebd_horario || 'Não definido')}<br>
+    <b>Notificar eventos:</b> ${escapeOnboardingHtml(config.notificar_eventos || 'Não definido')}<br>
+    <b>Notificar aniversários:</b> ${escapeOnboardingHtml(config.notificar_aniversarios || 'Não definido')}
 </div>
 <a href="${urlEditar}" class='btn btn-outline-secondary btn-sm mb-2'>Editar configuração</a>
 <div style='font-size:0.95em; color:#666; margin-bottom:10px;'>
@@ -130,6 +162,7 @@ const etapasOnboarding = [
 function getOnboardingDados() {
     const el = document.getElementById('onboarding-dados');
     if (!el) return {};
+    const igreja = document.getElementById('onboarding-igreja-dados');
     // Retorna um objeto com todos os dados necessários para a etapa 1
     return {
         nome_fantasia: el.getAttribute('data-nome-fantasia') || '',
@@ -139,7 +172,10 @@ function getOnboardingDados() {
         email: el.getAttribute('data-email') || '',
         telefone: el.getAttribute('data-telefone') || '',
         endereco: el.getAttribute('data-endereco') || '',
-        url_editar: el.getAttribute('data-url-editar') || '#'
+        url_editar: el.getAttribute('data-url-editar') || '#',
+        igreja_nome: igreja?.getAttribute('data-nome-igreja') || '',
+        igreja_contexto_ativo: igreja?.getAttribute('data-contexto-ativo') || '0',
+        url_cadastrar_pessoa: el.getAttribute('data-url-cadastrar-pessoa') || ''
     };
 }
 
@@ -160,6 +196,7 @@ function renderOnboardingEtapa() {
     label.textContent = etapa.label;
     btnVoltar.disabled = etapaAtual === 0;
     btnAvancar.disabled = etapaAtual === etapasOnboarding.length - 1;
+    btnAvancar.textContent = etapaAtual === 0 ? 'Continuar configuração' : 'Avançar';
 }
 
 // Função para mostrar o modal do assistente

@@ -1,19 +1,19 @@
 {% extends 'base_publico.html' %}
-{% block title %}{{ titulo_pagina }} | GereIgreja{% endblock %}
+{% block title %}Cadastro recebido | GereIgreja{% endblock %}
 {% block content %}
 <div class="row justify-content-center">
     <div class="col-md-8 col-lg-6">
         <div class="card my-4">
             <div class="card-body p-4 text-center">
-                <h1 class="h3 mb-3">{{ titulo_pagina }}</h1>
+                <h1 class="h3 mb-3">Cadastro recebido</h1>
                 {% if ministerio %}
                     <p>Olá, {{ request.user.get_full_name|default:request.user.username }}.</p>
-                    <p>O Ministério <strong>{{ ministerio.nome_fantasia }}</strong> está aguardando aprovação de um administrador do GereIgreja.</p>
+                    <p>O cadastro do ministério <strong>{{ ministerio.nome_fantasia }}</strong> foi recebido, mas a conta <strong>ainda não foi ativada</strong>.</p>
                 {% else %}
-                    <p>Seu cadastro foi recebido e está aguardando aprovação.</p>
+                    <p>Seu cadastro foi recebido, mas a conta <strong>ainda não foi ativada</strong>.</p>
                     <p>Entre com a conta cadastrada para consultar a situação do seu acesso.</p>
                 {% endif %}
-                <p class="text-muted">O acesso aos módulos operacionais permanece bloqueado até a aprovação. Nenhuma configuração adicional da Igreja é necessária nesta tela.</p>
+                <p class="text-muted">Os módulos do sistema serão liberados após a aprovação e ativação da conta. Por enquanto, o acesso operacional permanece bloqueado. Nenhuma configuração adicional da igreja é necessária nesta tela.</p>
                 {% if request.user.is_authenticated %}
                     <form method="post" action="{% url 'logout' %}">
                         {% csrf_token %}

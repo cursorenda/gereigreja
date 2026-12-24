@@ -477,15 +477,15 @@ def registrar_usuario_e_org(request):
                         else:
                             # Opcional: Criar uma assinatura pendente para um plano padrão ou deixar sem assinatura
                             logger.info(f"Ministério '{nome_fantasia_org}' não elegível para plano Pioneiro no momento do registro.")
-                            messages.info(request, 'Seu cadastro foi recebido e est? aguardando aprova??o. Quando a conta for ativada, voc? poder? entrar e come?ar a usar o sistema.')
+                            messages.info(request, 'Seu cadastro foi recebido, mas a conta ainda não foi ativada. Os módulos ficam bloqueados até a ativação. Você pode entrar para acompanhar o status.')
                             return redirect('contas:aguardando_aprovacao')
                     except Plano.DoesNotExist:
                         logger.warning("Plano 'pioneiro' não encontrado no banco de dados. Não será ofertado automaticamente.")
-                        messages.info(request, 'Seu cadastro foi recebido e est? aguardando aprova??o. Quando a conta for ativada, voc? poder? entrar e come?ar a usar o sistema.')
+                        messages.info(request, 'Seu cadastro foi recebido, mas a conta ainda não foi ativada. Os módulos ficam bloqueados até a ativação. Você pode entrar para acompanhar o status.')
                         return redirect('contas:aguardando_aprovacao')
                     except Exception as e_plano:
                         logger.error(f"Erro ao tentar atribuir plano para '{nome_fantasia_org}': {e_plano}")
-                        messages.info(request, 'Seu cadastro foi recebido e est? aguardando aprova??o. Quando a conta for ativada, voc? poder? entrar e come?ar a usar o sistema.')
+                        messages.info(request, 'Seu cadastro foi recebido, mas a conta ainda não foi ativada. Os módulos ficam bloqueados até a ativação. Você pode entrar para acompanhar o status.')
                         return redirect('contas:aguardando_aprovacao')
             except Exception as e: # Captura exceções da criação de usuário/org ou da lógica de plano
                 logger.exception(f"Erro durante o registro do usuário {email} ou ministério {nome_fantasia_org}: {e}")
