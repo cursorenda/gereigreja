@@ -4,6 +4,7 @@
 {% block title %}Central de Backups{% endblock %}
 
 {% block content %}
+<div hidden id="backup-csrf">{% csrf_token %}</div>
 <div class="container-fluid mt-4">
     <div class="row mb-4">
         <div class="col-md-12">
@@ -34,7 +35,7 @@
                         </div>
                         <div class="col-md-3 mb-2">
                             <button class="btn btn-outline-primary btn-block" onclick="iniciarBackup('pg_dump')">
-                                <i class="fas fa-server"></i> pg_dump (SQL)
+                                <i class="fas fa-server"></i> pg_dump (DUMP)
                             </button>
                         </div>
                         <div class="col-md-3 mb-2">
@@ -119,10 +120,17 @@
                                         <small>{{ backup.tamanho_bytes|filesizeformat }}</small>
                                     </td>
                                     <td>
+                                        {% if backup.arquivo_disponivel %}
                                         <a href="/backup/download/{{ backup.id }}/" class="btn btn-sm btn-primary" 
                                            title="Download">
                                             <i class="fas fa-download"></i>
                                         </a>
+                                        {% else %}
+                                        <span class="text-muted small">Arquivo indisponível</span>
+                                        {% endif %}
+                                        {% if backup.sha256_disponivel %}
+                                        <a href="/backup/download/{{ backup.id }}/?sha256=1" class="btn btn-sm btn-outline-secondary" title="Baixar SHA-256">SHA</a>
+                                        {% endif %}
                                         <button class="btn btn-sm btn-danger" onclick="deletarBackup({{ backup.id }})"
                                                 title="Deletar">
                                             <i class="fas fa-trash"></i>
@@ -147,10 +155,12 @@
 
 <script>
 let intervaloProgresso = null;
-let tipoBackupAtual = null;
+let backupEmMonitoramento = false;
 
 // Função para obter token CSRF
 function getCsrfToken() {
+    const input = document.querySelector('#backup-csrf input[name="csrfmiddlewaretoken"]');
+    if (input && input.value) return input.value;
     const name = 'csrftoken';
     if (document.cookie && document.cookie !== '') {
         const cookies = document.cookie.split(';');
@@ -168,8 +178,11 @@ function mensagemErroBackup(response, data, fallback) {
     if (response && (response.redirected || response.status === 401 || (data && data.codigo === 'sessao_expirada'))) {
         return 'Sessão expirada. Faça login novamente para continuar.';
     }
-    if (response && response.status === 403 || (data && data.codigo === 'acesso_negado')) {
+    if (data && data.codigo === 'acesso_negado') {
         return (data && data.erro) ? data.erro : 'Acesso negado. Esta operação é restrita ao superusuário da plataforma.';
+    }
+    if (response && response.status === 403) {
+        return 'Requisição recusada (HTTP 403). Atualize a página e tente novamente.';
     }
     if (response && response.status >= 500) {
         return 'Falha no servidor ao processar o backup. Tente novamente ou verifique os logs.';
@@ -184,7 +197,7 @@ async function lerRespostaJson(response) {
     }
     if (!contentType.includes('application/json')) {
         if (response.status === 401) return { data: { codigo: 'sessao_expirada' }, response: response };
-        if (response.status === 403) return { data: { codigo: 'acesso_negado' }, response: response };
+        if (response.status === 403) return { data: { codigo: 'requisicao_recusada' }, response: response };
         return { data: { erro: 'Resposta inválida do servidor.' }, response: response };
     }
     try {
@@ -196,10 +209,12 @@ async function lerRespostaJson(response) {
 }
 
 function iniciarBackup(tipo) {
+    if (backupEmMonitoramento) return;
     if (confirm(`Iniciar backup do tipo ${tipo}? Esta operação pode levar alguns minutos.`)) {
-        tipoBackupAtual = tipo;
+        backupEmMonitoramento = true;
         document.getElementById('progresso-container').style.display = 'block';
         document.getElementById('progresso-bar').style.width = '0%';
+        document.getElementById('progresso-bar').classList.add('progress-bar-animated');
         document.getElementById('progresso-texto').innerText = '0%';
         document.getElementById('progresso-msg').innerText = `Iniciando backup do tipo: ${tipo}...`;
         
@@ -215,22 +230,36 @@ function iniciarBackup(tipo) {
         })
         .then(lerRespostaJson)
         .then(({response, data}) => {
-            if (!response.ok || !data || data.erro) {
-                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel iniciar o backup.'));
+            if (!response.ok || !data || data.erro || !data.sucesso || !data.job_id) {
+                backupEmMonitoramento = false;
+                alert(mensagemErroBackup(response, data, 'Não foi possível iniciar o backup.'));
                 document.getElementById('progresso-container').style.display = 'none';
                 return;
             }
-            monitorarProgresso();
+            monitorarProgresso(data.job_id);
         })
         .catch(() => {
+            backupEmMonitoramento = false;
             alert('Falha no servidor ao iniciar o backup. Tente novamente.');
             document.getElementById('progresso-container').style.display = 'none';
         });
     }
 }
-function monitorarProgresso() {
-    intervaloProgresso = setInterval(() => {
-        fetch('/backup/status/', {
+function monitorarProgresso(jobId) {
+    const limite = Date.now() + 31 * 60 * 1000;
+    const parar = (mensagem) => {
+        backupEmMonitoramento = false;
+        document.getElementById('progresso-msg').innerText = mensagem;
+        document.getElementById('progresso-bar').classList.remove('progress-bar-animated');
+    };
+    const consultar = () => {
+        if (Date.now() >= limite) {
+            parar('Resultado não confirmado. Confira o histórico antes de tentar novamente.');
+            return;
+        }
+        fetch('/backup/status/?job_id=' + encodeURIComponent(jobId), {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(15000),
             headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
             credentials: 'same-origin',
             redirect: 'follow'
@@ -238,12 +267,14 @@ function monitorarProgresso() {
             .then(lerRespostaJson)
             .then(({response, data}) => {
                 if (!response.ok || !data || data.erro) {
-                    clearInterval(intervaloProgresso);
-                    alert(mensagemErroBackup(response, data, 'N?o foi poss?vel consultar o status do backup.'));
-                    document.getElementById('progresso-container').style.display = 'none';
+                    parar(mensagemErroBackup(response, data, 'Não foi possível consultar o status do backup.'));
                     return;
                 }
-                if (data.em_progresso) {
+                if (data.job_id !== jobId) {
+                    parar('Resultado do backup não confirmado. Confira o histórico.');
+                    return;
+                }
+                if (data.estado === 'executando' && data.em_progresso) {
                     document.getElementById('progresso-bar').style.width = data.percentual + '%';
                     document.getElementById('progresso-texto').innerText = data.percentual + '%';
                     document.getElementById('progresso-msg').innerText = data.mensagem || 'Processando...';
@@ -252,24 +283,24 @@ function monitorarProgresso() {
                         document.getElementById('progresso-detalhe').innerText = 
                             `${(data.tamanho_atual / 1024 / 1024).toFixed(1)} MB / ${(data.tamanho_total / 1024 / 1024).toFixed(1)} MB`;
                     }
-                } else {
-                    clearInterval(intervaloProgresso);
+                    intervaloProgresso = setTimeout(consultar, 1000);
+                } else if (data.estado === 'sucesso' && !data.em_progresso) {
+                    backupEmMonitoramento = false;
                     document.getElementById('progresso-bar').style.width = '100%';
                     document.getElementById('progresso-texto').innerText = '100%';
-                    document.getElementById('progresso-msg').innerText = 'Backup conclu?do com sucesso!';
+                    document.getElementById('progresso-msg').innerText = 'Backup concluído com sucesso!';
                     
-                    setTimeout(() => {
-                        document.getElementById('progresso-container').style.display = 'none';
-                        atualizarHistorico();
-                    }, 2000);
+                    document.getElementById('progresso-bar').classList.remove('progress-bar-animated');
+                    atualizarHistorico();
+                } else {
+                    parar(data.estado === 'falha' ? (data.mensagem || 'Falha ao gerar ou registrar o backup.') : 'Resultado do backup não confirmado.');
                 }
             })
             .catch(() => {
-                clearInterval(intervaloProgresso);
-                alert('Falha no servidor ao consultar o status do backup.');
-                document.getElementById('progresso-container').style.display = 'none';
+                parar('Não foi possível confirmar o resultado do backup. Confira o histórico.');
             });
-    }, 1000);
+    };
+    consultar();
 }
 function atualizarHistorico() {
     fetch('/backup/', {
@@ -280,7 +311,7 @@ function atualizarHistorico() {
         .then(lerRespostaJson)
         .then(({response, data}) => {
             if (!response.ok || !data || data.erro) {
-                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel atualizar o hist?rico de backups.'));
+                alert(mensagemErroBackup(response, data, 'Não foi possível atualizar o histórico de backups.'));
                 return;
             }
             const tbody = document.getElementById('backups-tbody');
@@ -302,9 +333,8 @@ function atualizarHistorico() {
                         <td><code>${b.arquivo}</code></td>
                         <td><small>${formatarTamanho(b.tamanho_bytes)}</small></td>
                         <td>
-                            <a href="/backup/download/${b.id}/" class="btn btn-sm btn-primary" title="Download">
-                                <i class="fas fa-download"></i>
-                            </a>
+                            ${b.arquivo_disponivel ? `<a href="/backup/download/${b.id}/" class="btn btn-sm btn-primary" title="Download"><i class="fas fa-download"></i></a>` : '<span class="text-muted small">Arquivo indisponível</span>'}
+                            ${b.sha256_disponivel ? `<a href="/backup/download/${b.id}/?sha256=1" class="btn btn-sm btn-outline-secondary" title="Baixar SHA-256">SHA</a>` : ''}
                             <button class="btn btn-sm btn-danger" onclick="deletarBackup(${b.id})" title="Deletar">
                                 <i class="fas fa-trash"></i>
                             </button>
@@ -316,7 +346,7 @@ function atualizarHistorico() {
                 tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">Nenhum backup realizado.</td></tr>';
             }
         })
-        .catch(() => alert('Falha no servidor ao atualizar o hist?rico de backups.'));
+        .catch(() => alert('Falha no servidor ao atualizar o histórico de backups.'));
 }
 function deletarBackup(id) {
     if (confirm('Tem certeza que deseja deletar este backup?')) {
@@ -333,7 +363,7 @@ function deletarBackup(id) {
         .then(lerRespostaJson)
         .then(({response, data}) => {
             if (!response.ok || !data || data.erro) {
-                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel deletar o backup.'));
+                alert(mensagemErroBackup(response, data, 'Não foi possível deletar o backup.'));
                 return;
             }
             alert('Backup deletado com sucesso!');
