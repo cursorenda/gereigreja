@@ -10,7 +10,10 @@ from django.core import serializers
 from django.apps import apps
 from functools import wraps
 from deploy.models import BackupHistorico
-from django.core.files.storage import default_storage
+from django.core.files.storage import default_storage, FileSystemStorage
+from django.conf import settings
+from pathlib import Path
+import stat
 
 import subprocess
 import os
@@ -32,6 +35,52 @@ try:
     load_dotenv()
 except ImportError:
     pass
+
+
+def _backup_dir():
+    """Seleciona o diretório operacional; configuração explícita deve ser privada."""
+    configured = os.environ.get('GEREIGREJA_BACKUP_DIR')
+    if not configured:
+        os.makedirs('backup', mode=0o700, exist_ok=True)
+        return 'backup'
+
+    directory = Path(configured)
+    if not directory.is_absolute() or directory.resolve() != directory:
+        raise BackupConfiguracaoInvalida('Diretório privado de backups inválido.')
+    public_roots = [settings.MEDIA_ROOT, settings.STATIC_ROOT]
+    if isinstance(default_storage, FileSystemStorage):
+        public_roots.append(default_storage.location)
+    for root in public_roots:
+        if root:
+            root = Path(root).resolve()
+            if directory.is_relative_to(root) or root.is_relative_to(directory):
+                raise BackupConfiguracaoInvalida('Backups não podem compartilhar diretório com mídia ou arquivos estáticos.')
+    directory.mkdir(mode=0o700, exist_ok=True)
+    info = directory.stat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077:
+        raise BackupConfiguracaoInvalida('Diretório de backups exige permissões privadas (0700).')
+    if hasattr(os, 'geteuid') and info.st_uid != os.geteuid():
+        raise BackupConfiguracaoInvalida('Diretório de backups pertence a outro usuário.')
+    return str(directory)
+
+
+def _backup_path(filename):
+    if not filename or filename in ('.', '..') or '/' in filename or chr(92) in filename:
+        raise BackupConfiguracaoInvalida('Nome de arquivo de backup inválido.')
+    path = os.path.join(_backup_dir(), filename)
+    if os.path.islink(path):
+        raise BackupConfiguracaoInvalida('Arquivo de backup inválido.')
+    return path
+
+
+def _backup_pg_tool(name):
+    configured = os.environ.get('GEREIGREJA_BACKUP_PG_BIN')
+    if not configured:
+        return name
+    binary = Path(configured) / name
+    if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):
+        raise BackupConfiguracaoInvalida('Cliente PostgreSQL de backup não disponível.')
+    return str(binary)
 
 
 def _is_ajax_request(request):
@@ -66,6 +115,7 @@ def superuser_backup_required(view_func):
 def _rotacao_backups(dias_retencao=30):
     """Remove backups mais antigos que dias_retencao dias (padrão: 30 dias)."""
     try:
+        _backup_dir()
         limite_data = timezone.now() - datetime.timedelta(days=dias_retencao)
         backups_antigos = BackupHistorico.objects.filter(criado_em__lt=limite_data)
         
@@ -73,7 +123,7 @@ def _rotacao_backups(dias_retencao=30):
         for backup in backups_antigos:
             # Tentar deletar arquivo físico
             try:
-                filepath = os.path.join('backup', backup.arquivo)
+                filepath = _backup_path(backup.arquivo)
                 if os.path.exists(filepath):
                     os.remove(filepath)
                 if os.path.exists(filepath + '.sha256'):
@@ -83,8 +133,7 @@ def _rotacao_backups(dias_retencao=30):
             
             # Registrar em log
             try:
-                os.makedirs('backup', exist_ok=True)
-                log_path = os.path.join('backup', 'backup_log.txt')
+                log_path = _backup_path('backup_log.txt')
                 ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
                 with open(log_path, 'a', encoding='utf-8') as lf:
                     lf.write(f"{ts} - Backup rotacionado (deletado): {backup.arquivo}\n")
@@ -97,7 +146,7 @@ def _rotacao_backups(dias_retencao=30):
         
         if deletados > 0:
             try:
-                log_path = os.path.join('backup', 'backup_log.txt')
+                log_path = _backup_path('backup_log.txt')
                 with open(log_path, 'a', encoding='utf-8') as lf:
                     lf.write(f"--- Total deletado por rotação: {deletados} backup(s)\n")
             except Exception:
@@ -131,8 +180,7 @@ def _registrar_backup(request, filename, filepath, tipo, *, estrito=False):
     """Registra backup em log de arquivo e no banco de dados. Executa rotação de backups antigos."""
     # Log em arquivo (compatibilidade com rotina existente)
     try:
-        os.makedirs('backup', exist_ok=True)
-        log_path = os.path.join('backup', 'backup_log.txt')
+        log_path = _backup_path('backup_log.txt')
         ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
         with open(log_path, 'a', encoding='utf-8') as lf:
             lf.write(f"{ts} - Backup criado: {filename}\n")
@@ -224,8 +272,7 @@ def _executar_backup_json(filepath, *, estrito=False):
         if estrito:
             raise RuntimeError('Backup JSON incompleto.')
         try:
-            os.makedirs('backup', exist_ok=True)
-            log_path = os.path.join('backup', 'backup_log.txt')
+            log_path = _backup_path('backup_log.txt')
             ts = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
             with open(log_path, 'a', encoding='utf-8') as lf:
                 lf.write(f"{ts} - Backup JSON com modelos ignorados: {len(errors)}\n")
@@ -257,11 +304,10 @@ def _adicionar_storage_ao_zip(zipf, storage, path=''):
 def backup_json(request):
     """Backup usando Django dumpdata - funciona no servidor sem pg_dump"""
     try:
-        filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        filepath = os.path.join('backup', filename)
+        filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex}.json"
+        filepath = _backup_path(filename)
         
-        # Criar diretório se não existir
-        os.makedirs('backup', exist_ok=True)
+        _preparar_arquivo_privado(filepath)
 
         # Usar dumpdata em subprocesso com exclusões seguras
         _executar_backup_json(filepath)
@@ -280,35 +326,18 @@ def backup_json(request):
 def backup_custom(request):
     """Backup usando pg_dump - apenas funciona localmente ou com pg_dump instalado"""
     try:
-        # Verificar se pg_dump está disponível (Windows usa 'where', Linux/Mac usa 'which')
-        import platform
-        check_command = 'where' if platform.system() == 'Windows' else 'which'
+        filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex}.dump"
+        filepath = _backup_path(filename)
         
-        try:
-            check_cmd = subprocess.run([check_command, 'pg_dump'], capture_output=True, text=True)
-            if check_cmd.returncode != 0:
-                raise FileNotFoundError("pg_dump não encontrado")
-        except FileNotFoundError:
-            # pg_dump não disponível
-            return HttpResponse(
-                '<h2>❌ pg_dump não está disponível</h2>'
-                '<p>O comando pg_dump não foi encontrado no sistema.</p>'
-                '<p><strong>Solução:</strong> Use o <a href="/backup/json/">💾 Backup JSON</a> que funciona em qualquer ambiente.</p>'
-                '<br><p><small>Para usar pg_dump, instale o PostgreSQL client tools.</small></p>',
-                status=400
-            )
-        
-        filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.dump"
-        filepath = os.path.join('backup', filename)
-        
-        # Criar diretório se não existir
-        os.makedirs('backup', exist_ok=True)
+        _preparar_arquivo_privado(filepath)
         
         _executar_pg_dump(filepath)
         _registrar_backup(request, filename, filepath, 'dump', estrito=True)
         response = FileResponse(open(filepath, 'rb'), as_attachment=True, filename=filename)
         return response
-    except Exception as e:
+    except BackupConfiguracaoInvalida as exc:
+        return HttpResponse(str(exc), status=503)
+    except Exception:
         return HttpResponse('Erro ao gerar backup PostgreSQL.', status=500)
 
 # View para backup SQL
@@ -316,34 +345,18 @@ def backup_custom(request):
 def backup_sql(request):
     """Backup SQL usando pg_dump - apenas funciona localmente"""
     try:
-        # Verificar se pg_dump está disponível (Windows usa 'where', Linux/Mac usa 'which')
-        import platform
-        check_command = 'where' if platform.system() == 'Windows' else 'which'
+        filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex}.sql"
+        filepath = _backup_path(filename)
         
-        try:
-            check_cmd = subprocess.run([check_command, 'pg_dump'], capture_output=True, text=True)
-            if check_cmd.returncode != 0:
-                raise FileNotFoundError("pg_dump não encontrado")
-        except FileNotFoundError:
-            return HttpResponse(
-                '<h2>❌ pg_dump não está disponível</h2>'
-                '<p>O comando pg_dump não foi encontrado no sistema.</p>'
-                '<p><strong>Solução:</strong> Use o <a href="/backup/json/">💾 Backup JSON</a> que funciona em qualquer ambiente.</p>'
-                '<br><p><small>Para usar pg_dump, instale o PostgreSQL client tools.</small></p>',
-                status=400
-            )
-        
-        filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.sql"
-        filepath = os.path.join('backup', filename)
-        
-        # Criar diretório se não existir
-        os.makedirs('backup', exist_ok=True)
+        _preparar_arquivo_privado(filepath)
         
         _executar_pg_dump(filepath, formato='p')
         _registrar_backup(request, filename, filepath, 'sql', estrito=True)
         response = FileResponse(open(filepath, 'rb'), as_attachment=True, filename=filename)
         return response
-    except Exception as e:
+    except BackupConfiguracaoInvalida as exc:
+        return HttpResponse(str(exc), status=503)
+    except Exception:
         return HttpResponse('Erro ao gerar backup PostgreSQL.', status=500)
 
 # View para backup de arquivos (media)
@@ -354,11 +367,10 @@ def backup_arquivos(request):
         import zipfile
         from django.conf import settings
         
-        filename = f"backup_arquivos_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
-        filepath = os.path.join('backup', filename)
+        filename = f"backup_arquivos_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex}.zip"
+        filepath = _backup_path(filename)
         
-        # Criar diretório se não existir
-        os.makedirs('backup', exist_ok=True)
+        _preparar_arquivo_privado(filepath)
 
         # Criar ZIP a partir do backend de storage configurado (local ou remoto)
         try:
@@ -398,7 +410,8 @@ def backup_central(request):
     try:
         backups = BackupHistorico.objects.all().order_by('-criado_em')[:50]
         for backup in backups:
-            backup.sha256_disponivel = os.path.isfile(os.path.join('backup', backup.arquivo + '.sha256'))
+            backup.arquivo_disponivel = os.path.isfile(_backup_path(backup.arquivo))
+            backup.sha256_disponivel = backup.arquivo_disponivel and os.path.isfile(_backup_path(backup.arquivo + '.sha256'))
         
         # Se for requisição AJAX, retornar JSON
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -410,6 +423,7 @@ def backup_central(request):
                     'tipo': backup.tipo,
                     'tamanho_bytes': backup.tamanho_bytes,
                     'criado_em': backup.criado_em.isoformat(),
+                    'arquivo_disponivel': backup.arquivo_disponivel,
                     'sha256_disponivel': backup.sha256_disponivel,
                 })
             return JsonResponse({
@@ -451,12 +465,12 @@ def backup_status(request):
 
 
 def _status_path(job_id):
-    return os.path.join('backup', f'.backup_progress_{job_id}.json')
+    return _backup_path(f'.backup_progress_{job_id}.json')
 
 
 def _registrar_progresso(job_id, percentual, mensagem='', *, estado='executando'):
     """Publica atomicamente o estado de uma execução, inclusive o resultado final."""
-    os.makedirs('backup', mode=0o700, exist_ok=True)
+    directory = _backup_dir()
     data = {
         'job_id': job_id,
         'estado': estado,
@@ -465,7 +479,7 @@ def _registrar_progresso(job_id, percentual, mensagem='', *, estado='executando'
         'mensagem': mensagem,
         'timestamp': timezone.now().isoformat(),
     }
-    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir='backup', delete=False) as f:
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=directory, delete=False) as f:
         temp_path = f.name
         try:
             json.dump(data, f, ensure_ascii=False)
@@ -502,16 +516,25 @@ def _executar_pg_dump(filepath, formato='c'):
             env[variable] = str(config['OPTIONS'][option])
     # Em conexões remotas, não permitir que o backup use TLS sem validar a identidade.
     if config['HOST'] not in ('localhost', '127.0.0.1', '::1'):
+        ca = os.environ.get('GEREIGREJA_BACKUP_CA_FILE')
+        if ca:
+            ca_path = Path(ca)
+            if not ca_path.is_absolute() or not ca_path.is_file() or not os.access(ca_path, os.R_OK):
+                raise BackupConfiguracaoInvalida('Certificado CA de backup não disponível.')
+            env['PGSSLMODE'] = 'verify-full'
+            env['PGSSLROOTCERT'] = str(ca_path)
         if env.get('PGSSLMODE') != 'verify-full':
             raise BackupConfiguracaoInvalida('Backup remoto exige TLS verify-full configurado no servidor.')
     env['PGCONNECT_TIMEOUT'] = str(config.get('OPTIONS', {}).get('connect_timeout', 5))
+    pg_dump = _backup_pg_tool('pg_dump')
+    pg_restore = _backup_pg_tool('pg_restore') if formato == 'c' else None
     subprocess.run([
-        'pg_dump', '-w', '-h', config['HOST'], '-p', str(config['PORT']),
+        pg_dump, '-w', '-h', config['HOST'], '-p', str(config['PORT']),
         '-U', config['USER'], '-d', config['NAME'], '-F', formato, '-b',
         '-f', filepath,
     ], check=True, env=env, timeout=1800, capture_output=True)
     if formato == 'c':
-        subprocess.run(['pg_restore', '--list', filepath], check=True,
+        subprocess.run([pg_restore, '--list', filepath], check=True,
                        timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
@@ -528,6 +551,8 @@ def iniciar_backup(request, tipo):
     job_id = uuid.uuid4().hex
     try:
         _registrar_progresso(job_id, 0, 'Backup aguardando execução...')
+    except BackupConfiguracaoInvalida as exc:
+        return JsonResponse({'erro': str(exc), 'codigo': 'configuracao_backup'}, status=503)
     except OSError:
         return JsonResponse({'erro': 'Não foi possível preparar o backup.'}, status=500)
 
@@ -539,7 +564,7 @@ def iniciar_backup(request, tipo):
             prefixo = f'{timestamp}_{job_id}'
             if tipo == 'json':
                 filename = f"backup_{prefixo}.json"
-                filepath = os.path.join('backup', filename)
+                filepath = _backup_path(filename)
                 _preparar_arquivo_privado(filepath)
                 _registrar_progresso(job_id, 10, 'Iniciando geração de dados JSON...')
                 _executar_backup_json(filepath, estrito=True)
@@ -547,12 +572,11 @@ def iniciar_backup(request, tipo):
             
             elif tipo == 'zip':
                 filename = f"backup_arquivos_{prefixo}.zip"
-                filepath = os.path.join('backup', filename)
+                filepath = _backup_path(filename)
                 _preparar_arquivo_privado(filepath)
                 _registrar_progresso(job_id, 10, 'Iniciando compactação de arquivos...')
                 
                 import zipfile
-                os.makedirs('backup', exist_ok=True)
                 with zipfile.ZipFile(filepath, 'w', zipfile.ZIP_DEFLATED) as zipf:
                     if not _adicionar_storage_ao_zip(zipf, default_storage):
                         raise RuntimeError('Storage vazio.')
@@ -560,7 +584,7 @@ def iniciar_backup(request, tipo):
             
             elif tipo == 'pg_dump':
                 filename = f"backup_{prefixo}.dump"
-                filepath = os.path.join('backup', filename)
+                filepath = _backup_path(filename)
                 _preparar_arquivo_privado(filepath)
                 _registrar_progresso(job_id, 10, 'Iniciando pg_dump...')
                 _executar_pg_dump(filepath)
@@ -569,7 +593,7 @@ def iniciar_backup(request, tipo):
             _registrar_progresso(job_id, 90, 'Finalizando...')
             _registrar_backup(request, filename, filepath, tipo_arquivo, estrito=True)
         except BackupConfiguracaoInvalida as exc:
-            logging.getLogger(__name__).warning('Backup %s: configuração TLS não homologada.', job_id)
+            logging.getLogger(__name__).warning('Backup %s: configuração de backup não homologada.', job_id)
             _registrar_progresso(job_id, 0, str(exc), estado='falha')
         except Exception as exc:
             logging.getLogger(__name__).error('Falha no backup %s: %s', job_id, type(exc).__name__)
@@ -598,7 +622,7 @@ def deletar_backup(request, backup_id):
     
     try:
         backup = BackupHistorico.objects.get(id=backup_id)
-        filepath = os.path.join('backup', backup.arquivo)
+        filepath = _backup_path(backup.arquivo)
         
         # Deletar arquivo físico
         if os.path.exists(filepath):
@@ -621,11 +645,11 @@ def download_backup(request, backup_id):
     """Download de um arquivo de backup."""
     try:
         backup = BackupHistorico.objects.get(id=backup_id)
-        filepath = os.path.join('backup', backup.arquivo)
+        filepath = _backup_path(backup.arquivo)
         
         if not os.path.exists(filepath):
             return HttpResponse('Arquivo não encontrado', status=404)
-        manifest = filepath + '.sha256'
+        manifest = _backup_path(backup.arquivo + '.sha256')
         if request.GET.get('sha256') == '1':
             if not os.path.exists(manifest):
                 return HttpResponse('SHA-256 não registrado para este backup.', status=404)
