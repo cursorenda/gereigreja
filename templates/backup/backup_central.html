@@ -120,10 +120,14 @@
                                         <small>{{ backup.tamanho_bytes|filesizeformat }}</small>
                                     </td>
                                     <td>
+                                        {% if backup.arquivo_disponivel %}
                                         <a href="/backup/download/{{ backup.id }}/" class="btn btn-sm btn-primary" 
                                            title="Download">
                                             <i class="fas fa-download"></i>
                                         </a>
+                                        {% else %}
+                                        <span class="text-muted small">Arquivo indisponível</span>
+                                        {% endif %}
                                         {% if backup.sha256_disponivel %}
                                         <a href="/backup/download/{{ backup.id }}/?sha256=1" class="btn btn-sm btn-outline-secondary" title="Baixar SHA-256">SHA</a>
                                         {% endif %}
@@ -307,7 +311,7 @@ function atualizarHistorico() {
         .then(lerRespostaJson)
         .then(({response, data}) => {
             if (!response.ok || !data || data.erro) {
-                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel atualizar o hist?rico de backups.'));
+                alert(mensagemErroBackup(response, data, 'Não foi possível atualizar o histórico de backups.'));
                 return;
             }
             const tbody = document.getElementById('backups-tbody');
@@ -329,9 +333,7 @@ function atualizarHistorico() {
                         <td><code>${b.arquivo}</code></td>
                         <td><small>${formatarTamanho(b.tamanho_bytes)}</small></td>
                         <td>
-                            <a href="/backup/download/${b.id}/" class="btn btn-sm btn-primary" title="Download">
-                                <i class="fas fa-download"></i>
-                            </a>
+                            ${b.arquivo_disponivel ? `<a href="/backup/download/${b.id}/" class="btn btn-sm btn-primary" title="Download"><i class="fas fa-download"></i></a>` : '<span class="text-muted small">Arquivo indisponível</span>'}
                             ${b.sha256_disponivel ? `<a href="/backup/download/${b.id}/?sha256=1" class="btn btn-sm btn-outline-secondary" title="Baixar SHA-256">SHA</a>` : ''}
                             <button class="btn btn-sm btn-danger" onclick="deletarBackup(${b.id})" title="Deletar">
                                 <i class="fas fa-trash"></i>
@@ -344,7 +346,7 @@ function atualizarHistorico() {
                 tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4">Nenhum backup realizado.</td></tr>';
             }
         })
-        .catch(() => alert('Falha no servidor ao atualizar o hist?rico de backups.'));
+        .catch(() => alert('Falha no servidor ao atualizar o histórico de backups.'));
 }
 function deletarBackup(id) {
     if (confirm('Tem certeza que deseja deletar este backup?')) {
@@ -361,7 +363,7 @@ function deletarBackup(id) {
         .then(lerRespostaJson)
         .then(({response, data}) => {
             if (!response.ok || !data || data.erro) {
-                alert(mensagemErroBackup(response, data, 'N?o foi poss?vel deletar o backup.'));
+                alert(mensagemErroBackup(response, data, 'Não foi possível deletar o backup.'));
                 return;
             }
             alert('Backup deletado com sucesso!');
