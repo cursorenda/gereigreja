@@ -83,6 +83,7 @@ Antes da publicação verificar:
 - código revisado;
 - CI/gates verdes;
 - conflitos resolvidos;
+- base remota e alterações locais reconciliadas no checkout usado para o trabalho, conforme `AGENTS.md` §21; não bloquear uma release por trabalho independente preservado em outro checkout;
 - artefatos de release prontos;
 - autorização de janela delimitada quando houver ações produtivas (§ AGENTS 9.1).
 
@@ -261,6 +262,7 @@ Antes de janela produtiva, registrar um relatório único:
 - **Parecer:** GO / GO condicionado / NO-GO.
 - **Autorização de janela** (se GO): escopo, prazo, responsável, stop conditions.
 - **Resultado pós-janela:** executado, evidências, smoke, incidentes, decisão de encerrar/rollback.
+- **Encerramento do trabalho (inclusive quando não houver deploy):** aplicar `AGENTS.md` §21; registrar SHA integrado/PR, evidência de sincronização do checkout local oficial ou pendência explícita e destino das alterações locais. Não tratar sincronização local como novo deploy nem como motivo para repetir gates produtivos.
 
 ---
 

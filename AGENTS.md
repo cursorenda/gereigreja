@@ -498,6 +498,27 @@ podem ser usadas quando pertinentes.
 
 Não sobrescrever alterações do usuário.
 
+### 21.1. Fonte oficial e início do trabalho
+
+- O GitHub é a fonte oficial do histórico integrado do projeto; alterações locais ainda não integradas são trabalho a preservar, não material descartável.
+- Antes de editar, identificar repositório, diretório de trabalho, branch, HEAD e base remota; inspecionar alterações staged, unstaged, arquivos não rastreados e commits exclusivos de cada lado. Atualizar as referências remotas quando autorizado e comparar com a branch oficial; uma referência desatualizada ou um fetch com erro não prova sincronização.
+- Trabalhar a partir de base atual e verificável, preferencialmente em branch/worktree/clone isolado por tarefa. Não alterar o checkout compartilhado de outro agente nem sobrescrever trabalho em andamento. Coordenar antes de trocar branch, pasta ou atualizar um checkout em uso.
+- Registrar a Issue e o escopo do PR; manter tarefas independentes separadas.
+
+### 21.2. Preservação e reconciliação de divergências
+
+- Se houver alterações não reconhecidas, divergência de histórico, corrupção de referências Git ou conflito, parar as escritas no checkout afetado, registrar o estado e coordenar com o responsável. Preservar commits, arquivos modificados, novos e ignorados relevantes antes de qualquer recuperação.
+- Em recuperação, manter a origem intacta e uma cópia local protegida e verificada, incluindo histórico e trabalho não versionado; inventariar exclusões (por exemplo, junções) e limitações da verificação. Não transferir para GitHub ou serviços externos credenciais, backups, bancos, logs sensíveis ou arquivos privados. Não inspecionar valores de secrets.
+- Reconciliar em checkout saudável e isolado: confirmar ancestralidade/equivalência dos commits, comparar os diffs com a base atual e classificar cada pendência como já integrada, a recuperar, a revisar ou arquivada com justificativa. Integrar seletivamente por PR e validar os fluxos afetados. Não substituir arquivos inteiros para resolver divergências sem revisar a combinação das mudanças.
+- Não usar pull/merge/rebase automáticos em checkout divergente, reset destrutivo, clean, force push, reparo de refs ou exclusão/substituição da pasta como atalho. Qualquer ação destrutiva segue §§21 e 23. Não apagar a origem ou sua cópia antes da reconciliação comprovada e da autorização do responsável.
+
+### 21.3. Encerramento e sincronização
+
+- Registrar Issue/PR, branch, SHA integrado (quando houver), validações proporcionais ao escopo e destino das alterações locais pendentes.
+- Após merge autorizado, sincronizar o checkout local oficial somente se estiver saudável, sem alterações não reconciliadas, sem commits exclusivos e sem outros agentes escrevendo; usar atualização fast-forward-only quando cabível. Não exigir que branches de trabalho independentes sejam descartadas ou que o SHA de produção coincida com o de documentação.
+- Confirmar com evidência (status, SHA e comparação com a referência remota atualizada). Se o agente não tiver acesso ao ambiente local, registrar a sincronização como pendente, entregar instruções seguras ao responsável e não alegar que foi concluída.
+- A verificação é parte do encerramento do trabalho e independe de deploy. Não repetir backup de banco, migrations ou deploy por uma sincronização documental; aplicar os gates de release proporcionais ao risco e ao impacto.
+
 ## 22. Arquivos sensíveis
 
 Nunca ler ou expor:
