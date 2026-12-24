@@ -2,20 +2,18 @@
 {% load static sistema_imagens_tags l10n %}
 
 {% block title %}{{ post.titulo_limpo }} — Gereigreja Blog{% endblock %}
-{% block meta_description %}{% if post.resumo %}{{ post.resumo }}{% else %}{{ post.titulo_limpo }}. Confira este conteúdo no blog do Gereigreja.{% endif %}{% endblock %}
+{% block meta_description %}{{ post_meta_description }}{% endblock %}
 {% block meta_keywords %}{% if post.palavras_chave %}{{ post.palavras_chave }}{% else %}gereigreja, blog gereigreja, gestao de igrejas{% endif %}{% endblock %}
 {% block canonical_path %}/blog/{{ post.slug }}/{% endblock %}
 {% block og_type %}article{% endblock %}
 {% block og_url %}{{ post_absolute_url }}{% endblock %}
 {% block og_title %}{{ post.titulo_limpo }}{% endblock %}
-{% block og_description %}{% if post.resumo %}{{ post.resumo }}{% else %}{{ post.titulo_limpo }}. Confira este conteúdo no blog do Gereigreja.{% endif %}{% endblock %}
+{% block og_description %}{{ post_meta_description }}{% endblock %}
 {% block twitter_url %}{{ post_absolute_url }}{% endblock %}
 {% block twitter_title %}{{ post.titulo_limpo }}{% endblock %}
-{% block twitter_description %}{% if post.resumo %}{{ post.resumo }}{% else %}{{ post.titulo_limpo }}. Confira este conteúdo no blog do Gereigreja.{% endif %}{% endblock %}
-{% if post_og_image_url %}
-{% block og_image %}{{ post_og_image_url }}{% endblock %}
-{% block twitter_image %}{{ post_og_image_url }}{% endblock %}
-{% endif %}
+{% block twitter_description %}{{ post_meta_description }}{% endblock %}
+{% block og_image %}{% if post_og_image_url %}{{ post_og_image_url }}{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block twitter_image %}{% if post_og_image_url %}{{ post_og_image_url }}{% else %}{{ block.super }}{% endif %}{% endblock %}
 
 {% block canonical %}
 <link rel="canonical" href="{{ post_absolute_url }}">
@@ -292,15 +290,18 @@
 
 <!-- Navbar -->
 <nav class="blog-navbar">
-  <div class="container d-flex align-items-center justify-content-between">
+  <div class="container d-flex flex-wrap gap-2 align-items-center justify-content-between">
     <a href="{% url 'blog:lista' %}" class="brand">
       {% sistema_imagem_url 'logo' 'original' 'img/logo1.png' as blog_logo %}
       <img src="{{ blog_logo|cloudinary_transform:'f_auto,q_auto,w_68,h_68,c_fit' }}" alt="Logo Gereigreja" class="brand-logo" width="34" height="34" decoding="async">
       <span>Gereigreja Blog</span>
     </a>
-    <a href="{% url 'landing_page' %}" class="nav-link-back">
-      <i class="fas fa-arrow-left me-1"></i>Voltar ao site
-    </a>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <a href="{% url 'login' %}" class="nav-link-back">Login</a>
+      <a href="{% url 'landing_page' %}" class="nav-link-back">
+        <i class="fas fa-arrow-left me-1"></i>Voltar ao site
+      </a>
+    </div>
   </div>
 </nav>
 

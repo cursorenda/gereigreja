@@ -9,11 +9,15 @@ on:
       - '.github/workflows/release-v117-regressions-ci.yml'
       - 'configuracao/**'
       - 'contas/**'
+      - 'blog/**'
+      - 'demo/**'
       - 'secretaria/**'
       - 'templates/**'
       - 'static/**'
       - 'tests/test_aprovacao_primeiro_acesso.py'
       - 'tests/test_contas.py'
+      - 'tests/test_seo.py'
+      - 'tests/test_blog_jsonld.py'
       - 'tests/test_registro_etapas.py'
       - 'tests/test_secretaria_visitante_presenca.py'
       - 'tests/test_estrutura_igrejas.py'
@@ -70,4 +74,6 @@ jobs:
             tests.test_jornada_secretaria_real \
             tests.test_jornada_identidade_implantacao \
             tests.test_jornada_implantacao_0050_db_default \
+            tests.test_seo \
+            tests.test_blog_jsonld \
             --settings=core.settings_test -v 2

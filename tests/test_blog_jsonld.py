@@ -113,8 +113,57 @@ def test_titulo_com_fechamento_de_script_nao_injeta_html(client, make_post):
 @pytest.mark.django_db
 def test_resumo_vazio_omite_description(client, make_post):
     post = make_post(resumo="")
-    blog, _, _, _ = _render_schemas(client, post)
+    blog, _, html, _ = _render_schemas(client, post)
     assert "description" not in blog
+    assert "Confira este conteúdo no blog do Gereigreja." in html
+
+
+class _DescricoesMeta(HTMLParser):
+    def __init__(self, html):
+        super().__init__(convert_charrefs=True)
+        self.descricoes = {}
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        chave = attrs.get('name') or attrs.get('property')
+        if tag == 'meta' and chave in {'description', 'og:description', 'twitter:description'}:
+            self.descricoes.setdefault(chave, []).append(attrs.get('content'))
+
+
+@pytest.mark.django_db
+def test_resumo_com_marcacao_normaliza_metadados_sem_alterar_post(client, make_post):
+    resumo = "- **Gestão de membros**\n- <strong>Finanças</strong> &amp; comunicação\n- Eventos"
+    post = make_post(resumo=resumo)
+    blog, _, html, _ = _render_schemas(client, post)
+    esperado = "Gestão de membros Finanças & comunicação Eventos"
+    assert blog['description'] == esperado
+    assert _DescricoesMeta(html).descricoes == {
+        'description': [esperado], 'og:description': [esperado], 'twitter:description': [esperado],
+    }
+    post.refresh_from_db()
+    assert post.resumo == resumo
+
+
+@pytest.mark.django_db
+def test_resumo_longo_limita_descricao_sem_cortar_palavra(client, make_post):
+    post = make_post(resumo='Gestão de igrejas e organização ministerial. ' * 6)
+    blog, _, html, _ = _render_schemas(client, post)
+    descricao = blog['description']
+    assert len(descricao) <= 160
+    assert descricao.endswith('…')
+    assert _DescricoesMeta(html).descricoes['description'] == [descricao]
+
+
+@pytest.mark.django_db
+def test_resumo_com_html_perigoso_nao_injeta_elementos(client, make_post):
+    resumo = 'Gestão </script><script>alert(1)</script> e comunicação'
+    post = make_post(resumo=resumo)
+    blog, _, html, _ = _render_schemas(client, post)
+    assert '<script>' not in blog['description']
+    assert 'alert(1)' not in blog['description']
+    assert resumo not in html
+    assert _DescricoesMeta(html).descricoes['description'] == [blog['description']]
 
 
 @pytest.mark.django_db
