@@ -173,13 +173,14 @@ Para áreas públicas verificar:
 
 # 11. Checklist de Testes
 
-Executar:
+Selecionar testes proporcionais ao risco e às funcionalidades afetadas, conforme §3 e [AGENTS.md §26](../../AGENTS.md#26-homologação-funcional-e-qa-ui-first):
 
-- testes unitários;
-- testes de integração;
-- testes funcionais;
+- testes unitários e de integração aplicáveis;
+- testes funcionais dos fluxos alterados, pela interface normal do usuário quando houver impacto de UI;
 - smoke tests;
-- testes manuais das funcionalidades críticas.
+- testes manuais ou automatizados das funcionalidades críticas afetadas.
+
+Registrar as evidências por cenário, contexto/papel e classificação definida em AGENTS.md §26, reaproveitando evidências ainda válidas. Django Admin não substitui homologação da interface; cenário crítico não testado impede aprovação completa. Marcar N/A com justificativa quando não houver impacto.
 
 ---
 
@@ -192,6 +193,16 @@ Verificar:
 - changelog;
 - roadmap;
 - manuais atualizados.
+
+Para releases efetivamente publicadas, manter changelog e versão/SHA rastreáveis conforme a política de versionamento. Preparar comunicação proporcional ao impacto:
+
+- documentação interna: registro no PR/changelog quando relevante, sem divulgação obrigatória;
+- correção pequena ou interna: changelog da release; aviso ao usuário quando útil;
+- melhoria funcional: aviso interno quando útil, material para blog e redes conforme relevância;
+- novidade importante: preparar aviso, post e artigo/guia de uso; seguir [estratégia oficial de conteúdo](../estrategia-digital/05-Estrategia-Oficial-de-Conteudo.md);
+- incidente ou correção urgente de segurança: registro sanitizado e comunicação proporcional; preservar informações sensíveis.
+
+Materiais editoriais não bloqueiam correções urgentes; registrar pendências editoriais separadamente. Publicar comunicações externas somente após validação da versão e autorização editorial específica.
 
 ---
 
@@ -220,7 +231,7 @@ Após a publicação validar:
 - backups;
 - monitoramento.
 
-Somente após essas verificações a release poderá ser considerada concluída.
+Somente após essas verificações, na extensão exigida pelo risco (§3), a release poderá ser considerada concluída. Conferir versão exibida, SHA efetivamente ativo, status do deploy, logs e fluxos impactados conforme §11. Registrar a tag de publicação no SHA validado quando aplicável, sem alterar tags existentes por inferência e respeitando a autorização de release. Não confundir merge, versão candidata e versão efetivamente publicada. Se falhar, suspender divulgação, registrar o incidente e seguir a contingência autorizada.
 
 ---
 
@@ -261,7 +272,7 @@ Antes de janela produtiva, registrar um relatório único:
 - Pendências bloqueadoras (se houver).
 - **Parecer:** GO / GO condicionado / NO-GO.
 - **Autorização de janela** (se GO): escopo, prazo, responsável, stop conditions.
-- **Resultado pós-janela:** executado, evidências, smoke, incidentes, decisão de encerrar/rollback.
+- **Resultado pós-janela:** executado, evidências, smoke, cenários UI/funcionais conforme §11, SHA/versão/tag (quando aplicável), link do deploy, incidentes, decisão de encerrar/rollback e situação da comunicação conforme §12.
 - **Encerramento do trabalho (inclusive quando não houver deploy):** aplicar `AGENTS.md` §21; registrar SHA integrado/PR, evidência de sincronização do checkout local oficial ou pendência explícita e destino das alterações locais. Não tratar sincronização local como novo deploy nem como motivo para repetir gates produtivos.
 
 ---

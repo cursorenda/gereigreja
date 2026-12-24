@@ -593,6 +593,17 @@ Mudança confiável
 
 Quando houver dúvida entre agir e preservar segurança, preservar segurança e reportar a dúvida.
 
+## 26. Homologação funcional e QA (UI-first)
+
+A homologação funcional deve priorizar a interface normal do usuário, por menus, dashboards, formulários, botões e jornadas. URL direta é apoio de navegação, não prova de descoberta ou usabilidade. Django Admin é diagnóstico técnico auxiliar, somente quando necessário e autorizado; não comprova aprovação da UI.
+
+- Selecionar cenários pelo risco N1–N4 e impacto efetivo, conforme `docs/governanca/14-Checklist-de-Release.md`. Validar comportamento, usabilidade, responsividade, permissões, isolamento ministerial e mensagens de erro quando afetados.
+- Registrar o contexto/papel e os passos pela UI. Antes de concluir bloqueio por permissão, verificar os demais contextos autorizados no seletor, sem ampliar privilégios nem contornar controles.
+- Preferir ambiente isolado e dados sintéticos para fluxos que gravam. Em produção, priorizar leitura/navegação com sessão autorizada e privilégio mínimo; gravação somente em contexto de homologação comprovadamente seguro, com autorização explícita para a ação. Não alterar dados reais, permissões ou vínculos para destravar testes, nem disparar comunicações externas reais. Login/MFA pelo fluxo seguro, nunca por credenciais compartilhadas no chat.
+- Reutilizar evidências válidas para o mesmo SHA, escopo e ambiente, sem mudança relevante. Não repetir testes sem necessidade nem converter cenário não testado em aprovação.
+- Separar teste de UI, teste funcional, verificação técnica auxiliar e cenário não testado; registrar por cenário: contexto/papel, passos, resultado, evidência e ressalvas. Classificar como Aprovado, Parcialmente aprovado (limitação não crítica explícita), Reprovado, Não aplicável (N/A, justificativa) ou Não testado (motivo). Pendências críticas impedem aprovação completa.
+- Proposta operacional: prever contextos e contas de homologação dedicados por papel, dados sintéticos isolados e rotina autorizada de reposição. Não presumir que esse ambiente ou contas já existem.
+
 ## Revisão visual obrigatória para alterações de arquivos
 
 Para qualquer CRIAÇÃO ou ALTERAÇÃO de arquivo persistente do projeto
