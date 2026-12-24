@@ -3,6 +3,8 @@ Allow: /
 Allow: /accounts/login/
 Allow: /contas/login/
 Allow: /contas/registrar/
+Allow: /demo/login/$
+Allow: /demo/login/?
 Allow: /politica-privacidade/
 Allow: /termos-condicoes/
 

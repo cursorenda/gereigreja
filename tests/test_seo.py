@@ -1,5 +1,7 @@
 from django.test import TestCase, Client
 from django.urls import reverse
+import json
+from html.parser import HTMLParser
 import re
 from core.sitemaps import StaticViewSitemap
 
@@ -275,7 +277,7 @@ class PlanoRenderizacaoSEOTest(TestCase):
         response = self.client.get(reverse('planos_page'))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'Planos para cada fase')
-        self.assertContains(response, 'Gratis')
+        self.assertContains(response, 'Grátis')
         self.assertContains(response, 'R$ 99')
 
 
@@ -303,3 +305,75 @@ class RobotsTxtPrecedenciaSEOTest(TestCase):
         idx_allow_login = next(i for i, l in enumerate(linhas) if l == 'Allow: /contas/login/')
         idx_disallow_contas = next(i for i, l in enumerate(linhas) if l == 'Disallow: /contas/')
         self.assertLess(idx_allow_login, idx_disallow_contas)
+
+
+class _MetadadosHTML(HTMLParser):
+    def __init__(self, html):
+        super().__init__(convert_charrefs=True)
+        self.meta = {}
+        self.links = []
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'meta' and ('name' in attrs or 'property' in attrs):
+            chave = attrs.get('name') or attrs.get('property')
+            self.meta.setdefault(chave, []).append(attrs.get('content'))
+        if tag == 'a':
+            self.links.append(attrs.get('href'))
+
+
+class MetadadosPublicosSEOTest(TestCase):
+    def test_compartilhamento_tem_url_e_texto_da_pagina(self):
+        titulos = []
+        for rota in ('landing_page', 'planos_page', 'funcionalidades_page', 'faq_page', 'blog:lista'):
+            with self.subTest(rota=rota):
+                caminho = reverse(rota)
+                resposta = self.client.get(caminho)
+                self.assertEqual(resposta.status_code, 200)
+                meta = _MetadadosHTML(resposta.content.decode()).meta
+                url = f'https://gereigreja.site{caminho}'
+                self.assertEqual(meta['og:url'], [url])
+                self.assertEqual(meta['twitter:url'], [url])
+                self.assertEqual(meta['twitter:title'], meta['og:title'])
+                self.assertEqual(meta['twitter:description'], meta['og:description'])
+                self.assertTrue(meta['twitter:title'][0])
+                self.assertTrue(meta['twitter:description'][0])
+                self.assertTrue(meta['twitter:image'][0])
+                titulos.append(meta['twitter:title'][0])
+        self.assertEqual(len(set(titulos)), len(titulos))
+
+    def test_home_preserva_software_application_e_adiciona_website(self):
+        resposta = self.client.get(reverse('landing_page'))
+        self.assertEqual(resposta.status_code, 200)
+        scripts = re.findall(r'<script type="application/ld\+json">(.*?)</script>', resposta.content.decode(), re.DOTALL)
+        schemas = [json.loads(script) for script in scripts]
+        websites = [schema for schema in schemas if schema.get('@type') == 'WebSite']
+        self.assertEqual(len(websites), 1)
+        self.assertEqual(websites[0]['name'], 'Gereigreja')
+        self.assertEqual(websites[0]['url'], 'https://gereigreja.site/')
+        self.assertTrue(any(schema.get('@type') == 'SoftwareApplication' for schema in schemas))
+
+    def test_login_acessivel_pelos_menus_publicos(self):
+        for rota in ('planos_page', 'funcionalidades_page', 'faq_page', 'blog:lista'):
+            with self.subTest(rota=rota):
+                resposta = self.client.get(reverse(rota))
+                self.assertEqual(resposta.status_code, 200)
+                parser = _MetadadosHTML(resposta.content.decode())
+                self.assertIn(reverse('login'), parser.links)
+
+    def test_demo_entrada_noindex_sem_incluir_no_sitemap(self):
+        resposta = self.client.get(reverse('demo:demo_login'))
+        self.assertEqual(resposta.status_code, 200)
+        meta = _MetadadosHTML(resposta.content.decode()).meta
+        self.assertEqual(meta['robots'], ['noindex, follow'])
+        self.assertNotIn('demo:demo_login', StaticViewSitemap().items())
+
+    def test_robots_permite_apenas_entrada_demo_e_preserva_bloqueios(self):
+        resposta = self.client.get(reverse('robots_txt'))
+        self.assertEqual(resposta.status_code, 200)
+        linhas = resposta.content.decode().splitlines()
+        regras_demo = {linha for linha in linhas if linha.startswith('Allow: /demo/')}
+        self.assertEqual(regras_demo, {'Allow: /demo/login/$', 'Allow: /demo/login/?'})
+        for rota in ('/demo/', '/admin/', '/configuracao/', '/secretaria/', '/backup/'):
+            self.assertIn(f'Disallow: {rota}', linhas)

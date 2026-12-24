@@ -1,10 +1,16 @@
 {% extends 'base_landing.html' %}
 {% load static sistema_imagens_tags %}
 
-{% block title %}Blog — Gereigreja{% endblock %}
+{% block title %}Blog Gereigreja | Gestão de Igrejas, Dicas e Tutoriais{% endblock %}
 {% block meta_description %}Artigos práticos sobre gestão de igrejas, secretaria, financeiro, liderança e atualizações do Gereigreja.{% endblock %}
 {% block meta_keywords %}{% if categoria_ativa and categoria_ativa.palavras_chave %}{{ categoria_ativa.palavras_chave }}{% else %}blog para igrejas, gestao eclesiastica, secretaria de igreja, financeiro de igreja, gereigreja{% endif %}{% endblock %}
 {% block canonical_path %}/blog/{% endblock %}
+{% block og_url %}https://gereigreja.site/blog/{% endblock %}
+{% block og_title %}Blog Gereigreja | Gestão de Igrejas, Dicas e Tutoriais{% endblock %}
+{% block og_description %}Artigos práticos sobre gestão de igrejas, secretaria, financeiro, liderança e atualizações do Gereigreja.{% endblock %}
+{% block twitter_url %}https://gereigreja.site/blog/{% endblock %}
+{% block twitter_title %}Blog Gereigreja | Gestão de Igrejas, Dicas e Tutoriais{% endblock %}
+{% block twitter_description %}Artigos práticos sobre gestão de igrejas, secretaria, financeiro, liderança e atualizações do Gereigreja.{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -181,22 +187,25 @@
 
 <!-- Navbar -->
 <nav class="blog-navbar">
-  <div class="container d-flex align-items-center justify-content-between">
+  <div class="container d-flex flex-wrap gap-2 align-items-center justify-content-between">
     <a href="{% url 'blog:lista' %}" class="brand">
       {% sistema_imagem_url 'logo' 'original' 'img/logo1.png' as blog_logo %}
       <img src="{{ blog_logo|cloudinary_transform:'f_auto,q_auto,w_68,h_68,c_fit' }}" alt="Logo Gereigreja" class="brand-logo" width="34" height="34" decoding="async">
       <span>Gereigreja Blog</span>
     </a>
-    <a href="{% url 'landing_page' %}" class="nav-link-home">
-      <i class="fas fa-arrow-left me-1"></i>Voltar ao site
-    </a>
+    <div class="d-flex flex-wrap align-items-center gap-3">
+      <a href="{% url 'login' %}" class="nav-link-home">Login</a>
+      <a href="{% url 'landing_page' %}" class="nav-link-home">
+        <i class="fas fa-arrow-left me-1"></i>Voltar ao site
+      </a>
+    </div>
   </div>
 </nav>
 
 <!-- Hero -->
 <section class="blog-hero">
   <div class="container text-center">
-    <h1><i class="fas fa-book-open me-3"></i>Recursos e Tutoriais</h1>
+    <h1><i class="fas fa-book-open me-3"></i>Blog Gereigreja: Gestão de Igrejas</h1>
     <p class="mb-0">Dicas práticas para a gestão da sua igreja, tutoriais do sistema e muito mais.</p>
   </div>
 </section>
