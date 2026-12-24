@@ -70,6 +70,22 @@ Registra como publicar essa versão ou configurar o ambiente necessário para fa
 | [ANALISE_SISTEMA_DEPLOY.md](../relatorios/ANALISE_SISTEMA_DEPLOY.md) | Análise histórica do sistema de deploy | Reclassificado para `relatorios/` |
 | [LGPD_IMPLEMENTACAO.md](LGPD_IMPLEMENTACAO.md) | Registro de implementação LGPD | Não pertence a `deploy/` |
 
+## Roteiro operacional transversal
+
+As fontes normativas permanecem [AGENTS.md](../../AGENTS.md), [Checklist de Release](../governanca/14-Checklist-de-Release.md), [CI/CD, Deploy e Rollback](../infraestrutura/09-CI-CD-Deploy-e-Rollback.md) e [Backup, Restore e Disaster Recovery](../infraestrutura/11-Backup-Restore-e-Disaster-Recovery.md).
+
+| Etapa | Procedimento resumido |
+|---|---|
+| Preparar | Definir escopo, risco, base, Issue/PR, versão candidata, changelog e plano de publicação; trabalhar em branch isolada. |
+| Validar | CI e testes proporcionais ao impacto, inclusive fluxos de usuário quando afetados; registrar evidências vinculadas ao SHA e distinguir falhas e skips. |
+| Autorizar | Consolidar alvo, SHA, janela, gates, migrations, backup/recuperação e contingência, segundo AGENTS.md §9.1 e a matriz de risco. |
+| Publicar | Integrar/publicar somente o commit autorizado; executar migrations e validar esquema conforme plano aplicável antes de servir a versão incompatível com o esquema anterior. |
+| Conferir e encerrar | Validar deploy, versão e fluxos alterados; registrar evidências e tag quando aplicável. Comunicar conforme checklist §12 e autorização editorial. Sincronizar o checkout local conforme AGENTS.md §21, inclusive quando não houver deploy. |
+
+Não confundir ausência de migration com ausência de risco. Em mudanças sem migration, preservar a checagem de esquema do fluxo configurado; pendência inesperada é condição de parada. Para migrations ou alterações de dados de alto risco, aplicar os gates do checklist, incluindo backup/recuperabilidade e avaliação da compatibilidade de rollback. Quando falhar após alteração do banco, identificar primeiro o estado real; a reversão de código só é válida se compatível com o esquema/dados atuais. Restore produtivo exige autorização própria e avaliação do impacto sobre gravações posteriores.
+
+A automação de pré-deploy e de backup/restore é uma evolução condicionada à configuração real, validação e aprovação. Não presumir disponibilidade, ativação ou sucesso sem evidência. O procedimento específico de cada release referencia as fontes acima, sem duplicar regras.
+
 ## Guias de Deploy por Release
 
 Arquivos como:
