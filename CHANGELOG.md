@@ -94,7 +94,9 @@ Dependências já versionadas na base (HEAD): `configuracao.0046_alteracao_check
 
 # v1.16.1 — 10/12/2026
 
-> **Publicada em produção (Render)** — SHA `da866cf`, deploy em 11/12/2026 (evidência operacional confirmada pelo administrador/Render). Nota: o texto original desta seção indicava "Candidata / ainda não publicada" no momento da preparação local; status corrigido para refletir a publicação real.
+> **Publicada em produção (Render)** — commit `da866cf1ab06e5905c8f2c72704e7becdc9ecfe6`, deploy `dep-dcduuia9lscs73883lu0`, concluído em 11/12/2026 às 09h42 (horário de Brasília), conforme histórico do Render. Nota: o texto original desta seção indicava "Candidata / ainda não publicada" no momento da preparação local; status corrigido para refletir a publicação real.
+>
+> Registro operacional local da época: build sem migrations pendentes e smoke da página inicial HTTP 200; homologação autenticada de Visitação, aceite de convite sem grupo e acesso à Secretaria pelo Admin Ministério permaneceu pendente naquele registro. Estes resultados históricos não constituem nova validação dos fluxos.
 
 Pacote corretivo validado em testes (`core.settings_test`) antes da publicação. Não altera regras comerciais, planos, migrations ou configurações de produção.
 
@@ -114,7 +116,7 @@ Base de referência: v1.16.0 publicada em 09/12/2026 (commit `358422c586f642ff1b
 - Regressão automatizada local (`core.settings_test`): acesso Admin Ministério Sede/Independente para rotas críticas de Secretaria (dashboard/pessoas/cargos/relatório/tags), negações por escopo/outro ministério/Regional/Congregação/sem contexto/contexto incompatível/módulo desabilitado/assinatura irregular conforme regra da view; 404 segura; versão/rodapés; aceite de convite sem grupo => aguardando acesso e com grupo existente => secretaria.
 - Regressão de Visitação (`core.settings_test`): normalização de IDs (decimal/pt-BR/malformado), template sem localização de PKs em seletores, POST real da Central de Visitação para visita particular/familiar com ID formatado, ID inexistente/inválido sem 500, bloqueio fora do escopo/igreja e isolamento entre ministérios.
 
-### Não incluído nesta versão candidata
+### Não incluído nesta versão
 
 - Seleção de função no autocadastro.
 - Seleção de papel/igreja no convite.
@@ -124,7 +126,7 @@ Base de referência: v1.16.0 publicada em 09/12/2026 (commit `358422c586f642ff1b
 
 # v1.16.0 — 09/12/2026
 
-🚀 **Publicada em produção (Render)** — commit `358422c586f642ff1bc68a3cc96d437631a954f2` (`master`, GitHub `cursorenda/gereigreja`), deploy manual autorizado após gates RC-04/RC-05.
+🚀 **Publicada em produção (Render)** — commit `358422c586f642ff1bc68a3cc96d437631a954f2` (`master`, GitHub `cursorenda/gereigreja`), deploy manual autorizado após gates RC-04/RC-05. Histórico do Render: deploy `dep-dcd0s9qvcj2c73b3omng` concluído em 09/12/2026 às 23h29; deploy subsequente do mesmo SHA `dep-dcd1ekuq1p3s7398ksv0` concluído em 10/12/2026 às 00h08 (horário de Brasília).
 
 Esta seção consolida o desenvolvimento posterior à referência v1.15.0 (`a624806b93d676f03031bb182bbd68d6a280052c`). O inventário documental anterior cobria até `3bd8c51054963afa6523496ef17ea3ae26c50763` (53 commits); a release publicada avançou até `358422c586f642ff1bc68a3cc96d437631a954f2` (87 commits em relação à base v1.15.0), incluindo os hardenings/fixes finais de RC-04/RC-05 (serialização de ocupantes de cargo, bloqueio de transferência com cargos ativos, correção SEO pública e suporte à rotação segura de `SECRET_KEY` com fallbacks). Contagens intermediárias do inventário permanecem históricas.
 
