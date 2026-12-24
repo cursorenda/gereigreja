@@ -20,6 +20,12 @@ import sys
 import json
 import threading
 import zipfile
+import uuid
+import re
+import tempfile
+import logging
+import hashlib
+from django.db import connections, close_old_connections
 from django.utils import timezone
 try:
     from dotenv import load_dotenv
@@ -70,6 +76,8 @@ def _rotacao_backups(dias_retencao=30):
                 filepath = os.path.join('backup', backup.arquivo)
                 if os.path.exists(filepath):
                     os.remove(filepath)
+                if os.path.exists(filepath + '.sha256'):
+                    os.remove(filepath + '.sha256')
             except Exception:
                 pass
             
@@ -98,7 +106,28 @@ def _rotacao_backups(dias_retencao=30):
         pass
 
 
-def _registrar_backup(request, filename, filepath, tipo):
+def _sha256_arquivo(filepath):
+    digest = hashlib.sha256()
+    with open(filepath, 'rb') as origem:
+        for bloco in iter(lambda: origem.read(1024 * 1024), b''):
+            digest.update(bloco)
+    return digest.hexdigest()
+
+
+def _registrar_integridade(filepath):
+    digest = _sha256_arquivo(filepath)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='ascii', dir=os.path.dirname(filepath), delete=False) as f:
+        temp_path = f.name
+        try:
+            f.write(f'{digest}  {os.path.basename(filepath)}\n')
+            f.close()
+            os.replace(temp_path, filepath + '.sha256')
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
+
+
+def _registrar_backup(request, filename, filepath, tipo, *, estrito=False):
     """Registra backup em log de arquivo e no banco de dados. Executa rotação de backups antigos."""
     # Log em arquivo (compatibilidade com rotina existente)
     try:
@@ -113,6 +142,10 @@ def _registrar_backup(request, filename, filepath, tipo):
     # Persistencia no banco (fonte de verdade para producao)
     try:
         tamanho_bytes = os.path.getsize(filepath) if os.path.exists(filepath) else 0
+        if estrito and tamanho_bytes <= 0:
+            raise RuntimeError('Arquivo de backup ausente ou vazio.')
+        if estrito:
+            _registrar_integridade(filepath)
         BackupHistorico.objects.create(
             arquivo=filename,
             tipo=tipo,
@@ -120,13 +153,14 @@ def _registrar_backup(request, filename, filepath, tipo):
             usuario=request.user if request.user.is_authenticated else None,
         )
     except Exception:
-        pass
+        if estrito:
+            raise
     
     # Executar rotação de backups antigos (a cada novo backup)
     _rotacao_backups(dias_retencao=30)
 
 
-def _executar_backup_json(filepath):
+def _executar_backup_json(filepath, *, estrito=False):
     """Gera backup JSON válido de forma incremental, ignorando modelos com falha."""
     excluded_app_labels = {
         'contenttypes',
@@ -187,6 +221,8 @@ def _executar_backup_json(filepath):
         raise RuntimeError(f'Falha ao gerar backup JSON: {detail}')
 
     if errors:
+        if estrito:
+            raise RuntimeError('Backup JSON incompleto.')
         try:
             os.makedirs('backup', exist_ok=True)
             log_path = os.path.join('backup', 'backup_log.txt')
@@ -268,25 +304,12 @@ def backup_custom(request):
         # Criar diretório se não existir
         os.makedirs('backup', exist_ok=True)
         
-        cmd = [
-            'pg_dump',
-            '-h', os.environ.get('DB_HOST', 'aws-0-us-east-2.pooler.supabase.com'),
-            '-U', os.environ.get('DB_USER', 'postgres.vxzntgknvejluffgttpg'),
-            '-d', os.environ.get('DB_NAME', 'postgres'),
-            '-F', 'c',
-            '-b',
-            '-v',
-            '-f', filepath
-        ]
-        env = os.environ.copy()
-        env['PGPASSWORD'] = os.environ.get('PGPASSWORD', '')
-        
-        subprocess.run(cmd, check=True, env=env)
-        _registrar_backup(request, filename, filepath, 'dump')
+        _executar_pg_dump(filepath)
+        _registrar_backup(request, filename, filepath, 'dump', estrito=True)
         response = FileResponse(open(filepath, 'rb'), as_attachment=True, filename=filename)
         return response
     except Exception as e:
-        return HttpResponse(f'Erro ao gerar backup: {e}<br><br>Use <a href="/backup/json/">Backup JSON</a> que funciona em qualquer ambiente.', status=500)
+        return HttpResponse('Erro ao gerar backup PostgreSQL.', status=500)
 
 # View para backup SQL
 @superuser_backup_required
@@ -316,25 +339,12 @@ def backup_sql(request):
         # Criar diretório se não existir
         os.makedirs('backup', exist_ok=True)
         
-        cmd = [
-            'pg_dump',
-            '-h', os.environ.get('DB_HOST', 'aws-0-us-east-2.pooler.supabase.com'),
-            '-U', os.environ.get('DB_USER', 'postgres.vxzntgknvejluffgttpg'),
-            '-d', os.environ.get('DB_NAME', 'postgres'),
-            '-F', 'p',
-            '-b',
-            '-v',
-            '-f', filepath
-        ]
-        env = os.environ.copy()
-        env['PGPASSWORD'] = os.environ.get('PGPASSWORD', '')
-        
-        subprocess.run(cmd, check=True, env=env)
-        _registrar_backup(request, filename, filepath, 'sql')
+        _executar_pg_dump(filepath, formato='p')
+        _registrar_backup(request, filename, filepath, 'sql', estrito=True)
         response = FileResponse(open(filepath, 'rb'), as_attachment=True, filename=filename)
         return response
     except Exception as e:
-        return HttpResponse(f'Erro ao gerar backup: {e}<br><br>Use <a href="/backup/json/">Backup JSON</a> que funciona em qualquer ambiente.', status=500)
+        return HttpResponse('Erro ao gerar backup PostgreSQL.', status=500)
 
 # View para backup de arquivos (media)
 @superuser_backup_required
@@ -387,6 +397,8 @@ def backup_central(request):
     """Página central com todos os backups, histórico e barra de progresso."""
     try:
         backups = BackupHistorico.objects.all().order_by('-criado_em')[:50]
+        for backup in backups:
+            backup.sha256_disponivel = os.path.isfile(os.path.join('backup', backup.arquivo + '.sha256'))
         
         # Se for requisição AJAX, retornar JSON
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
@@ -398,6 +410,7 @@ def backup_central(request):
                     'tipo': backup.tipo,
                     'tamanho_bytes': backup.tamanho_bytes,
                     'criado_em': backup.criado_em.isoformat(),
+                    'sha256_disponivel': backup.sha256_disponivel,
                 })
             return JsonResponse({
                 'backups': backups_list,
@@ -418,47 +431,88 @@ def backup_central(request):
 def backup_status(request):
     """API endpoint que retorna status de progresso do backup em andamento."""
     try:
-        status_file = os.path.join('backup', '.backup_progress.json')
+        job_id = request.GET.get('job_id')
+        if not job_id:
+            return JsonResponse({'em_progresso': False, 'percentual': 0, 'estado': 'desconhecido'})
+        if not re.fullmatch(r'[0-9a-f]{32}', job_id):
+            return JsonResponse({'erro': 'Identificador inválido'}, status=400)
+        status_file = _status_path(job_id)
         
         if os.path.exists(status_file):
             with open(status_file, 'r', encoding='utf-8') as f:
                 status_data = json.load(f)
-            return JsonResponse(status_data)
+            response = JsonResponse(status_data)
+            response['Cache-Control'] = 'no-store'
+            return response
         else:
-            return JsonResponse({'em_progresso': False, 'percentual': 0})
-    except Exception as e:
-        return JsonResponse({'erro': str(e)}, status=500)
+            return JsonResponse({'em_progresso': False, 'percentual': 0, 'estado': 'desconhecido'})
+    except Exception:
+        return JsonResponse({'erro': 'Não foi possível consultar o status.'}, status=500)
 
 
-def _registrar_progresso(percentual, mensagem='', tamanho_atual=0, tamanho_total=0):
-    """Salva status de progresso em arquivo para AJAX consultar."""
-    try:
-        os.makedirs('backup', exist_ok=True)
-        status_file = os.path.join('backup', '.backup_progress.json')
-        
-        data = {
-            'em_progresso': True,
-            'percentual': percentual,
-            'mensagem': mensagem,
-            'tamanho_atual': tamanho_atual,
-            'tamanho_total': tamanho_total,
-            'timestamp': timezone.now().isoformat(),
-        }
-        
-        with open(status_file, 'w', encoding='utf-8') as f:
+def _status_path(job_id):
+    return os.path.join('backup', f'.backup_progress_{job_id}.json')
+
+
+def _registrar_progresso(job_id, percentual, mensagem='', *, estado='executando'):
+    """Publica atomicamente o estado de uma execução, inclusive o resultado final."""
+    os.makedirs('backup', mode=0o700, exist_ok=True)
+    data = {
+        'job_id': job_id,
+        'estado': estado,
+        'em_progresso': estado == 'executando',
+        'percentual': percentual,
+        'mensagem': mensagem,
+        'timestamp': timezone.now().isoformat(),
+    }
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir='backup', delete=False) as f:
+        temp_path = f.name
+        try:
             json.dump(data, f, ensure_ascii=False)
-    except Exception:
-        pass
+            f.close()
+            os.replace(temp_path, _status_path(job_id))
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
 
 
-def _limpar_progresso():
-    """Remove arquivo de progresso ao finalizar backup."""
-    try:
-        status_file = os.path.join('backup', '.backup_progress.json')
-        if os.path.exists(status_file):
-            os.remove(status_file)
-    except Exception:
-        pass
+class BackupConfiguracaoInvalida(RuntimeError):
+    """Erro operacional de configuração com mensagem segura para o administrador."""
+
+
+def _preparar_arquivo_privado(filepath):
+    # O nome inclui um job_id único; nunca sobrescrever um arquivo anterior.
+    os.close(os.open(filepath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
+
+
+def _executar_pg_dump(filepath, formato='c'):
+    """Usa a conexão PostgreSQL configurada pelo Django, sem alvo padrão embutido."""
+    config = connections['default'].settings_dict
+    if config['ENGINE'] != 'django.db.backends.postgresql' or not all(
+        config.get(key) for key in ('HOST', 'PORT', 'NAME', 'USER', 'PASSWORD')
+    ):
+        raise RuntimeError('Configuração PostgreSQL incompleta.')
+    env = os.environ.copy()
+    for key in ('PGHOST', 'PGHOSTADDR', 'PGPORT', 'PGDATABASE', 'PGUSER', 'PGSERVICE', 'PGSERVICEFILE'):
+        env.pop(key, None)
+    env['PGPASSWORD'] = config['PASSWORD']
+    for option, variable in (('sslmode', 'PGSSLMODE'), ('sslrootcert', 'PGSSLROOTCERT'),
+                             ('sslcert', 'PGSSLCERT'), ('sslkey', 'PGSSLKEY')):
+        if config.get('OPTIONS', {}).get(option):
+            env[variable] = str(config['OPTIONS'][option])
+    # Em conexões remotas, não permitir que o backup use TLS sem validar a identidade.
+    if config['HOST'] not in ('localhost', '127.0.0.1', '::1'):
+        if env.get('PGSSLMODE') != 'verify-full':
+            raise BackupConfiguracaoInvalida('Backup remoto exige TLS verify-full configurado no servidor.')
+    env['PGCONNECT_TIMEOUT'] = str(config.get('OPTIONS', {}).get('connect_timeout', 5))
+    subprocess.run([
+        'pg_dump', '-w', '-h', config['HOST'], '-p', str(config['PORT']),
+        '-U', config['USER'], '-d', config['NAME'], '-F', formato, '-b',
+        '-f', filepath,
+    ], check=True, env=env, timeout=1800, capture_output=True)
+    if formato == 'c':
+        subprocess.run(['pg_restore', '--list', filepath], check=True,
+                       timeout=60, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
 
 @superuser_backup_required
@@ -470,61 +524,70 @@ def iniciar_backup(request, tipo):
     tipo_valido = tipo in ['json', 'zip', 'pg_dump']
     if not tipo_valido:
         return JsonResponse({'erro': 'Tipo de backup inválido'}, status=400)
-    
+
+    job_id = uuid.uuid4().hex
+    try:
+        _registrar_progresso(job_id, 0, 'Backup aguardando execução...')
+    except OSError:
+        return JsonResponse({'erro': 'Não foi possível preparar o backup.'}, status=500)
+
     def executar_backup_thread():
+        filepath = None
         try:
+            close_old_connections()
+            timestamp = datetime.datetime.now().strftime('%Y%m%d_%H%M%S')
+            prefixo = f'{timestamp}_{job_id}'
             if tipo == 'json':
-                filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+                filename = f"backup_{prefixo}.json"
                 filepath = os.path.join('backup', filename)
-                _registrar_progresso(10, 'Iniciando geração de dados JSON...')
-                _executar_backup_json(filepath)
-                _registrar_progresso(90, 'Finalizando...')
-                _registrar_backup(request, filename, filepath, 'json')
+                _preparar_arquivo_privado(filepath)
+                _registrar_progresso(job_id, 10, 'Iniciando geração de dados JSON...')
+                _executar_backup_json(filepath, estrito=True)
+                tipo_arquivo = 'json'
             
             elif tipo == 'zip':
-                filename = f"backup_arquivos_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
+                filename = f"backup_arquivos_{prefixo}.zip"
                 filepath = os.path.join('backup', filename)
-                _registrar_progresso(10, 'Iniciando compactação de arquivos...')
+                _preparar_arquivo_privado(filepath)
+                _registrar_progresso(job_id, 10, 'Iniciando compactação de arquivos...')
                 
                 import zipfile
                 os.makedirs('backup', exist_ok=True)
                 with zipfile.ZipFile(filepath, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                    _adicionar_storage_ao_zip(zipf, default_storage)
-                
-                _registrar_progresso(90, 'Finalizando...')
-                _registrar_backup(request, filename, filepath, 'zip')
+                    if not _adicionar_storage_ao_zip(zipf, default_storage):
+                        raise RuntimeError('Storage vazio.')
+                tipo_arquivo = 'zip'
             
             elif tipo == 'pg_dump':
-                filename = f"backup_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.dump"
+                filename = f"backup_{prefixo}.dump"
                 filepath = os.path.join('backup', filename)
-                _registrar_progresso(10, 'Iniciando pg_dump...')
-                
-                cmd = [
-                    'pg_dump',
-                    '-h', os.environ.get('DB_HOST', 'aws-0-us-east-2.pooler.supabase.com'),
-                    '-U', os.environ.get('DB_USER', 'postgres.vxzntgknvejluffgttpg'),
-                    '-d', os.environ.get('DB_NAME', 'postgres'),
-                    '-F', 'c', '-b', '-v',
-                    '-f', filepath
-                ]
-                env = os.environ.copy()
-                env['PGPASSWORD'] = os.environ.get('PGPASSWORD', '')
-                
-                subprocess.run(cmd, check=True, env=env)
-                _registrar_progresso(90, 'Finalizando...')
-                _registrar_backup(request, filename, filepath, 'dump')
-        
-        except Exception as e:
-            _registrar_progresso(0, f'Erro: {str(e)[:100]}')
-        
+                _preparar_arquivo_privado(filepath)
+                _registrar_progresso(job_id, 10, 'Iniciando pg_dump...')
+                _executar_pg_dump(filepath)
+                tipo_arquivo = 'dump'
+
+            _registrar_progresso(job_id, 90, 'Finalizando...')
+            _registrar_backup(request, filename, filepath, tipo_arquivo, estrito=True)
+        except BackupConfiguracaoInvalida as exc:
+            logging.getLogger(__name__).warning('Backup %s: configuração TLS não homologada.', job_id)
+            _registrar_progresso(job_id, 0, str(exc), estado='falha')
+        except Exception as exc:
+            logging.getLogger(__name__).error('Falha no backup %s: %s', job_id, type(exc).__name__)
+            _registrar_progresso(job_id, 0, 'Falha ao gerar ou registrar o backup.', estado='falha')
+        else:
+            _registrar_progresso(job_id, 100, 'Backup concluído.', estado='sucesso')
         finally:
-            _limpar_progresso()
+            connections.close_all()
     
     # Iniciar em thread separada
     thread = threading.Thread(target=executar_backup_thread, daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except RuntimeError:
+        _registrar_progresso(job_id, 0, 'Não foi possível iniciar o backup.', estado='falha')
+        return JsonResponse({'erro': 'Não foi possível iniciar o backup.'}, status=500)
     
-    return JsonResponse({'sucesso': True, 'mensagem': f'Backup {tipo} iniciado'})
+    return JsonResponse({'sucesso': True, 'job_id': job_id, 'mensagem': f'Backup {tipo} iniciado'})
 
 
 @superuser_backup_required
@@ -540,6 +603,8 @@ def deletar_backup(request, backup_id):
         # Deletar arquivo físico
         if os.path.exists(filepath):
             os.remove(filepath)
+        if os.path.exists(filepath + '.sha256'):
+            os.remove(filepath + '.sha256')
         
         # Deletar registro do banco
         backup.delete()
@@ -560,8 +625,21 @@ def download_backup(request, backup_id):
         
         if not os.path.exists(filepath):
             return HttpResponse('Arquivo não encontrado', status=404)
+        manifest = filepath + '.sha256'
+        if request.GET.get('sha256') == '1':
+            if not os.path.exists(manifest):
+                return HttpResponse('SHA-256 não registrado para este backup.', status=404)
+            response = FileResponse(open(manifest, 'rb'), as_attachment=True, filename=backup.arquivo + '.sha256')
+            response['Cache-Control'] = 'private, no-store'
+            return response
+        if os.path.isfile(manifest):
+            with open(manifest, encoding='ascii') as f:
+                esperado = f.read(64)
+            if not re.fullmatch(r'[0-9a-f]{64}', esperado) or _sha256_arquivo(filepath) != esperado:
+                return HttpResponse('Integridade SHA-256 divergente. Backup não disponibilizado.', status=409)
         
         response = FileResponse(open(filepath, 'rb'), as_attachment=True, filename=backup.arquivo)
+        response['Cache-Control'] = 'private, no-store'
         return response
     except BackupHistorico.DoesNotExist:
         return HttpResponse('Backup não encontrado', status=404)
