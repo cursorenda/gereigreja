@@ -1,14 +1,35 @@
-# v1.18.0 — 21/12/2026 (preparação)
+# v1.18.1 — 24/12/2026 (preparação)
 
-> **Release CANDIDATA / NÃO PUBLICADA.** Release **minor**. Deploy e migrations de produção dependem de autorização explícita, pré-requisitos operacionais (ambiente/banco exatos, backup atual, restore comprovado, janela de manutenção, plano de reversão) e checklist de publicação.
->
-> - **Data de preparação:** 21/12/2026
-> - **Data efetiva de publicação:** a confirmar (somente após deploy autorizado e homologação pós-publicação)
-> - **SHA funcional homologado (base desta preparação):** `1b78e9c0aa901afd6e03db43c462f9219fd22c6f` (master)
-> - **SHA final da release:** a definir (será o SHA que contiver o CHANGELOG da v1.18.0 e a preparação documental integrada; `1b78e9c` é apenas o SHA funcional homologado, não o SHA final)
-> - **SHA efetivamente publicado:** a confirmar no momento do deploy
+> **Release CANDIDATA / NÃO PUBLICADA.** Release **patch**, preparada em 24/12/2026. Data efetiva de publicação e SHA final a registrar após autorização e verificação do deploy.
+> - **Base integrada:** `123f46c6c55a3c68c05090e3155542d30a4deeb2` (master).
+> - **Base produtiva anterior:** `8391c9319fbcce8a59f8abc82c38f820f0fd160f` (v1.18.0).
+> - **Risco preliminar:** N2, sujeito à revisão do checklist de release; sem novas migrations previstas.
 
-Release minor após `v1.17.0`. Base produtiva confirmada no Render: serviço `gereigreja`, branch `master`, SHA ativo `2a77903aab1f690e3baf55b718d21e4874ee6c18` (v1.17.0, atualização publicada 17/12/2026 16:06 BRT). Delta real desta preparação (sobre o SHA funcional homologado): 5 commits / 10 arquivos (migrations `configuracao.0049` e `configuracao.0050`). O SHA final da release/da publicação pode diferir se houver correções aprovadas antes do deploy; não usar `1b78e9c` como SHA definitivo de deploy.
+### 1. Correções
+
+- **Cadastro e primeiro acesso (PR #29, Refs #28):** melhora as mensagens de aprovação pendente e de orientação inicial, mantendo os módulos operacionais sujeitos à aprovação e às permissões existentes.
+- **Assistente de ajuda:** diferencia a igreja ativa da igreja de referência e oferece o atalho de cadastro da primeira pessoa somente quando a igreja, o ministério e a permissão de edição permitem a ação; não amplia privilégios. Conteúdo dinâmico tratado com escape e links seguros.
+- **Senha:** mensagem de comprimento mínimo em português, preservando o limite configurável, a validação e o código de erro `password_too_short`.
+- **Governança e documentação (PRs #27, #30 e #31):** recuperação de orientações de sincronização local, publicação e histórico editorial; sem nova funcionalidade para o usuário.
+
+### 2. Validação e publicação
+
+- CI PR #29 (run 51626791650): 177 testes, 176 aprovados, 1 skip Playwright. Evidência anterior vinculada ao SHA do PR.
+- Na base integrada: 40 testes locais focados aprovados; `manage.py check` sem problemas; `makemigrations --check --dry-run` sem mudanças (SQLite local).
+- **Migrations:** nenhuma nova prevista; confirmar o plano antes da publicação e manter `migrate --check`.
+- Backup da Central anteriormente recuperado em PostgreSQL local isolado, com SHA-256 conferido e restore do schema public concluído (exit 0). Esta evidência não substitui avaliação de atualidade e recuperabilidade para uma nova janela.
+- Pendentes: CI do PR desta release, homologação funcional UI-first dos fluxos alterados em contextos autorizados, revisão de risco e autorização de publicação. Registrar a versão exibida, SHA, smoke e resultado pós-deploy; não antecipar sucesso ou tag.
+
+---
+
+# v1.18.0 — 21/12/2026 (data de preparação)
+
+> **Publicada em produção (Render, serviço `gereigreja`, branch `master`) em 23/12/2026.** Release minor. A homologação funcional completa da Jornada permanece pendente.
+> - **SHA funcional anterior à preparação:** `1b78e9c0aa901afd6e03db43c462f9219fd22c6f`.
+> - **SHA inicialmente publicado:** `496794d4245eaadca37f048780791106c62094fe` — deploy `dep-dcm10s4s728c738gq3u0`, concluído em 23/12/2026.
+> - **Atualizações operacionais:** `9b13485dc00e84570e2c704dee6a0439b71adb67` (23/12/2026) e `8391c9319fbcce8a59f8abc82c38f820f0fd160f` (24/12/2026).
+
+Release minor após `v1.17.0`. Base produtiva anterior: `2a77903aab1f690e3baf55b718d21e4874ee6c18` (atualização publicada em 17/12/2026). O texto abaixo preserva o escopo e as evidências da preparação original.
 
 ### 1. Funcionalidades e correções (delta real)
 
@@ -36,15 +57,14 @@ Dependências: base produtiva confirmada em `2a77903` (v1.17.0). A 0050 depende 
 - Homologação visual PR #11 (Playwright, sandbox descartável) preservada como evidência anterior.
 - Cenários A-E (compatibilidade/rollback) aprovados em PostgreSQL descartável, incluindo cadastro real C/E após correção.
 
-### 4. Pendências para publicação (obrigatórias)
+### 4. Registro de publicação e pendências de homologação
 
-- [ ] Confirmação do estado das migrations no banco produtivo (0049/0050) antes do deploy.
-- [ ] Backup atualizado + restore comprovado em ambiente isolado; RPO/RTO/rollback definidos.
-- [ ] Janela de manutenção + bloqueio efetivo de gravações incompatíveis (web/cron/outros escritores).
-- [ ] Aplicar 0049 e 0050 na mesma janela controlada antes de reabrir cadastro; validar defaults no PostgreSQL.
-- [ ] Deploy manual do SHA aprovado (Render, AutoDeploy desativado).
-- [ ] Smoke pós-deploy e homologação pós-publicação; monitoramento do Cron Job.
-- [ ] Marcar release como publicada somente após confirmação do deploy/homologação.
+- Deploy inicial confirmado no Render; versão v1.18.0 exibida em produção. Smoke HTTP e acesso às páginas públicas registrados.
+- Migrations 0049/0050 confirmadas posteriormente no dump restaurado. Validação anterior em PostgreSQL isolado preservada.
+- Central de Backups: geração de JSON, ZIP e DUMP confirmada pela interface após ajustes; SHA-256 do DUMP conferido e restauração isolada do schema public com exit 0 (237 migrations, 143 tabelas).
+- Demonstração: regularização transacional do ministério de teste 53 registrada com `COMMIT_OK` e oito contextos válidos; isso não substitui homologação de todos os papéis pela interface.
+- Jornada: acesso e opções na UI, troca de contexto e bloqueios por papel observados. Persistência, revisão da declaração pelo autor, substituição por segundo administrador e manutenção do registro atual permanecem pendentes em ambiente de homologação seguro (Issue #10).
+- A comprovação independente de todos os bloqueios de escritores/cron da janela e a homologação funcional completa não consta das evidências aqui consolidadas. Não inferir aprovação integral.
 
 # v1.17.0 — 14/12/2026
 
