@@ -466,7 +466,7 @@ def registrar_usuario_e_org(request):
                             if igreja_destino:
                                 messages.success(
                                     request,
-                                    f'Bem-vindo, {primeiro_nome}! Seu cadastro foi conclu?do e sua igreja foi criada. Complete os dados da igreja (aba Geral) para come?ar a usar o sistema.'
+                                    f'Bem-vindo, {primeiro_nome}! Seu cadastro foi concluído e sua igreja foi criada. Complete os dados da igreja (aba Geral) para começar a usar o sistema.'
                                 )
                                 destino = f"{reverse('configuracao:editar_igreja_config', args=[igreja_destino.id])}?aba=geral"
                                 request.session['post_contexto_next'] = destino
@@ -494,7 +494,7 @@ def registrar_usuario_e_org(request):
 
            
         else:
-            # Erros de campo j? s?o exibidos no formul?rio; evitar mensagem duplicada/obsoleta.
+            # Erros de campo já são exibidos no formulário; evitar mensagem duplicada/obsoleta.
             pass
 
     else: # GET request

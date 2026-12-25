@@ -196,6 +196,12 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
         ministry = Ministerio.objects.get(nome_fantasia='Ministério Novo')
         self.assertTrue(ministry.ativo)
         self.assertEqual(ministry.assinatura.status, 'gratuita')
+        from django.contrib.messages import get_messages
+        self.assertIn(
+            'Bem-vindo, Joao! Seu cadastro foi concluído e sua igreja foi criada. '
+            'Complete os dados da igreja (aba Geral) para começar a usar o sistema.',
+            [str(message) for message in get_messages(response.wsgi_request)],
+        )
         self.assertRedirects(
             response,
             f"{reverse('configuracao:editar_igreja_config', args=[ministry.igrejas.get().pk])}?aba=geral",

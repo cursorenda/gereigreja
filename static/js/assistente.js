@@ -134,7 +134,11 @@ ${blocoPrimeiraPessoa}
     },
     {
         label: 'Etapa 4 de 4',
-        renderHtml: function() {
+        renderHtml: function(dados) {
+            const urlCadastrar = onboardingLocalUrl(dados.url_cadastrar_pessoa);
+            const linkCadastrar = urlCadastrar
+                ? `<a href="${urlCadastrar}">Cadastrar pessoa</a> · `
+                : '';
             return `
 <p><strong>Etapa 4: Usuários e acessos</strong></p>
 <p>Convide as pessoas que vão operar o sistema e atribua os papéis corretos para cada igreja.</p>
@@ -151,7 +155,7 @@ ${blocoPrimeiraPessoa}
 </div>
 <div style='font-size:0.95em; color:#666; margin-bottom:10px;'>
     <b>Dica:</b> para cadastrar pessoas da igreja (membros/visitantes), use Secretaria &gt; Pessoas.
-    <a href="/secretaria/pessoas/cadastrar/">Cadastrar pessoa</a> · <a href="/secretaria/pessoas/">Ver pessoas</a>
+    ${linkCadastrar}<a href="/secretaria/pessoas/">Ver pessoas</a>
 </div>
 `;
         }
