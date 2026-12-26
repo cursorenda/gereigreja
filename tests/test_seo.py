@@ -70,6 +70,18 @@ class NoIndexSEOTest(TestCase):
         self.assertContains(response, 'noindex, follow')
 
 
+class VideoApresentacaoSEOTest(TestCase):
+    def test_video_tem_acao_explicita_e_link_alternativo_sem_iframe_inicial(self):
+        resposta = self.client.get(reverse('landing_page'))
+        self.assertContains(resposta, 'Conheça o Gereigreja na prática')
+        self.assertContains(resposta, 'id="video-apresentacao-carregar"')
+        self.assertContains(resposta, 'https://youtu.be/e-9pcBFOaOM')
+        self.assertContains(resposta, 'video_apresentacao')
+        self.assertNotContains(resposta, '<iframe')
+        self.assertNotContains(resposta, 'youtube-nocookie.com/embed/')
+        self.assertNotContains(resposta, 'autoplay=1')
+
+
 class H1SEOTest(TestCase):
     """Valida presença de H1 nas páginas de login e cadastro."""
 
