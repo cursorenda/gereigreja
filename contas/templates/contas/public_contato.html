@@ -1,0 +1,71 @@
+{% extends 'base_landing.html' %}
+
+{% block title %}Contato | Gereigreja{% endblock %}
+{% block canonical_path %}/contato/{% endblock %}
+{% block meta_description %}Entre em contato com o Gereigreja para dúvidas sobre o sistema e os planos ou acesse os canais de suporte para clientes.{% endblock %}
+{% block meta_keywords %}contato gereigreja, suporte gereigreja, atendimento sistema para igrejas{% endblock %}
+{% block og_url %}https://gereigreja.site/contato/{% endblock %}
+{% block og_title %}Contato | Gereigreja{% endblock %}
+{% block og_description %}Tire dúvidas sobre o sistema e encontre o canal de atendimento adequado.{% endblock %}
+{% block twitter_url %}https://gereigreja.site/contato/{% endblock %}
+{% block twitter_title %}Contato | Gereigreja{% endblock %}
+{% block twitter_description %}Tire dúvidas sobre o sistema e encontre o canal de atendimento adequado.{% endblock %}
+
+{% block content %}
+<nav class="navbar navbar-expand-lg navbar-light bg-light sticky-top shadow-sm">
+    <div class="container">
+        <a class="navbar-brand fw-bold" href="{% url 'landing_page' %}"><i class="fas fa-church me-2 text-primary"></i>Gereigreja</a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavContato" aria-controls="navbarNavContato" aria-expanded="false" aria-label="Abrir menu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarNavContato">
+            <ul class="navbar-nav ms-auto">
+                <li class="nav-item"><a class="nav-link" href="{% url 'funcionalidades_page' %}">Funcionalidades</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'planos_page' %}">Planos</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'faq_page' %}">FAQ</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'blog:lista' %}">Blog</a></li>
+                <li class="nav-item"><a class="nav-link active" aria-current="page" href="{% url 'contato_page' %}">Contato</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'login' %}">Login</a></li>
+                <li class="nav-item ms-lg-2"><a class="btn btn-primary btn-sm" href="{% url 'contas:registrar' %}?origem=contato_topo">Começar agora</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<header class="header py-5">
+    <div class="container text-center">
+        <h1 class="display-5">Fale com o Gereigreja</h1>
+        <p class="lead mb-0">Escolha o canal de atendimento de acordo com sua necessidade.</p>
+    </div>
+</header>
+
+<main>
+    <section class="section bg-light" aria-label="Canais de atendimento">
+        <div class="container">
+            <div class="row justify-content-center g-4">
+                <div class="col-12 col-md-6">
+                    <article class="card h-100 shadow-sm border-0">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <h2 class="h4"><i class="fas fa-envelope text-primary me-2" aria-hidden="true"></i>Dúvidas sobre o Gereigreja</h2>
+                            <p>Quer conhecer o sistema, entender os planos ou precisa de ajuda para entrar na sua conta? Envie um e-mail.</p>
+                            <a class="btn btn-primary mt-auto text-break" href="mailto:gereigreja@gmail.com">gereigreja@gmail.com</a>
+                        </div>
+                    </article>
+                </div>
+                <div class="col-12 col-md-6">
+                    <article class="card h-100 shadow-sm border-0">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <h2 class="h4"><i class="fas fa-headset text-primary me-2" aria-hidden="true"></i>Já sou cliente</h2>
+                            <p>Acesse sua conta e utilize os tickets de suporte quando disponíveis no seu plano. Se não conseguir acessar, envie um e-mail.</p>
+                            <a class="btn btn-outline-primary mt-auto" href="{% url 'suporte:lista_tickets' %}">Acessar central de tickets</a>
+                        </div>
+                    </article>
+                </div>
+            </div>
+            <p class="text-center mt-4 mb-0">Não envie senhas, dados pessoais de membros ou informações financeiras por e-mail.</p>
+        </div>
+    </section>
+</main>
+
+{% include 'includes/public_footer.html' %}
+{% endblock %}

@@ -83,6 +83,7 @@ urlpatterns = [
     path('funcionalidades/', FuncionalidadesPageView.as_view(), name='funcionalidades_page'),
     path('planos/', PlanosPageView.as_view(), name='planos_page'),
     path('faq/', FaqPageView.as_view(), name='faq_page'),
+    path('contato/', TemplateView.as_view(template_name='contas/public_contato.html'), name='contato_page'),
 
     # SEO: robots.txt e sitemap.xml
     path('robots.txt', TemplateView.as_view(template_name='robots.txt', content_type='text/plain'), name='robots_txt'),
