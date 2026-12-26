@@ -29,6 +29,7 @@ class SitemapSEOTest(TestCase):
 class SobrePublicoSEOTest(TestCase):
     def test_sobre_apresenta_historia_fundador_e_canonical(self):
         resposta = self.client.get(reverse('sobre_page'))
+        self.assertContains(resposta, '<h1 class="display-5 text-white">Sobre o Gereigreja</h1>', html=True)
         self.assertContains(resposta, '17 de janeiro de 2018')
         self.assertContains(resposta, 'início de 2023')
         self.assertContains(resposta, 'quatro igrejas')
@@ -428,6 +429,15 @@ class ContatoPublicoTest(TestCase):
         self.assertIn(reverse('suporte:lista_tickets'), parser.links)
         self.assertIn(reverse('login'), parser.links)
         self.assertNotContains(resposta, 'wa.me/')
+
+    def test_titulo_contrastante_e_link_sobre_no_menu(self):
+        resposta = self.client.get(reverse('contato_page'))
+        self.assertContains(resposta, '<h1 class="display-5 text-white">Fale com o Gereigreja</h1>', html=True)
+        self.assertContains(
+            resposta,
+            f'<a class="nav-link" href="{reverse("sobre_page")}">Sobre nós</a>',
+            html=True,
+        )
 
     def test_contato_acessivel_pelas_paginas_publicas(self):
         for rota in ('landing_page', 'planos_page', 'funcionalidades_page',
