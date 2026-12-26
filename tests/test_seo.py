@@ -25,6 +25,30 @@ class SitemapSEOTest(TestCase):
         self.assertIn('termos_condicoes', items)
 
 
+class SobrePublicoSEOTest(TestCase):
+    def test_sobre_apresenta_historia_fundador_e_canonical(self):
+        resposta = self.client.get(reverse('sobre_page'))
+        self.assertContains(resposta, '17 de janeiro de 2018')
+        self.assertContains(resposta, 'início de 2023')
+        self.assertContains(resposta, 'quatro igrejas')
+        self.assertContains(resposta, 'fundador-julio-barbosa')
+        self.assertContains(resposta, 'rel="canonical" href="https://gereigreja.site/sobre/"')
+        meta = _MetadadosHTML(resposta.content.decode()).meta
+        self.assertEqual(meta['og:url'], ['https://gereigreja.site/sobre/'])
+        self.assertEqual(meta['twitter:title'], meta['og:title'])
+        self.assertEqual(meta['twitter:description'], meta['og:description'])
+        self.assertIn(reverse('demo:demo_login'), _MetadadosHTML(resposta.content.decode()).links)
+
+    def test_sobre_descobrivel_nas_paginas_publicas(self):
+        self.assertIn('sobre_page', StaticViewSitemap().items())
+        for rota in ('landing_page', 'planos_page', 'funcionalidades_page',
+                     'faq_page', 'blog:lista', 'politica_privacidade', 'termos_condicoes'):
+            with self.subTest(rota=rota):
+                resposta = self.client.get(reverse(rota))
+                self.assertEqual(resposta.status_code, 200)
+                self.assertIn(reverse('sobre_page'), _MetadadosHTML(resposta.content.decode()).links)
+
+
 class RobotsTxtSEOTest(TestCase):
     """Valida que o robots.txt permite rastreamento de login e cadastro para leitura do noindex."""
 
