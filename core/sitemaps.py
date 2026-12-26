@@ -12,6 +12,7 @@ class StaticViewSitemap(Sitemap):
         ('funcionalidades_page', 0.9, 'weekly'),
         ('planos_page', 0.9, 'weekly'),
         ('faq_page', 0.8, 'weekly'),
+        ('contato_page', 0.6, 'monthly'),
         ('blog:lista', 0.8, 'daily'),
         ('politica_privacidade', 0.3, 'monthly'),
         ('termos_condicoes', 0.3, 'monthly'),

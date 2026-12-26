@@ -21,6 +21,7 @@ class SitemapSEOTest(TestCase):
         self.assertIn('funcionalidades_page', items)
         self.assertIn('planos_page', items)
         self.assertIn('faq_page', items)
+        self.assertIn('contato_page', items)
         self.assertIn('politica_privacidade', items)
         self.assertIn('termos_condicoes', items)
 
@@ -326,7 +327,7 @@ class _MetadadosHTML(HTMLParser):
 class MetadadosPublicosSEOTest(TestCase):
     def test_compartilhamento_tem_url_e_texto_da_pagina(self):
         titulos = []
-        for rota in ('landing_page', 'planos_page', 'funcionalidades_page', 'faq_page', 'blog:lista'):
+        for rota in ('landing_page', 'planos_page', 'funcionalidades_page', 'faq_page', 'blog:lista', 'contato_page'):
             with self.subTest(rota=rota):
                 caminho = reverse(rota)
                 resposta = self.client.get(caminho)
@@ -377,3 +378,42 @@ class MetadadosPublicosSEOTest(TestCase):
         self.assertEqual(regras_demo, {'Allow: /demo/login/$', 'Allow: /demo/login/?'})
         for rota in ('/demo/', '/admin/', '/configuracao/', '/secretaria/', '/backup/'):
             self.assertIn(f'Disallow: {rota}', linhas)
+
+
+class ContatoPublicoTest(TestCase):
+    def test_canais_oficiais_e_canonical(self):
+        resposta = self.client.get(reverse('contato_page'))
+        self.assertEqual(resposta.status_code, 200)
+        self.assertContains(resposta, 'href="mailto:gereigreja@gmail.com"')
+        self.assertContains(resposta, 'rel="canonical" href="https://gereigreja.site/contato/"')
+        self.assertContains(resposta, 'quando disponíveis no seu plano')
+        self.assertNotContains(resposta, 'suporte@gereigreja.site')
+        parser = _MetadadosHTML(resposta.content.decode())
+        self.assertIn(reverse('suporte:lista_tickets'), parser.links)
+        self.assertIn(reverse('login'), parser.links)
+        self.assertNotContains(resposta, 'wa.me/')
+
+    def test_contato_acessivel_pelas_paginas_publicas(self):
+        for rota in ('landing_page', 'planos_page', 'funcionalidades_page',
+                     'faq_page', 'blog:lista', 'politica_privacidade', 'termos_condicoes'):
+            with self.subTest(rota=rota):
+                resposta = self.client.get(reverse(rota))
+                self.assertEqual(resposta.status_code, 200)
+                parser = _MetadadosHTML(resposta.content.decode())
+                self.assertIn(reverse('contato_page'), parser.links)
+
+    def test_tickets_continuam_protegidos_para_visitante(self):
+        resposta = self.client.get(reverse('suporte:lista_tickets'))
+        self.assertEqual(resposta.status_code, 302)
+        self.assertIn('next=', resposta.url)
+
+    def test_comunicacao_nao_promete_canais_indisponiveis(self):
+        for rota in ('landing_page', 'faq_page'):
+            with self.subTest(rota=rota):
+                resposta = self.client.get(reverse(rota))
+                self.assertContains(resposta, 'gereigreja@gmail.com')
+                self.assertNotContains(resposta, 'chat e telefone')
+                self.assertNotContains(resposta, 'Planos pagos contam com canais prioritários')
+        resposta = self.client.get(reverse('politica_privacidade'))
+        self.assertContains(resposta, 'href="mailto:gereigreja@gmail.com"')
+        self.assertNotContains(resposta, 'suporte@gereigreja.site')
