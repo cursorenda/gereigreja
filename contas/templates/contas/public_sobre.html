@@ -1,0 +1,137 @@
+{% extends 'base_landing.html' %}
+{% load static %}
+
+{% block title %}Sobre o Gereigreja | Nossa história e propósito{% endblock %}
+{% block canonical_path %}/sobre/{% endblock %}
+{% block meta_description %}Conheça a história do Gereigreja, criado em 2023 pelo evangelista Júlio Barbosa a partir dos desafios reais da administração de igrejas.{% endblock %}
+{% block meta_keywords %}sobre gereigreja, história gereigreja, gestão de igrejas, júlio barbosa{% endblock %}
+{% block og_url %}https://gereigreja.site/sobre/{% endblock %}
+{% block og_title %}Sobre o Gereigreja | Nossa história e propósito{% endblock %}
+{% block og_description %}Tecnologia a serviço da igreja e de quem cuida de pessoas. Conheça nossa história e nosso fundador.{% endblock %}
+{% block twitter_url %}https://gereigreja.site/sobre/{% endblock %}
+{% block twitter_title %}Sobre o Gereigreja | Nossa história e propósito{% endblock %}
+{% block twitter_description %}Tecnologia a serviço da igreja e de quem cuida de pessoas. Conheça nossa história e nosso fundador.{% endblock %}
+
+{% block content %}
+<nav class="navbar navbar-expand-lg navbar-light bg-light sticky-top shadow-sm">
+    <div class="container">
+        <a class="navbar-brand fw-bold" href="{% url 'landing_page' %}"><i class="fas fa-church me-2 text-primary"></i>Gereigreja</a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNavSobre" aria-controls="navbarNavSobre" aria-expanded="false" aria-label="Abrir menu">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarNavSobre">
+            <ul class="navbar-nav ms-auto">
+                <li class="nav-item"><a class="nav-link" href="{% url 'funcionalidades_page' %}">Funcionalidades</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'planos_page' %}">Planos</a></li>
+                <li class="nav-item"><a class="nav-link active" aria-current="page" href="{% url 'sobre_page' %}">Sobre nós</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'faq_page' %}">FAQ</a></li>
+                <li class="nav-item"><a class="nav-link" href="{% url 'blog:lista' %}">Blog</a></li>
+                {% url 'contato_page' as contato_url %}
+                {% if contato_url %}<li class="nav-item"><a class="nav-link" href="{{ contato_url }}">Contato</a></li>{% endif %}
+                <li class="nav-item"><a class="nav-link" href="{% url 'login' %}">Login</a></li>
+                <li class="nav-item ms-lg-2"><a class="btn btn-primary btn-sm" href="{% url 'contas:registrar' %}?origem=sobre_topo">Começar agora</a></li>
+            </ul>
+        </div>
+    </div>
+</nav>
+
+<header class="header py-5">
+    <div class="container text-center">
+        <h1 class="display-5">Sobre o Gereigreja</h1>
+        <p class="lead mb-0">Tecnologia a serviço da igreja e de quem cuida de pessoas.</p>
+    </div>
+</header>
+
+<main>
+    <section class="section" aria-labelledby="historia-titulo">
+        <div class="container">
+            <div class="row align-items-center g-4">
+                <div class="col-12 col-lg-8">
+                    <h2 id="historia-titulo">Nossa história</h2>
+                    <p>O Gereigreja nasceu no início de 2023, a partir de uma necessidade vivenciada na prática da administração eclesiástica.</p>
+                    <p>Ao experimentar diferentes sistemas de gestão para igrejas, nosso fundador identificou a ausência de ferramentas importantes para a rotina ministerial. Diante desses desafios, decidiu desenvolver sua própria solução.</p>
+                    <p class="mb-0">O que começou como um sistema simples foi crescendo à medida que novas necessidades surgiam. Desde então, o Gereigreja evolui continuamente, procurando atender à realidade de igrejas e ministérios de diferentes portes.</p>
+                </div>
+                <div class="col-12 col-lg-4">
+                    <ol class="list-unstyled border-start border-3 border-primary ps-4 mb-0">
+                        <li class="mb-4"><span class="h5 text-primary">2023 — O início</span><p class="mb-0">O projeto nasceu durante o pastoreio da terceira igreja do fundador.</p></li>
+                        <li><span class="h5 text-primary">Hoje — Evolução contínua</span><p class="mb-0">Novas necessidades orientam o aprimoramento do sistema.</p></li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section bg-light" aria-labelledby="proposito-titulo">
+        <div class="container text-center">
+            <h2 id="proposito-titulo">Nosso propósito</h2>
+            <p class="lead">Facilitar a vida do pastor e de toda a sua equipe, promovendo a organização do ministério por inteiro.</p>
+            <p class="mb-0">Acreditamos que a tecnologia deve estar a serviço da igreja, simplificando a administração e permitindo que a liderança tenha mais tempo para cuidar de pessoas.</p>
+        </div>
+    </section>
+
+    <section class="section" aria-labelledby="fundador-titulo">
+        <div class="container">
+            <div class="row align-items-center justify-content-center g-4">
+                <div class="col-12 col-md-7 col-lg-8">
+                    <h2 id="fundador-titulo">Conheça nosso fundador</h2>
+                    <h3 class="h4 text-primary mb-1">Ev. Júlio Barbosa</h3>
+                    <p class="fw-semibold">Fundador e idealizador do Gereigreja</p>
+                    <p>Evangelista Júlio Barbosa iniciou sua trajetória pastoral em 17 de janeiro de 2018, após anos de experiência servindo em diferentes departamentos da igreja.</p>
+                    <p>Desde então, assumiu a responsabilidade pastoral de quatro igrejas, vivenciando diferentes realidades ministeriais e os desafios da liderança, da organização de equipes e da administração eclesiástica.</p>
+                    <p class="mb-0">Essa experiência contribuiu para que, no início de 2023, idealizasse o Gereigreja, unindo tecnologia e conhecimento ministerial para atender às necessidades reais das igrejas.</p>
+                </div>
+                <div class="col-9 col-sm-6 col-md-5 col-lg-4">
+                    <img src="{% static 'img/fundador-julio-barbosa.webp' %}" alt="Evangelista Júlio Barbosa, fundador do Gereigreja" width="720" height="900" loading="lazy" decoding="async" class="img-fluid rounded-3 shadow-sm">
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section bg-light" aria-label="Missão e visão">
+        <div class="container">
+            <div class="row g-4">
+                <div class="col-12 col-md-6">
+                    <article class="card h-100 border-0 shadow-sm"><div class="card-body p-4">
+                        <h2 class="h4"><i class="fas fa-bullseye text-primary me-2" aria-hidden="true"></i>Nossa missão</h2>
+                        <p class="mb-0">Oferecer soluções tecnológicas que simplifiquem a gestão eclesiástica, contribuindo para a organização, a eficiência e o desenvolvimento dos ministérios.</p>
+                    </div></article>
+                </div>
+                <div class="col-12 col-md-6">
+                    <article class="card h-100 border-0 shadow-sm"><div class="card-body p-4">
+                        <h2 class="h4"><i class="fas fa-eye text-primary me-2" aria-hidden="true"></i>Nossa visão</h2>
+                        <p class="mb-0">Ser uma referência em gestão inteligente de igrejas, aproximando a tecnologia da realidade ministerial e tornando suas ferramentas acessíveis a igrejas de diferentes portes.</p>
+                    </div></article>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="section" aria-labelledby="valores-titulo">
+        <div class="container">
+            <h2 id="valores-titulo" class="mb-4">Nossos valores</h2>
+            <div class="row g-4">
+                <div class="col-12 col-sm-6 col-lg-4"><h3 class="h5"><i class="fas fa-hand-holding-heart text-primary me-2" aria-hidden="true"></i>Serviço</h3><p class="mb-0">Tecnologia a serviço da igreja e das pessoas.</p></div>
+                <div class="col-12 col-sm-6 col-lg-4"><h3 class="h5"><i class="fas fa-shield-alt text-primary me-2" aria-hidden="true"></i>Responsabilidade</h3><p class="mb-0">Compromisso com a segurança e a privacidade.</p></div>
+                <div class="col-12 col-sm-6 col-lg-4"><h3 class="h5"><i class="fas fa-clipboard-check text-primary me-2" aria-hidden="true"></i>Transparência</h3><p class="mb-0">Clareza e responsabilidade na gestão ministerial.</p></div>
+                <div class="col-12 col-sm-6 col-lg-4"><h3 class="h5"><i class="fas fa-seedling text-primary me-2" aria-hidden="true"></i>Evolução contínua</h3><p class="mb-0">Aprender e melhorar a partir das necessidades reais.</p></div>
+                <div class="col-12 col-sm-6 col-lg-4"><h3 class="h5"><i class="fas fa-laptop text-primary me-2" aria-hidden="true"></i>Acessibilidade</h3><p class="mb-0">Facilitar o acesso à tecnologia para diferentes igrejas.</p></div>
+                <div class="col-12 col-sm-6 col-lg-4"><h3 class="h5"><i class="fas fa-church text-primary me-2" aria-hidden="true"></i>Compromisso ministerial</h3><p class="mb-0">Respeitar a realidade e a identidade de cada igreja.</p></div>
+            </div>
+        </div>
+    </section>
+
+    <section class="cta-final section text-center" aria-labelledby="conheca-titulo">
+        <div class="container">
+            <h2 id="conheca-titulo">Conheça o Gereigreja na prática</h2>
+            <p class="lead">Uma solução que cresce com sua igreja.</p>
+            <div class="d-flex flex-wrap justify-content-center gap-2">
+                <a class="btn btn-cta-primary" href="{% url 'contas:registrar' %}?origem=sobre_final">Comece gratuitamente</a>
+                <a class="btn btn-cta-secondary" href="{% url 'demo:demo_login' %}">Acessar demonstração</a>
+            </div>
+        </div>
+    </section>
+</main>
+
+{% include 'includes/public_footer.html' %}
+{% endblock %}
