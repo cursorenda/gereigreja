@@ -81,6 +81,7 @@ urlpatterns = [
     # A URL raiz '/' agora aponta para a página de vendas.
     path('', LandingPageView.as_view(), name='landing_page'),
     path('funcionalidades/', FuncionalidadesPageView.as_view(), name='funcionalidades_page'),
+    path('sobre/', TemplateView.as_view(template_name='contas/public_sobre.html'), name='sobre_page'),
     path('planos/', PlanosPageView.as_view(), name='planos_page'),
     path('faq/', FaqPageView.as_view(), name='faq_page'),
 
