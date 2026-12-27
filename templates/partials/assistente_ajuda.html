@@ -50,7 +50,7 @@
         {% if onboarding_pode_administrar %}
         data-pode-administrar="1"
         data-url-editar="{% url 'configuracao:editar_ministerio' %}"
-        data-url-estrutura="{% url 'configuracao:jornada_estrutura_igreja' %}"
+        data-url-estrutura="{% url 'configuracao:lista_igrejas' %}"
         {% endif %}
         {% if onboarding_pode_cadastrar_primeira_pessoa %}
         data-url-cadastrar-pessoa="{% url 'secretaria:cadastrar_membro_premium' %}"
