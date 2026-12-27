@@ -342,5 +342,8 @@ class AtalhoPrimeiraPessoaTests(SimpleTestCase):
                 })
                 self.assertEqual('data-url-estrutura=' in html, permitido)
                 self.assertEqual('data-url-editar=' in html, permitido)
+                if permitido:
+                    self.assertIn(f'data-url-estrutura="{reverse("configuracao:lista_igrejas")}"', html)
+                self.assertNotIn(reverse('configuracao:jornada_estrutura_igreja'), html)
                 self.assertIn('data-topico="2"', html)
                 self.assertIn('data-pendencia="1"', html)
