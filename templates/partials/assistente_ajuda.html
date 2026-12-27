@@ -14,7 +14,12 @@
 {# ------------------------------------------------------------------------- #}
 {% if mostrar_assistente %}
     {# Modal principal do assistente. Fica visível quando ativo. #}
-    <div id="onboarding-assistente" class="onboarding-modal" style="display:block;">
+    <div id="onboarding-assistente" class="onboarding-modal" style="display:none;"
+        data-escopo="{{ onboarding_escopo }}"
+        data-topico="{{ onboarding_etapa|default:1 }}"
+        data-estrutura-pendente="{% if onboarding_estrutura_pendente %}1{% else %}0{% endif %}"
+        data-identificacao-pendente="{% if onboarding_identificacao_pendente %}1{% else %}0{% endif %}"
+        data-pendencia="{% if onboarding_estrutura_pendente or onboarding_identificacao_pendente %}1{% elif onboarding_primeira_pessoa_pendente and not onboarding_orientar_convite %}1{% else %}0{% endif %}">
         {# Botão para minimizar o assistente (fecha o modal, mas não remove do DOM) #}
         <button class="onboarding-minimizar" id="onboarding-minimizar" title="Minimizar" aria-label="Minimizar">&minus;</button>
         <div class="onboarding-header">
@@ -25,11 +30,11 @@
         <div id="onboarding-conteudo-dinamico"></div>
         <div class="onboarding-footer">
             {# Label da etapa atual, atualizado via JS #}
-            <span id="onboarding-etapa-label">Etapa 1 de 4</span>
+            <span id="onboarding-etapa-label">Guia de ajuda</span>
             <div class="d-flex justify-content-end gap-2 mt-2">
                 {# Botões de navegação entre etapas #}
                 <button type="button" class="btn btn-outline-secondary btn-sm" id="onboarding-voltar">Voltar</button>
-                <button type="button" class="btn btn-primary btn-sm" id="onboarding-avancar">Continuar configuração</button>
+                <button type="button" class="btn btn-primary btn-sm" id="onboarding-avancar">Próximo tópico</button>
             </div>
         </div>
     </div>
@@ -42,9 +47,14 @@
         data-email="{{ onboarding_ministerio_dados.email|default_if_none:'' }}"
         data-telefone="{{ onboarding_ministerio_dados.telefone|default_if_none:'' }}"
         data-endereco="{{ onboarding_ministerio_dados.endereco|default_if_none:'' }}"
+        {% if onboarding_pode_administrar %}
+        data-pode-administrar="1"
         data-url-editar="{% url 'configuracao:editar_ministerio' %}"
+        data-url-estrutura="{% url 'configuracao:jornada_estrutura_igreja' %}"
+        {% endif %}
         {% if onboarding_pode_cadastrar_primeira_pessoa %}
         data-url-cadastrar-pessoa="{% url 'secretaria:cadastrar_membro_premium' %}"
+        data-primeira-pessoa="{% if onboarding_primeira_pessoa_pendente %}1{% else %}0{% endif %}"
         {% endif %}
         style="display:none"></div>
 
