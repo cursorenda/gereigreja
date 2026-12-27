@@ -2,13 +2,9 @@
 import logging
 from contas.contexto_atuacao import obter_ministerio_exclusivo
 
-from configuracao.models_onboarding import OnboardingStatus
-from configuracao.utils_onboarding import (
-    etapa_igreja_concluida,
-    etapa_membros_concluida,
-    etapa_configuracoes_concluida,
-    etapa_usuarios_concluida,
-)
+from contas.constants import ADMIN_MINISTERIO
+from contas.contexto_atuacao_sessao import obter_contexto_atuacao_ativo
+from configuracao.services_estrutura_igrejas import avaliar_estrutura_para_jornada
 
 logger = logging.getLogger("onboarding")
 
@@ -45,6 +41,12 @@ def onboarding_context(request):
     ministerio_dados = None
     igreja_dados = None
     pode_cadastrar_primeira_pessoa = False
+    pode_administrar = False
+    estrutura_pendente = False
+    identificacao_pendente = False
+    orientar_convite = False
+    primeira_pessoa_pendente = False
+    escopo = ''
     if request.user.is_authenticated:
         try:
             ministerio = obter_ministerio_exclusivo(request.user)
@@ -56,20 +58,26 @@ def onboarding_context(request):
                     'onboarding_igreja_dados': None,
                     'onboarding_pode_cadastrar_primeira_pessoa': False,
                 }
-            onboarding, _ = OnboardingStatus.objects.get_or_create(usuario=request.user)
-            if not etapa_igreja_concluida(request.user):
-                onboarding_etapa = 1
-            elif not etapa_membros_concluida(request.user):
-                onboarding_etapa = 2
-            elif not etapa_configuracoes_concluida(request.user):
-                onboarding_etapa = 3
-            elif not etapa_usuarios_concluida(request.user):
-                onboarding_etapa = 4
-            if onboarding_etapa:
-                mostrar_assistente = True
             # Coleta dados do ministério para exibir na etapa 1
             perfil = getattr(request.user, 'perfil', None)
             if perfil and perfil.ministerio_id == ministerio.pk:
+                contexto = obter_contexto_atuacao_ativo(request) if hasattr(request, 'session') else None
+                pode_administrar = bool(
+                    contexto and contexto.tipo == 'admin-ministerio'
+                    and contexto.ministerio_id == ministerio.pk
+                    and request.user.groups.filter(name=ADMIN_MINISTERIO).exists()
+                )
+                if pode_administrar:
+                    avaliacao = avaliar_estrutura_para_jornada(ministerio)
+                    estrutura_pendente = not ministerio.jornada_estrutura_organizada_em or bool(
+                        avaliacao['motivos_bloqueio']
+                    )
+                    if not estrutura_pendente and avaliacao.get('resumo', {}).get('tipo') == 'independente':
+                        identificacao_pendente = not (ministerio.jornada_implantacao_funcao and ministerio.jornada_implantacao_conduz)
+                        orientar_convite = (
+                            ministerio.jornada_implantacao_conduz == 'nao'
+                            and ministerio.jornada_implantacao_registrada_por_id == request.user.pk
+                        )
                 ministerio_dados = {
                     'nome_fantasia': getattr(ministerio, 'nome_fantasia', ''),
                     'razao_social': getattr(ministerio, 'razao_social', ''),
@@ -109,8 +117,16 @@ def onboarding_context(request):
                         'cnpj': igreja.cnpj or '',
                         'data_fundacao': igreja.data_fundacao,
                     }
-                    if mostrar_assistente:
-                        pode_cadastrar_primeira_pessoa = _pode_cadastrar_primeira_pessoa(request, ministerio, igreja)
+                    pode_cadastrar_primeira_pessoa = bool(contexto) and _pode_cadastrar_primeira_pessoa(request, ministerio, igreja)
+                    if pode_cadastrar_primeira_pessoa:
+                        from secretaria.models import Membro
+                        primeira_pessoa_pendente = not Membro.objects.filter(igreja=igreja).exists()
+
+                mostrar_assistente = bool(pode_administrar or pode_cadastrar_primeira_pessoa)
+                if mostrar_assistente:
+                    # Tópico recomendado, não uma etapa concluída pelo navegador.
+                    onboarding_etapa = 2 if estrutura_pendente or identificacao_pendente else (4 if orientar_convite else 1)
+                    escopo = f'{request.user.pk}:{ministerio.pk}:{(igreja_dados or {}).get("id", 0)}:{getattr(contexto, "tipo", "sem-contexto")}'
         except Exception:
             logger.exception("ONBOARDING CONTEXT PROCESSOR ERROR")
             mostrar_assistente = False
@@ -118,6 +134,12 @@ def onboarding_context(request):
             ministerio_dados = None
             igreja_dados = None
             pode_cadastrar_primeira_pessoa = False
+            pode_administrar = False
+            estrutura_pendente = False
+            identificacao_pendente = False
+            orientar_convite = False
+            primeira_pessoa_pendente = False
+            escopo = ''
     logger.debug(
         "ONBOARDING CONTEXT user=%s mostrar_assistente=%s onboarding_etapa=%s",
         getattr(request.user, "username", None),
@@ -130,4 +152,10 @@ def onboarding_context(request):
         'onboarding_ministerio_dados': ministerio_dados,
         'onboarding_igreja_dados': igreja_dados,
         'onboarding_pode_cadastrar_primeira_pessoa': pode_cadastrar_primeira_pessoa,
+        'onboarding_pode_administrar': pode_administrar,
+        'onboarding_estrutura_pendente': estrutura_pendente,
+        'onboarding_identificacao_pendente': identificacao_pendente,
+        'onboarding_orientar_convite': orientar_convite,
+        'onboarding_primeira_pessoa_pendente': primeira_pessoa_pendente,
+        'onboarding_escopo': escopo,
     }
