@@ -180,6 +180,63 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
         context = onboarding_context(request)
         self.assertEqual(context['onboarding_ministerio_dados']['endereco'], 'Rua de Teste, 12, Centro, Curitiba, PR')
 
+    def test_assistente_recomenda_estrutura_real_sem_gravar_progresso(self):
+        from django.utils import timezone
+
+        self.ativar_ministerio()
+        request = RequestFactory().get('/')
+        request.user = self.user
+        request.session = {}
+        contexto_ativo = SimpleNamespace(tipo='admin-ministerio', ministerio_id=self.ministerio.pk)
+        antes = OnboardingStatus.objects.filter(usuario=self.user).count()
+        with patch('configuracao.context_onboarding.obter_contexto_atuacao_ativo', return_value=contexto_ativo), \
+                patch('configuracao.context_onboarding.avaliar_estrutura_para_jornada', return_value={'motivos_bloqueio': []}) as avaliacao, \
+                patch('configuracao.context_onboarding._pode_cadastrar_primeira_pessoa', return_value=True):
+            context = onboarding_context(request)
+            self.assertTrue(context['mostrar_assistente'])
+            self.assertTrue(context['onboarding_estrutura_pendente'])
+            self.assertEqual(context['onboarding_etapa'], 2)
+            self.assertTrue(context['onboarding_primeira_pessoa_pendente'])
+            self.assertTrue(context['onboarding_escopo'].startswith(f'{self.user.pk}:{self.ministerio.pk}:'))
+            self.ministerio.jornada_estrutura_organizada_em = timezone.now()
+            self.ministerio.save(update_fields=['jornada_estrutura_organizada_em'])
+            request.user.refresh_from_db()
+            context = onboarding_context(request)
+            self.assertFalse(context['onboarding_estrutura_pendente'])
+            self.assertEqual(context['onboarding_etapa'], 1)
+            avaliacao.return_value = {'motivos_bloqueio': [], 'resumo': {'tipo': 'independente'}}
+            context = onboarding_context(request)
+            self.assertTrue(context['onboarding_identificacao_pendente'])
+            self.assertEqual(context['onboarding_etapa'], 2)
+            self.ministerio.jornada_implantacao_funcao = 'ajudando_implantacao'
+            self.ministerio.jornada_implantacao_conduz = 'nao'
+            self.ministerio.jornada_implantacao_registrada_por = self.user
+            self.ministerio.save(update_fields=['jornada_implantacao_funcao', 'jornada_implantacao_conduz', 'jornada_implantacao_registrada_por'])
+            context = onboarding_context(request)
+            self.assertTrue(context['onboarding_orientar_convite'])
+            self.assertEqual(context['onboarding_etapa'], 4)
+            self.ministerio.jornada_implantacao_registrada_por = self.owner
+            self.ministerio.save(update_fields=['jornada_implantacao_registrada_por'])
+            context = onboarding_context(request)
+            self.assertFalse(context['onboarding_orientar_convite'])
+            self.assertEqual(context['onboarding_etapa'], 1)
+            avaliacao.return_value = {'motivos_bloqueio': ['Revisar estrutura']}
+            self.assertTrue(onboarding_context(request)['onboarding_estrutura_pendente'])
+        self.assertEqual(OnboardingStatus.objects.filter(usuario=self.user).count(), antes)
+
+    def test_assistente_nao_oferece_administracao_sem_contexto_compativel(self):
+        self.ativar_ministerio()
+        request = RequestFactory().get('/')
+        request.user = self.user
+        request.session = {}
+        with patch('configuracao.context_onboarding.obter_contexto_atuacao_ativo', return_value=None), \
+                patch('configuracao.context_onboarding._pode_cadastrar_primeira_pessoa', return_value=False), \
+                patch('configuracao.context_onboarding.avaliar_estrutura_para_jornada') as avaliar:
+            context = onboarding_context(request)
+            self.assertFalse(context['mostrar_assistente'])
+            self.assertFalse(context['onboarding_pode_administrar'])
+            avaliar.assert_not_called()
+
     def test_apos_aprovacao_pagina_pendente_retorna_ao_seletor_canonico(self):
         self.client.force_login(self.user)
         self.ativar_ministerio()
@@ -270,3 +327,20 @@ class AtalhoPrimeiraPessoaTests(SimpleTestCase):
                 if permitido:
                     self.assertIn(reverse('secretaria:cadastrar_membro_premium'), html)
                 self.assertIn('data-contexto-ativo="0"', html)
+
+    def test_template_restringe_atalho_estrutura_e_edicao_a_administracao(self):
+        from django.template.loader import render_to_string
+
+        for permitido in (False, True):
+            with self.subTest(permitido=permitido):
+                html = render_to_string('partials/assistente_ajuda.html', {
+                    'mostrar_assistente': True,
+                    'onboarding_pode_administrar': permitido,
+                    'onboarding_escopo': '10:20:30:admin-ministerio',
+                    'onboarding_etapa': 2,
+                    'onboarding_estrutura_pendente': True,
+                })
+                self.assertEqual('data-url-estrutura=' in html, permitido)
+                self.assertEqual('data-url-editar=' in html, permitido)
+                self.assertIn('data-topico="2"', html)
+                self.assertIn('data-pendencia="1"', html)
