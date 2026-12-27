@@ -1,3 +1,29 @@
+# v1.18.2 — 27/12/2026 (preparação)
+
+> **Release CANDIDATA / NÃO PUBLICADA.** Atualização patch; data efetiva de publicação, SHA e deploy a registrar somente após a liberação e a verificação de produção.
+> - Base integrada: `24e34b343c3a3eadf118eb0da8820a85e0f21743` (master).
+> - Candidato funcional homologado: `89c66529575c69e046c8d05a09bcc788092a3f45` (PR #42).
+> - Referência da release anterior: tag v1.18.1 (`f964e11be3802857bd86429d3acf0197e4938cbe`); confirmar o SHA efetivamente ativo no Render antes da publicação.
+> - Risco preliminar N2, considerando também o delta de cadastro/assistente posterior à tag anterior; nenhuma migration nova identificada no diff.
+
+### 1. Melhorias no site público
+
+- **Contato (PR #37, Refs #36):** página com o e-mail oficial gereigreja@gmail.com e orientação para clientes acessarem tickets quando disponíveis no respectivo plano. Sem publicar WhatsApp ou prometer canais indisponíveis; permissões de suporte preservadas.
+- **Sobre nós (PR #41, Refs #38):** página institucional com a história do Gereigreja desde 2023, propósito, fundador Evangelista Júlio Barbosa, missão, visão e valores, com fotografia institucional.
+- **Vídeo de apresentação (PR #40, Refs #39):** seção na página inicial com carregamento do player incorporado mediante ação do visitante, sem reprodução automática; link alternativo para o YouTube.
+- Navegação pública, metadados próprios e sitemap das novas páginas; títulos com contraste melhorado e link Sobre nós no menu de Contato (homologação PR #42).
+- **Delta desde a tag v1.18.1 (Refs #34):** correções de acentuação nas mensagens de cadastro e na Secretaria; atalho de cadastro de pessoa no assistente condicionado à URL segura disponível. Essas alterações já estavam integradas à base master.
+
+### 2. Validação pré-release
+
+- CI integrada no PR #42: runs 52013444925 e 52018557913, ambas concluídas com sucesso; suíte de regressões inclui SEO e blog, Contas, Secretaria e Jornadas.
+- Ambiente local isolado, SQLite de homologação: verificações do Django sem problemas. Navegação pública, reprodução real do vídeo incorporado, página Sobre nós, fotografia, página Contato e acesso à central de tickets com conta sintética autenticada conferidos pela interface. Correção do contraste e do menu confirmada por capturas do responsável na candidata atualizada.
+- Tela móvel: página Contato conferida antes do ajuste de contraste, página inicial e abertura do menu conferidas; inspeção completa de Sobre nós em tela móvel ainda pendente por bloqueio da extensão do navegador. Restrições de tickets por plano não foram re-homologadas pela UI; teste automatizado preserva a proteção para visitante.
+- **Migrations:** nenhuma nova no delta analisado; confirmar ausência de pendências no alvo e manter o gate `migrate --check`.
+- **Publicação:** pendente de autorização e checagem de SHA/ambiente, recuperabilidade proporcional ao risco, deploy e smoke pós-publicação (incluindo responsividade pendente). Sem tag final ou divulgação antecipada.
+
+---
+
 # v1.18.1 — 24/12/2026 (preparação)
 
 > **Release CANDIDATA / NÃO PUBLICADA.** Release **patch**, preparada em 24/12/2026. Data efetiva de publicação e SHA final a registrar após autorização e verificação do deploy.

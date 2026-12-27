@@ -313,7 +313,7 @@ class FaqPageView(PublicMarketingBaseView):
             },
             {
                 'question': 'Como funciona o suporte técnico?',
-                'answer': 'O suporte pode ser acionado pelo próprio sistema. Planos pagos contam com canais prioritários para acelerar atendimento e resolução.'
+                'answer': 'Para dúvidas sobre o sistema ou os planos, escreva para gereigreja@gmail.com. Clientes podem utilizar os tickets de suporte quando disponíveis em seu plano. A prioridade de atendimento segue os benefícios de cada plano.'
             },
             {
                 'question': 'Existe controle de permissão por perfil?',
