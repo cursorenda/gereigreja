@@ -20,7 +20,7 @@ function onboardingLocalUrl(value, fallback = '') {
 // Array global de etapas do onboarding. Cada etapa pode ter um label e um HTML ou função de renderização.
 const etapasOnboarding = [
     {
-        label: 'Etapa 1 de 4',
+        label: 'Ministério e pessoas',
         // Esta etapa usa uma função para renderizar HTML dinâmico com os dados do ministério
         renderHtml: function(dados) {
             const igrejaNome = (dados.igreja_nome || '').trim();
@@ -34,12 +34,12 @@ const etapasOnboarding = [
                 : `<div style='font-size:0.95em; color:#666; margin-bottom:10px;'>Você pode completar os dados da igreja depois.</div>`;
             const blocoPrimeiraPessoa = urlCadastrar
                 ? `<div style='margin: 10px 0 12px 0;'>
-    <a href="${urlCadastrar}" class='btn btn-success btn-sm' id='onboarding-cadastrar-primeira-pessoa'>Cadastrar primeira pessoa</a>
-    <div style='font-size:0.9em; color:#666; margin-top:6px;'>Comece pelo cadastro da primeira pessoa. A configuração da igreja pode continuar depois.</div>
+    <a href="${urlCadastrar}" class='btn btn-success btn-sm' id='onboarding-cadastrar-primeira-pessoa'>${dados.primeira_pessoa === '1' ? 'Cadastrar primeira pessoa' : 'Cadastrar pessoa'}</a>
+    ${dados.primeira_pessoa === '1' ? `<div style='font-size:0.9em; color:#666; margin-top:6px;'>Comece pelo cadastro da primeira pessoa. A configuração da igreja pode continuar depois.</div>` : ''}
 </div>`
                 : '';
             return `<p><strong>Bem-vindo ao Gereigreja!</strong></p>
-<p>Confira os dados do seu ministério abaixo.<br>Se algo estiver incorreto, clique em <b>Editar dados</b> para corrigir antes de prosseguir.</p>
+<p>Confira os dados do seu ministério. Use os atalhos disponíveis quando precisar.</p>
 ${blocoIgreja}
 ${blocoPrimeiraPessoa}
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
@@ -51,7 +51,7 @@ ${blocoPrimeiraPessoa}
     <b>Telefone:</b> ${escapeOnboardingHtml(dados.telefone)}<br>
     <b>Endereço:</b> ${escapeOnboardingHtml(dados.endereco)}
 </div>
-<a href="${onboardingLocalUrl(dados.url_editar, '#')}" class='btn btn-outline-secondary btn-sm mb-2'>Editar dados</a>
+${dados.url_editar ? `<a href="${onboardingLocalUrl(dados.url_editar)}" class='btn btn-outline-secondary btn-sm mb-2'>Editar dados</a>` : ''}
 <div style='font-size:0.95em; color:#666; margin-bottom:10px;'>
     <b>Exemplo de ministério:</b><br>
     Nome fantasia: Ministério Esperança<br>
@@ -60,13 +60,16 @@ ${blocoPrimeiraPessoa}
         }
     },
     {
-        label: 'Etapa 2 de 4',
+        label: 'Estrutura das igrejas',
         // Etapa dinâmica: mostra dados da igreja em contexto
-        renderHtml: function() {
+        renderHtml: function(dados) {
+            const urlEstrutura = onboardingLocalUrl(dados.url_estrutura);
+            const textoEstrutura = dados.estrutura_pendente === '1' ? 'Organizar estrutura das igrejas' : (dados.identificacao_pendente === '1' ? 'Continuar jornada de implantação' : 'Revisar estrutura das igrejas');
+            const linkEstrutura = urlEstrutura ? `<a href="${urlEstrutura}" class="btn btn-success btn-sm mb-2">${textoEstrutura}</a>` : '';
             // Lê os dados da igreja do bloco oculto
             const el = document.getElementById('onboarding-igreja-dados');
             if (!el) {
-                return `<p><strong>Etapa 2: Igreja do Ministério</strong></p><p>Nenhuma igreja cadastrada para este ministério.</p>`;
+                return `<p><strong>Igreja do Ministério</strong></p><p>Nenhuma igreja cadastrada para este ministério.</p>${linkEstrutura}`;
             }
             const contextoLabel = el.getAttribute('data-contexto-label') || 'Igreja de referência do ministério';
             const nome_igreja = el.getAttribute('data-nome-igreja') || '';
@@ -78,7 +81,8 @@ ${blocoPrimeiraPessoa}
             const cnpj = el.getAttribute('data-cnpj') || '';
             const data_fundacao = el.getAttribute('data-data-fundacao') || '';
             return `
-<p><strong>Etapa 2: Igreja do Ministério</strong></p>
+<p><strong>Igreja do Ministério</strong></p>
+${linkEstrutura}
 <p>Confira os dados da igreja e a identificação do contexto exibido abaixo.</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
     <b>Contexto:</b> ${escapeOnboardingHtml(contextoLabel)}<br>
@@ -99,7 +103,7 @@ ${blocoPrimeiraPessoa}
         }
     },
     {
-        label: 'Etapa 3 de 4',
+        label: 'Configurações opcionais',
         // Etapa dinâmica: mostra resumo das configurações do sistema
         renderHtml: function() {
             // Tenta ler configurações do sistema do DOM (se disponível)
@@ -117,7 +121,7 @@ ${blocoPrimeiraPessoa}
             // URL de edição da configuração do sistema (padrão Django)
             const urlEditar = '/configuracao/configuracoes/';
             return `
-<p><strong>Etapa 3: Configuração do Sistema</strong></p>
+<p><strong>Configuração do Sistema</strong></p>
 <p>Veja um resumo das principais configurações do sistema para este ministério.</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
     <b>Dia padrão da EBD:</b> ${escapeOnboardingHtml(config.ebd_dia_semana || 'Não definido')}<br>
@@ -133,14 +137,14 @@ ${blocoPrimeiraPessoa}
         }
     },
     {
-        label: 'Etapa 4 de 4',
+        label: 'Usuários e acessos',
         renderHtml: function(dados) {
             const urlCadastrar = onboardingLocalUrl(dados.url_cadastrar_pessoa);
             const linkCadastrar = urlCadastrar
                 ? `<a href="${urlCadastrar}">Cadastrar pessoa</a> · `
                 : '';
             return `
-<p><strong>Etapa 4: Usuários e acessos</strong></p>
+<p><strong>Usuários e acessos</strong></p>
 <p>Convide as pessoas que vão operar o sistema e atribua os papéis corretos para cada igreja.</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
     <b>Boas práticas:</b><br>
@@ -176,7 +180,12 @@ function getOnboardingDados() {
         email: el.getAttribute('data-email') || '',
         telefone: el.getAttribute('data-telefone') || '',
         endereco: el.getAttribute('data-endereco') || '',
-        url_editar: el.getAttribute('data-url-editar') || '#',
+        url_editar: el.getAttribute('data-url-editar') || '',
+        url_estrutura: el.getAttribute('data-url-estrutura') || '',
+        pode_administrar: el.getAttribute('data-pode-administrar') === '1',
+        primeira_pessoa: el.getAttribute('data-primeira-pessoa') || '0',
+        estrutura_pendente: document.getElementById('onboarding-assistente')?.getAttribute('data-estrutura-pendente') || '0',
+        identificacao_pendente: document.getElementById('onboarding-assistente')?.getAttribute('data-identificacao-pendente') || '0',
         igreja_nome: igreja?.getAttribute('data-nome-igreja') || '',
         igreja_contexto_ativo: igreja?.getAttribute('data-contexto-ativo') || '0',
         url_cadastrar_pessoa: el.getAttribute('data-url-cadastrar-pessoa') || ''
@@ -199,20 +208,37 @@ function renderOnboardingEtapa() {
     }
     label.textContent = etapa.label;
     btnVoltar.disabled = etapaAtual === 0;
-    btnAvancar.disabled = etapaAtual === etapasOnboarding.length - 1;
-    btnAvancar.textContent = etapaAtual === 0 ? 'Continuar configuração' : 'Avançar';
+    btnAvancar.disabled = etapaAtual === (dados.pode_administrar ? etapasOnboarding.length : 2) - 1;
+    btnAvancar.textContent = 'Próximo tópico';
 }
 
 // Função para mostrar o modal do assistente
 function showOnboardingModal() {
     document.getElementById('onboarding-assistente').style.display = 'block';
-    localStorage.setItem('onboarding_minimizado', '0');
+    guardarPreferenciaOnboarding('0');
 }
 
 // Função para esconder o modal do assistente
 function hideOnboardingModal() {
     document.getElementById('onboarding-assistente').style.display = 'none';
-    localStorage.setItem('onboarding_minimizado', '1');
+    guardarPreferenciaOnboarding('1');
+}
+
+function chavePreferenciaOnboarding() {
+    const escopo = document.getElementById('onboarding-assistente')?.getAttribute('data-escopo');
+    return escopo ? `gereigreja:onboarding:v2:${escopo}:minimizado` : null;
+}
+
+function guardarPreferenciaOnboarding(value) {
+    const chave = chavePreferenciaOnboarding();
+    if (chave) {
+        try { localStorage.setItem(chave, value); } catch (_) { /* armazenamento indisponível */ }
+    }
+}
+
+function lerPreferenciaOnboarding() {
+    const chave = chavePreferenciaOnboarding();
+    try { return chave ? localStorage.getItem(chave) : null; } catch (_) { return null; }
 }
 
 // Inicialização do assistente: só executa uma vez por página
@@ -224,9 +250,11 @@ document.addEventListener('DOMContentLoaded', function() {
     if (window._onboardingAssistenteInit) return;
     window._onboardingAssistenteInit = true;
 
-    // Recupera a etapa atual do localStorage ou começa do zero
-    window.etapaAtual = parseInt(localStorage.getItem('onboarding_etapa')) || 0;
-    if (window.etapaAtual < 0 || window.etapaAtual >= etapasOnboarding.length) window.etapaAtual = 0;
+    // O servidor recomenda o tópico; navegação não significa conclusão de meta.
+    const modal = document.getElementById('onboarding-assistente');
+    const total = getOnboardingDados().pode_administrar ? etapasOnboarding.length : 2;
+    const recomendado = Number(modal.getAttribute('data-topico')) - 1;
+    window.etapaAtual = Number.isInteger(recomendado) && recomendado >= 0 && recomendado < total ? recomendado : 0;
 
     // Renderiza a etapa inicial
     renderOnboardingEtapa();
@@ -236,15 +264,13 @@ document.addEventListener('DOMContentLoaded', function() {
         if (window.etapaAtual > 0) {
             window.etapaAtual--;
             renderOnboardingEtapa();
-            localStorage.setItem('onboarding_etapa', window.etapaAtual);
         }
     };
     // Botão Avançar: avança uma etapa
     document.getElementById('onboarding-avancar').onclick = function() {
-        if (window.etapaAtual < etapasOnboarding.length - 1) {
+        if (window.etapaAtual < total - 1) {
             window.etapaAtual++;
             renderOnboardingEtapa();
-            localStorage.setItem('onboarding_etapa', window.etapaAtual);
         }
     };
     // Botão de minimizar
@@ -255,13 +281,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (bolha) bolha.onclick = showOnboardingModal;
 
     // Estado inicial: mostra ou esconde o assistente conforme o localStorage
-    let minimizado = localStorage.getItem('onboarding_minimizado');
-    if (minimizado === '0') {
-        showOnboardingModal();
-        localStorage.setItem('onboarding_etapa', window.etapaAtual);
-    } else if (minimizado === '1') {
-        hideOnboardingModal();
-    } else {
-        showOnboardingModal();
-    }
+    const minimizado = lerPreferenciaOnboarding();
+    const abrir = minimizado === '0' || (minimizado !== '1' && modal.getAttribute('data-pendencia') === '1');
+    modal.style.display = abrir ? 'block' : 'none';
 });
