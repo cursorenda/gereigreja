@@ -64,7 +64,7 @@ ${dados.url_editar ? `<a href="${onboardingLocalUrl(dados.url_editar)}" class='b
         // Etapa dinâmica: mostra dados da igreja em contexto
         renderHtml: function(dados) {
             const urlEstrutura = onboardingLocalUrl(dados.url_estrutura);
-            const textoEstrutura = dados.estrutura_pendente === '1' ? 'Organizar estrutura das igrejas' : (dados.identificacao_pendente === '1' ? 'Continuar jornada de implantação' : 'Revisar estrutura das igrejas');
+            const textoEstrutura = 'Abrir Gerenciar Igrejas';
             const linkEstrutura = urlEstrutura ? `<a href="${urlEstrutura}" class="btn btn-success btn-sm mb-2">${textoEstrutura}</a>` : '';
             // Lê os dados da igreja do bloco oculto
             const el = document.getElementById('onboarding-igreja-dados');
