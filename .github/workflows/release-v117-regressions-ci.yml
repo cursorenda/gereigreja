@@ -25,6 +25,7 @@ on:
       - 'tests/test_jornada_estrutura_igreja.py'
       - 'tests/test_jornada_estrutura_igreja_real.py'
       - 'tests/test_jornada_secretaria_real.py'
+      - 'tests/js/assistente_estrutura_cta.test.js'
       - 'core/settings_test.py'
       - 'requirements.txt'
   workflow_dispatch:
@@ -52,6 +53,11 @@ jobs:
           cache: 'pip'
           cache-dependency-path: requirements.txt
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
@@ -77,3 +83,6 @@ jobs:
             tests.test_seo \
             tests.test_blog_jsonld \
             --settings=core.settings_test -v 2
+
+      - name: Run Assistente Estrutura CTA (Node)
+        run: node tests/js/assistente_estrutura_cta.test.js
