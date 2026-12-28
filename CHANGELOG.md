@@ -1,6 +1,34 @@
-# v1.18.3 — 28/12/2026 (preparação)
+# v1.18.4 — 28/12/2026 (preparação)
 
-> **Release CANDIDATA / NÃO PUBLICADA.** Atualização patch; data efetiva, SHA publicado e deploy a registrar somente após autorização e validação da produção.
+> **Release CANDIDATA / NÃO PUBLICADA.** Patch (N2); data efetiva, SHA final de publicação, tag e deploy a registrar somente após autorização e verificação da produção.
+> - Base integrada (master): `9382436516e11a8d9126f59691e63e4476d351ca` (merge do PR #49).
+> - SHA funcional homologado (candidato): `9eb8353507ef2177cd1b74800e8ab568b68ccc21` (PR #49; head do candidato).
+> - Base produtiva anterior: v1.18.3, SHA `b65f7389c3647b29759156f704d20783182bb836` (live no Render, deploy `dep-dcp68sui0phs73bvtul0`, 2026-12-28 10:32 BRT; serviço `gereigreja`/master, autoDeploy OFF).
+> - Risco N2 (funcional, sem alteração estrutural); **nenhuma migration nova** no delta.
+
+### 1. Correções e melhorias
+
+- **Jornada do Administrador do Ministério / Assistente de Ajuda (PR #49, Refs #48):** CTA do assistente por estado real (organizar/revisar/continuar identificação/convite opcional), com URL de jornada canônica gerada pelo Django e exposta apenas no contexto administrativo de Configurações (namespace `configuracao`); fora desse contexto, orientação para "Gerenciar Igrejas" (sem entrada direta concorrente na Secretaria).
+- **Jornada de estrutura:** distinção explícita entre estrutura nunca confirmada, confirmada coerente e confirmada anteriormente mas que requer revisão (critério canônico `motivos_bloqueio`), com preservação do histórico/data de confirmação e sem exibir "Meta concluída" quando houver bloqueio.
+- **Convite opcional (identificação concluída, condução=não):** não reapresenta identificação como incompleta nem reabre preenchimento; orienta para o fluxo existente de Usuários e acessos.
+- Separação de contexto preservada (Configurações vs. Secretaria). Sem alterações de auth/permissões/regras comerciais/migrations.
+- **CI:** automatização do teste JavaScript `node tests/js/assistente_estrutura_cta.test.js` no workflow de regressões (Node 22), preservando as suítes Python existentes.
+
+### 2. Validação
+
+- Testes automatizados (evidência no SHA do candidato `9eb8353`): 79 testes Python afetados OK (`tests.test_estrutura_igrejas`, `tests.test_jornada_estrutura_igreja`, `tests.test_jornada_estrutura_igreja_real`, `tests.test_jornada_identidade_implantacao`, `core.settings_test`); 7/7 casos Node OK (`tests/js/assistente_estrutura_cta.test.js`); 31 testes `contas.tests.test_contexto_ministerial_admin` OK (reaproveitado). `makemigrations --check --dry-run --settings=core.settings_test_migrations` => No changes detected.
+- CI (PR #49): `release-v117-regressions` **SUCCESS** (Python + JS) — run 52362012417.
+- Homologação visual independente (ambiente local isolado, 2026-12-28): C1–C5 **aprovados**; C6 **parcialmente aprovado** (navegação/minimizar-reabrir/legibilidade desktop/CTA em largura reduzida aprovados; ressalva: captura visual mobile limitada por indisponibilidade da ferramenta). Nenhum cenário crítico reprovado.
+
+### 3. Publicação
+
+- **Pendente:** autorização explícita de publicação/deploy, confirmação do SHA final publicado no Render e homologação/smoke pós-publicação. Sem tag, sem GitHub Release e sem deploy nesta etapa.
+
+---
+
+# v1.18.3 — 28/12/2026 (preparação; publicada em produção)
+
+> **Publicada em produção (Render, serviço `gereigreja`, branch `master`).** Patch (N2). Evidência confirmada (Render, consulta read-only): deploy `dep-dcp68sui0phs73bvtul0` concluído (live) em 2026-12-28 10:32 BRT; SHA publicado `b65f7389c3647b29759156f704d20783182bb836`. (Informações de preparação original preservadas abaixo; não há evidência registrada nesta nota de verificações pós-deploy adicionais.)
 > - Base integrada: `44fc4e6d75aaae405666fa5f895a2f71508d55ad` (master; tag v1.18.2).
 > - Candidato funcional: `7294ef25b8e9c336013dd18d9b78a50d1811cd2c` (PR #47, incluindo PRs #44 e #46).
 > - Risco preliminar N2, sujeito à revisão dos impactos de contexto/tenant; nenhum arquivo de migration alterado no delta funcional.
