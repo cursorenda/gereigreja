@@ -1,3 +1,26 @@
+# v1.18.3 — 28/12/2026 (preparação)
+
+> **Release CANDIDATA / NÃO PUBLICADA.** Atualização patch; data efetiva, SHA publicado e deploy a registrar somente após autorização e validação da produção.
+> - Base integrada: `44fc4e6d75aaae405666fa5f895a2f71508d55ad` (master; tag v1.18.2).
+> - Candidato funcional: `7294ef25b8e9c336013dd18d9b78a50d1811cd2c` (PR #47, incluindo PRs #44 e #46).
+> - Risco preliminar N2, sujeito à revisão dos impactos de contexto/tenant; nenhum arquivo de migration alterado no delta funcional.
+
+### 1. Correções e melhorias
+
+- **Jornada e Assistente de Ajuda (PR #44, Refs #43):** orientações conforme a avaliação canônica da estrutura e identificação da implantação; navegar não conclui uma meta. Preferência de minimizar isolada por usuário, ministério, igreja e atuação.
+- **Escola Bíblica (PR #46, Refs #45):** resumo da configuração efetiva local ou ministerial, com origem identificada e padrões operacionais explícitos quando aplicáveis. Notificações ministeriais distinguem ausência de configuração e desativação.
+- Atalhos condicionados ao contexto e às permissões existentes, sem ampliar privilégios ou alterar a lógica operacional da EBD.
+- **Governança:** reforço da conferência do remoto, referência e SHA antes de atualizar checkouts, preservando a separação entre o repositório oficial local e ambientes temporários de homologação.
+
+### 2. Validação pré-release
+
+- Candidato funcional: CI integrada [52296130641](https://github.com/cursorenda/gereigreja/actions/runs/52296130641) concluída com sucesso. Testes locais anteriormente registrados no mesmo SHA: 193 Django (192 aprovados, 1 skip, nenhuma falha) e 4/4 JavaScript.
+- Homologação local isolada, SQLite sintético, Administrador do Ministério: configurações EBD completa, parcial e herdada, alteração/restauração dos valores, notificações e atalhos aprovados pela interface. Valores originais restaurados. Ver [relatório complementar](https://github.com/cursorenda/gereigreja/pull/46#issuecomment-8150385467).
+- Atuação não administrativa não homologada visualmente: o seletor não apresentou outro contexto observado; cobertura automatizada de escopo não equivale a aprovação visual.
+- **Pendências:** revisar diff e CI do candidato final, checagem estrutural com migrations habilitadas, avaliação de risco e recuperabilidade, confirmar SHA ativo no Render, autorizar integração/publicação e validar pós-deploy. Nenhuma migration nova prevista; manter `migrate --check` no fluxo autorizado. Sem publicação, tag final ou comunicação antecipada.
+
+---
+
 # v1.18.2 — 27/12/2026 (preparação)
 
 > **Release CANDIDATA / NÃO PUBLICADA.** Atualização patch; data efetiva de publicação, SHA e deploy a registrar somente após a liberação e a verificação de produção.
