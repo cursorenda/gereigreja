@@ -1,6 +1,6 @@
-# v1.18.4 — 28/12/2026 (preparação)
+# v1.18.4 — 28/12/2026 (publicada em produção)
 
-> **Release CANDIDATA / NÃO PUBLICADA.** Patch (N2); data efetiva, SHA final de publicação, tag e deploy a registrar somente após autorização e verificação da produção.
+> **Publicada em produção (Render, serviço `gereigreja`, branch `master`).** Patch (N2). Deploy manual por commit específico concluído em 2026-12-28 às 17:26:16 BRT, status `live`; SHA publicado `aef2d130be96e841715ff2ec21a885445fbdca53`, deploy [`dep-dcpcb1uc6qcc73asib4g`](https://dashboard.render.com/web/srv-d1nqa9h5pdvs738lu700/deploys/dep-dcpcb1uc6qcc73asib4g). Tag e [GitHub Release v1.18.4](https://github.com/cursorenda/gereigreja/releases/tag/v1.18.4) confirmadas no mesmo SHA.
 > - Base integrada (master): `9382436516e11a8d9126f59691e63e4476d351ca` (merge do PR #49).
 > - SHA funcional homologado (candidato): `9eb8353507ef2177cd1b74800e8ab568b68ccc21` (PR #49; head do candidato).
 > - Base produtiva anterior: v1.18.3, SHA `b65f7389c3647b29759156f704d20783182bb836` (live no Render, deploy `dep-dcp68sui0phs73bvtul0`, 2026-12-28 10:32 BRT; serviço `gereigreja`/master, autoDeploy OFF).
@@ -22,7 +22,9 @@
 
 ### 3. Publicação
 
-- **Pendente:** autorização explícita de publicação/deploy, confirmação do SHA final publicado no Render e homologação/smoke pós-publicação. Sem tag, sem GitHub Release e sem deploy nesta etapa.
+- **Publicação concluída:** deploy autorizado, iniciado às 17:24:39 BRT e concluído às 17:26:16 BRT em 28/12/2026. Auto-deploy permaneceu OFF; `migrate --check` preservado, sem migrations aplicadas, alterações de infraestrutura ou rollback.
+- **Smoke em produção (somente leitura):** página inicial, login, planos e blog; seleção de contexto, Centro Ministerial, CTA "Organizar estrutura" e jornada canônica; dashboard Secretaria sem entrada direta concorrente, com CTA para Gerenciar Igrejas. Versão v1.18.4 confirmada. Nenhum erro crítico ou resposta HTTP 5xx retornado pelos logs consultados até a verificação pós-smoke. Demais estados da jornada permanecem cobertos pela homologação sintética; não foram induzidas alterações em produção.
+- **Rastreabilidade:** PR funcional #49 / Issue #48; PR de preparação #51 / Issue #50. Tag no SHA efetivamente publicado. Atualização exclusivamente documental posterior à publicação, sem necessidade de novo deploy.
 
 ---
 
