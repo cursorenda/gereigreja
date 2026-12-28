@@ -7,7 +7,7 @@ from django.urls import reverse
 
 from contas.constants import ADMIN_MINISTERIO
 from contas.contexto_atuacao_sessao import CONTEXTO_ATUACAO_SESSION_KEY
-from configuracao.context_onboarding import _pode_cadastrar_primeira_pessoa, onboarding_context
+from configuracao.context_onboarding import _pode_cadastrar_primeira_pessoa, _resumo_configuracoes, onboarding_context
 from configuracao.models import AssinaturaMinisterio, Ministerio, PerfilUsuario, Plano
 from configuracao.models_onboarding import OnboardingStatus
 from tests.test_contas import dados_registro
@@ -231,11 +231,14 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
         request.session = {}
         with patch('configuracao.context_onboarding.obter_contexto_atuacao_ativo', return_value=None), \
                 patch('configuracao.context_onboarding._pode_cadastrar_primeira_pessoa', return_value=False), \
-                patch('configuracao.context_onboarding.avaliar_estrutura_para_jornada') as avaliar:
+                patch('configuracao.context_onboarding.avaliar_estrutura_para_jornada') as avaliar, \
+                patch('configuracao.context_onboarding._resumo_configuracoes') as resumo:
             context = onboarding_context(request)
             self.assertFalse(context['mostrar_assistente'])
             self.assertFalse(context['onboarding_pode_administrar'])
             avaliar.assert_not_called()
+            resumo.assert_not_called()
+            self.assertIsNone(context['onboarding_configuracoes_dados'])
 
     def test_apos_aprovacao_pagina_pendente_retorna_ao_seletor_canonico(self):
         self.client.force_login(self.user)
@@ -264,6 +267,85 @@ class AprovacaoPrimeiroAcessoTests(TestCase):
             f"{reverse('configuracao:editar_igreja_config', args=[ministry.igrejas.get().pk])}?aba=geral",
             fetch_redirect_response=False,
         )
+
+
+class ResumoConfiguracoesEBDTests(SimpleTestCase):
+    def setUp(self):
+        from datetime import time
+        self.ministerio = SimpleNamespace(pk=10)
+        self.igreja = SimpleNamespace(pk=20, ministerio_id=10, nome_igreja='QA EBD',
+                                      ebd_periodo='trimestre', ebd_dia_semana=6, ebd_horario=time(9))
+        self.config = SimpleNamespace(ebd_periodo='semestre', ebd_dia_semana=2, ebd_horario=time(19),
+                                     notificar_eventos=True, notificar_aniversarios=False)
+        self.request = SimpleNamespace(user=SimpleNamespace(is_authenticated=True), igreja_ativa=self.igreja)
+
+    def test_local_prioriza_objeto_inteiro_e_notificacoes_ministeriais(self):
+        with patch('core.utils.get_igrejas_selecionaveis') as escopo, \
+                patch('escola_biblica.services_configuracao.obter_configuracao_ministerio_ebd', return_value=self.config):
+            escopo.return_value.filter.return_value.first.return_value = self.igreja
+            self.request._ebd_config_cache = self.config  # não reutilizar cache de contexto anterior
+            dados = _resumo_configuracoes(self.request, self.ministerio)
+            self.assertEqual(dados['origem_ebd'], 'Configuração local da igreja')
+            self.assertEqual((dados['ebd_dia_semana'], dados['ebd_periodo'], dados['ebd_horario']),
+                             ('Domingo', 'Trimestre', '09:00'))
+            self.assertIs(dados['notificar_eventos'], True)
+            self.assertIs(dados['notificar_aniversarios'], False)
+            self.assertEqual(dados['url_ebd'], reverse('configuracao:editar_igreja_config', args=[20]) + '?aba=ebd')
+            self.igreja.ebd_dia_semana = 0  # segunda-feira não é ausência
+            self.igreja.ebd_periodo = None
+            self.igreja.ebd_horario = None
+            dados = _resumo_configuracoes(self.request, self.ministerio)
+            self.assertEqual(dados['ebd_dia_semana'], 'Segunda-feira')
+            self.assertEqual(dados['ebd_periodo'], 'Trimestre (padrão operacional)')
+            self.assertEqual(dados['ebd_horario'], '')  # não herdar horário do ministério por campo
+
+    def test_sem_override_herda_ministerio_sem_criar_configuracao(self):
+        self.igreja.ebd_periodo = self.igreja.ebd_dia_semana = self.igreja.ebd_horario = None
+        with patch('core.utils.get_igrejas_selecionaveis') as escopo, \
+                patch('escola_biblica.services_configuracao.obter_configuracao_ministerio_ebd', return_value=self.config) as config:
+            escopo.return_value.filter.return_value.first.return_value = self.igreja
+            dados = _resumo_configuracoes(self.request, self.ministerio)
+            self.assertEqual(dados['origem_ebd'], 'Configuração do ministério')
+            self.assertEqual((dados['ebd_dia_semana'], dados['ebd_periodo'], dados['ebd_horario']),
+                             ('Quarta-feira', 'Semestre', '19:00'))
+            config.return_value = None
+            dados = _resumo_configuracoes(self.request, self.ministerio)
+            self.assertEqual(dados['origem_ebd'], 'Sem configuração gravada')
+            self.assertIsNone(dados['notificar_eventos'])
+            self.assertIsNone(dados['notificar_aniversarios'])
+            self.assertEqual(dados['ebd_horario'], '')
+
+    def test_contexto_divergente_ou_fora_do_escopo_nao_expoe_resumo(self):
+        with patch('core.utils.get_igrejas_selecionaveis') as escopo, \
+                patch('escola_biblica.services_configuracao.obter_configuracao_ministerio_ebd') as config:
+            escopo.return_value.filter.return_value.first.return_value = None
+            self.assertIsNone(_resumo_configuracoes(self.request, self.ministerio))
+            self.igreja.ministerio_id = 11
+            self.assertIsNone(_resumo_configuracoes(self.request, self.ministerio))
+            config.assert_not_called()
+
+    def test_sem_igreja_ativa_nao_escolhe_arbitrariamente_entre_varias(self):
+        self.request.igreja_ativa = None
+        with patch('core.utils.get_igrejas_selecionaveis', return_value=[self.igreja, object()]), \
+                patch('escola_biblica.services_configuracao.obter_configuracao_ministerio_ebd', return_value=self.config):
+            dados = _resumo_configuracoes(self.request, self.ministerio)
+            self.assertEqual(dados['igreja_nome'], '')
+            self.assertEqual(dados['origem_ebd'], 'Configuração do ministério')
+            self.assertEqual(dados['url_ebd'], reverse('configuracao:lista_igrejas'))
+
+    def test_template_restringe_dados_e_distingue_false_de_ausencia(self):
+        from django.template.loader import render_to_string
+        contexto = {'mostrar_assistente': True, 'onboarding_pode_administrar': True,
+                    'onboarding_configuracoes_dados': {'origem_ebd': 'Configuração local da igreja',
+                    'notificar_eventos': False, 'notificar_aniversarios': None}}
+        html = render_to_string('partials/assistente_ajuda.html', contexto)
+        self.assertIn('data-notificar-eventos="0"', html)
+        self.assertIn('data-notificar-aniversarios=""', html)
+        contexto['onboarding_pode_administrar'] = False
+        self.assertNotIn('onboarding-configuracao-dados', render_to_string('partials/assistente_ajuda.html', contexto))
+        contexto['onboarding_pode_administrar'] = True
+        contexto['mostrar_assistente'] = False
+        self.assertNotIn('onboarding-configuracao-dados', render_to_string('partials/assistente_ajuda.html', contexto))
 
 
 class AtalhoPrimeiraPessoaTests(SimpleTestCase):

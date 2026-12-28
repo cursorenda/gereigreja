@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const script = fs.readFileSync(path.join(__dirname, '../static/js/assistente.js'), 'utf8');
 
-function carregar({ storage, escopo, topico = '2', pendencia = '1', admin = true }) {
+function carregar({ storage, escopo, topico = '2', pendencia = '1', admin = true, config }) {
     const elemento = (attrs = {}) => ({ style: {}, getAttribute: k => attrs[k] ?? null });
     const elementos = {
         'onboarding-assistente': elemento({ 'data-escopo': escopo, 'data-topico': topico, 'data-pendencia': pendencia }),
@@ -16,6 +16,7 @@ function carregar({ storage, escopo, topico = '2', pendencia = '1', admin = true
         'onboarding-voltar': elemento(), 'onboarding-avancar': elemento(),
         'onboarding-minimizar': elemento(), 'onboarding-bolha': elemento(),
     };
+    if (config) elementos['onboarding-configuracao-dados'] = elemento(config);
     const sandbox = { localStorage: storage, document: {
         getElementById: id => elementos[id] ?? null,
         addEventListener: (_, callback) => callback(),
@@ -42,6 +43,35 @@ test('contas e igrejas não herdam etapa nem preferência de outro escopo', () =
         assert.equal(outro.sandbox.etapaAtual, 1);
         assert.equal(outro.elementos['onboarding-assistente'].style.display, 'block');
     }
+});
+
+test('EBD exibe origem, valores, notificações e atalhos do contexto', () => {
+    const storage = { getItem() {}, setItem() {} };
+    const { elementos } = carregar({ storage, escopo: '1:10:100:admin-ministerio', topico: '3', config: {
+        'data-origem-ebd': 'Configuração local da igreja', 'data-igreja-nome': 'Igreja <QA>',
+        'data-ebd-dia-semana': 'Domingo', 'data-ebd-periodo': 'Trimestre', 'data-ebd-horario': '09:00',
+        'data-notificar-eventos': '1', 'data-notificar-aniversarios': '0',
+        'data-url-ebd': '/configuracao/igrejas/100/editar-config/?aba=ebd',
+        'data-url-ebd-ministerio': '/configuracao/meu-ministerio/configuracoes/?aba=ebd',
+        'data-url-notificacoes': '/configuracao/meu-ministerio/configuracoes/?aba=notificacoes',
+    } });
+    const html = elementos['onboarding-conteudo-dinamico'].innerHTML;
+    for (const esperado of ['Configuração local da igreja', 'Igreja &lt;QA&gt;', 'Domingo', 'Trimestre', '09:00',
+        'Eventos:</b> Ativadas', 'Aniversários:</b> Desativadas', '/100/editar-config/?aba=ebd', '?aba=notificacoes']) {
+        assert.ok(html.includes(esperado), esperado);
+    }
+    assert.ok(!html.includes('Não definido'));
+});
+
+test('ausência de dados não equivale a desativado e não gera links inválidos', () => {
+    const storage = { getItem() {}, setItem() {} };
+    const { elementos } = carregar({ storage, escopo: '1:10:100:admin-ministerio', topico: '3', config: {
+        'data-notificar-eventos': '', 'data-notificar-aniversarios': '0', 'data-url-ebd': 'https://invalid.example/',
+    } });
+    const html = elementos['onboarding-conteudo-dinamico'].innerHTML;
+    assert.ok(html.includes('Eventos:</b> Não definido'));
+    assert.ok(html.includes('Aniversários:</b> Desativadas'));
+    assert.ok(!html.includes('invalid.example'));
 });
 
 test('sem armazenamento e sem administração, guia permanece utilizável', () => {
