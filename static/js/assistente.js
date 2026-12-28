@@ -104,36 +104,39 @@ ${linkEstrutura}
     },
     {
         label: 'Configurações opcionais',
-        // Etapa dinâmica: mostra resumo das configurações do sistema
-        renderHtml: function() {
-            // Tenta ler configurações do sistema do DOM (se disponível)
-            let config = {};
+        renderHtml: function(dados) {
             const el = document.getElementById('onboarding-configuracao-dados');
-            if (el) {
-                config = {
-                    ebd_dia_semana: el.getAttribute('data-ebd-dia-semana') || '',
-                    ebd_periodo: el.getAttribute('data-ebd-periodo') || '',
-                    ebd_horario: el.getAttribute('data-ebd-horario') || '',
-                    notificar_eventos: el.getAttribute('data-notificar-eventos') === 'True' ? 'Sim' : 'Não',
-                    notificar_aniversarios: el.getAttribute('data-notificar-aniversarios') === 'True' ? 'Sim' : 'Não',
-                };
+            if (!dados.pode_administrar || !el) {
+                return '<p><strong>Configurações opcionais</strong></p><p>Resumo indisponível neste contexto. Você pode continuar utilizando o sistema normalmente.</p>';
             }
-            // URL de edição da configuração do sistema (padrão Django)
-            const urlEditar = '/configuracao/configuracoes/';
+            const valor = campo => escapeOnboardingHtml(el.getAttribute(campo) || 'Não definido');
+            const notificacao = campo => {
+                const estado = el.getAttribute(campo);
+                return estado === '1' ? 'Ativadas' : estado === '0' ? 'Desativadas' : 'Não definido';
+            };
+            const link = (campo, texto) => {
+                const url = onboardingLocalUrl(el.getAttribute(campo));
+                return url ? `<a href="${url}" class='btn btn-outline-secondary btn-sm mb-2'>${texto}</a>` : '';
+            };
+            const igreja = el.getAttribute('data-igreja-nome');
             return `
-<p><strong>Configuração do Sistema</strong></p>
-<p>Veja um resumo das principais configurações do sistema para este ministério.</p>
+<p><strong>Configurações da Escola Bíblica</strong></p>
+<p>${valor('data-origem-ebd')}${igreja ? ` — ${escapeOnboardingHtml(igreja)}` : ' — Nenhuma igreja selecionada'}</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
-    <b>Dia padrão da EBD:</b> ${escapeOnboardingHtml(config.ebd_dia_semana || 'Não definido')}<br>
-    <b>Período da EBD:</b> ${escapeOnboardingHtml(config.ebd_periodo || 'Não definido')}<br>
-    <b>Horário da EBD:</b> ${escapeOnboardingHtml(config.ebd_horario || 'Não definido')}<br>
-    <b>Notificar eventos:</b> ${escapeOnboardingHtml(config.notificar_eventos || 'Não definido')}<br>
-    <b>Notificar aniversários:</b> ${escapeOnboardingHtml(config.notificar_aniversarios || 'Não definido')}
+    <b>Dia da EBD:</b> ${valor('data-ebd-dia-semana')}<br>
+    <b>Período da EBD:</b> ${valor('data-ebd-periodo')}<br>
+    <b>Horário da EBD:</b> ${valor('data-ebd-horario')}
 </div>
-<a href="${urlEditar}" class='btn btn-outline-secondary btn-sm mb-2'>Editar configuração</a>
-<div style='font-size:0.95em; color:#666; margin-bottom:10px;'>
-    <b>Exemplo:</b> EBD aos domingos, período trimestral, notificações ativas.<br>
-</div>`;
+${link('data-url-ebd', igreja ? 'Configurar EBD da igreja' : 'Gerenciar Igrejas')}
+${link('data-url-ebd-ministerio', 'EBD do ministério')}
+${igreja ? '<p>Ao definir uma configuração local, a igreja usa seus próprios parâmetros de EBD.</p>' : ''}
+<p><strong>Notificações do ministério</strong></p>
+<div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
+    <b>Eventos:</b> ${notificacao('data-notificar-eventos')}<br>
+    <b>Aniversários:</b> ${notificacao('data-notificar-aniversarios')}
+</div>
+${link('data-url-notificacoes', 'Editar notificações')}
+<p>Configurações opcionais. Você pode continuar utilizando o sistema normalmente.</p>`;
         }
     },
     {
