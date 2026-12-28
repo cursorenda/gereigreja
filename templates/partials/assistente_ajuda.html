@@ -22,7 +22,10 @@
         data-escopo="{{ onboarding_escopo }}"
         data-topico="{{ onboarding_etapa|default:1 }}"
         data-estrutura-pendente="{% if onboarding_estrutura_pendente %}1{% else %}0{% endif %}"
+        data-estrutura-confirmada="{% if onboarding_estrutura_confirmada %}1{% else %}0{% endif %}"
+        data-estrutura-requer-revisao="{% if onboarding_estrutura_requer_revisao %}1{% else %}0{% endif %}"
         data-identificacao-pendente="{% if onboarding_identificacao_pendente %}1{% else %}0{% endif %}"
+        data-orientar-convite="{% if onboarding_orientar_convite %}1{% else %}0{% endif %}"
         data-pendencia="{% if onboarding_estrutura_pendente or onboarding_identificacao_pendente %}1{% elif onboarding_primeira_pessoa_pendente and not onboarding_orientar_convite %}1{% else %}0{% endif %}">
         {# Botão para minimizar o assistente (fecha o modal, mas não remove do DOM) #}
         <button class="onboarding-minimizar" id="onboarding-minimizar" title="Minimizar" aria-label="Minimizar">&minus;</button>
@@ -55,6 +58,8 @@
         data-pode-administrar="1"
         data-url-editar="{% url 'configuracao:editar_ministerio' %}"
         data-url-estrutura="{% url 'configuracao:lista_igrejas' %}"
+        data-url-jornada-estrutura="{{ onboarding_url_jornada_estrutura|default:'' }}"
+        data-url-usuarios-acessos="{{ onboarding_url_usuarios_acessos|default:'' }}"
         {% endif %}
         {% if onboarding_pode_cadastrar_primeira_pessoa %}
         data-url-cadastrar-pessoa="{% url 'secretaria:cadastrar_membro_premium' %}"

@@ -64,8 +64,15 @@ ${dados.url_editar ? `<a href="${onboardingLocalUrl(dados.url_editar)}" class='b
         // Etapa dinâmica: mostra dados da igreja em contexto
         renderHtml: function(dados) {
             const urlEstrutura = onboardingLocalUrl(dados.url_estrutura);
-            const textoEstrutura = 'Abrir Gerenciar Igrejas';
-            const linkEstrutura = urlEstrutura ? `<a href="${urlEstrutura}" class="btn btn-success btn-sm mb-2">${textoEstrutura}</a>` : '';
+            const urlJornadaEstrutura = onboardingLocalUrl(dados.url_jornada_estrutura || '');
+            const urlUsuariosAcessos = onboardingLocalUrl(dados.url_usuarios_acessos || '');
+            const cta = resolveEstruturaCta(dados, urlEstrutura, urlJornadaEstrutura, urlUsuariosAcessos);
+            const textoEstrutura = cta.texto;
+            const urlAcaoEstrutura = cta.url;
+            const linkEstrutura = urlAcaoEstrutura ? `<a href="${urlAcaoEstrutura}" class="btn btn-success btn-sm mb-2">${textoEstrutura}</a>` : '';
+            const linkGerenciar = (urlEstrutura && urlAcaoEstrutura !== urlEstrutura)
+                ? `<a href="${urlEstrutura}" class="btn btn-outline-secondary btn-sm mb-2 ms-2">Abrir Gerenciar Igrejas</a>`
+                : '';
             // Lê os dados da igreja do bloco oculto
             const el = document.getElementById('onboarding-igreja-dados');
             if (!el) {
@@ -82,7 +89,7 @@ ${dados.url_editar ? `<a href="${onboardingLocalUrl(dados.url_editar)}" class='b
             const data_fundacao = el.getAttribute('data-data-fundacao') || '';
             return `
 <p><strong>Igreja do Ministério</strong></p>
-${linkEstrutura}
+${linkEstrutura}${linkGerenciar}
 <p>Confira os dados da igreja e a identificação do contexto exibido abaixo.</p>
 <div class='onboarding-ministerio-box' style='background:#f8f9fa; border:1px solid #e3e6f0; border-radius:8px; padding:12px 16px; margin-bottom:10px;'>
     <b>Contexto:</b> ${escapeOnboardingHtml(contextoLabel)}<br>
@@ -170,6 +177,33 @@ ${link('data-url-notificacoes', 'Editar notificações')}
 ];
 
 // Função para ler os dados do onboarding do DOM (vindos dos data-attributes do HTML)
+function resolveEstruturaCta(dados, urlEstrutura, urlJornadaEstrutura, urlUsuariosAcessos) {
+    var textoEstrutura = 'Abrir Gerenciar Igrejas';
+    var urlAcaoEstrutura = urlEstrutura;
+    if (dados.identificacao_pendente === '1' && urlJornadaEstrutura) {
+        textoEstrutura = 'Continuar identificação da implantação';
+        urlAcaoEstrutura = urlJornadaEstrutura + '#identificacao-implantacao';
+    } else if (dados.orientar_convite === '1' && (urlUsuariosAcessos || urlEstrutura)) {
+        textoEstrutura = 'Convidar para a implantação (opcional)';
+        urlAcaoEstrutura = urlUsuariosAcessos || urlEstrutura;
+    } else if (dados.estrutura_requer_revisao === '1' && urlJornadaEstrutura) {
+        textoEstrutura = 'Revisar estrutura';
+        urlAcaoEstrutura = urlJornadaEstrutura;
+    } else if (dados.estrutura_pendente === '1' && dados.estrutura_confirmada !== '1' && urlJornadaEstrutura) {
+        textoEstrutura = 'Organizar estrutura';
+        urlAcaoEstrutura = urlJornadaEstrutura;
+    } else if (dados.estrutura_pendente === '1' && urlJornadaEstrutura) {
+        textoEstrutura = 'Revisar estrutura';
+        urlAcaoEstrutura = urlJornadaEstrutura;
+    }
+    return { texto: textoEstrutura, url: urlAcaoEstrutura };
+}
+
+// Export para testes Node (sem impacto no browser)
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports.resolveEstruturaCta = resolveEstruturaCta;
+}
+
 function getOnboardingDados() {
     const el = document.getElementById('onboarding-dados');
     if (!el) return {};
@@ -185,10 +219,15 @@ function getOnboardingDados() {
         endereco: el.getAttribute('data-endereco') || '',
         url_editar: el.getAttribute('data-url-editar') || '',
         url_estrutura: el.getAttribute('data-url-estrutura') || '',
+        url_jornada_estrutura: el.getAttribute('data-url-jornada-estrutura') || '',
+        url_usuarios_acessos: el.getAttribute('data-url-usuarios-acessos') || '',
         pode_administrar: el.getAttribute('data-pode-administrar') === '1',
         primeira_pessoa: el.getAttribute('data-primeira-pessoa') || '0',
         estrutura_pendente: document.getElementById('onboarding-assistente')?.getAttribute('data-estrutura-pendente') || '0',
+        estrutura_confirmada: document.getElementById('onboarding-assistente')?.getAttribute('data-estrutura-confirmada') || '0',
+        estrutura_requer_revisao: document.getElementById('onboarding-assistente')?.getAttribute('data-estrutura-requer-revisao') || '0',
         identificacao_pendente: document.getElementById('onboarding-assistente')?.getAttribute('data-identificacao-pendente') || '0',
+        orientar_convite: document.getElementById('onboarding-assistente')?.getAttribute('data-orientar-convite') || '0',
         igreja_nome: igreja?.getAttribute('data-nome-igreja') || '',
         igreja_contexto_ativo: igreja?.getAttribute('data-contexto-ativo') || '0',
         url_cadastrar_pessoa: el.getAttribute('data-url-cadastrar-pessoa') || ''
@@ -245,7 +284,7 @@ function lerPreferenciaOnboarding() {
 }
 
 // Inicialização do assistente: só executa uma vez por página
-document.addEventListener('DOMContentLoaded', function() {
+if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', function() {
     // Só inicializa se o assistente está presente no DOM
     if (!document.getElementById('onboarding-assistente')) return;
 

@@ -605,7 +605,7 @@ def lista_igrejas(request):
                 'concluida': bool(concluida_em),
                 'data': concluida_em,
                 'pendencias': avaliacao_j.get('pendencias', []),
-                'precisa_revisao': bool(concluida_em and avaliacao_j.get('pendencias')),
+                'precisa_revisao': bool(concluida_em and (avaliacao_j.get('motivos_bloqueio') or avaliacao_j.get('pendencias'))),
                 'url': reverse('configuracao:jornada_estrutura_igreja'),
             }
         except Exception:

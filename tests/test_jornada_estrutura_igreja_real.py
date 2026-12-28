@@ -127,6 +127,45 @@ class JornadaEstruturaRealSessionTests(TestCase):
         self.assertIsNone(ministerio.jornada_estrutura_organizada_em)
         self.assertContains(r, 'Não foi possível confirmar', status_code=400)
 
+    def test_motivo_bloqueio_sem_pendencias_individuais_exige_revisao(self):
+        from unittest.mock import patch
+        user, ministerio, sede = self._criar_admin('bloq@test.local', 'Min Bloq')
+        self._login_com_contexto_real(user, sede)
+        # confirma estrutura (estado consistente)
+        r = self._post('sede', confirmar=True)
+        self.assertEqual(r.status_code, 302)
+        ministerio.refresh_from_db()
+        data_original = ministerio.jornada_estrutura_organizada_em
+        self.assertIsNotNone(data_original)
+
+        avaliacao_bloqueio = {
+            'ok': False,
+            'motivos_bloqueio': ['Motivo canônico de bloqueio sem item individual.'],
+            'pendencias': [],
+            'resumo': {'tipo': 'sede', 'total': 1, 'sedes': [sede], 'regionais': [], 'subs': [], 'independentes': [], 'subs_sem_vinculo': []},
+            'pode_confirmar_rede': False,
+            'pode_confirmar_sede': False,
+            'pode_confirmar_independente': False,
+            'pode_salvar_identidade': False,
+            'bloqueios': ['Motivo canônico de bloqueio sem item individual.'],
+        }
+        with patch('configuracao.services_estrutura_igrejas.avaliar_estrutura_para_jornada', return_value=avaliacao_bloqueio), \
+             patch('configuracao.context_onboarding.avaliar_estrutura_para_jornada', return_value=avaliacao_bloqueio):
+            resp = self._get()
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'Confirmada anteriormente, mas requer revisão')
+            self.assertContains(resp, 'Motivo canônico de bloqueio sem item individual.')
+            content = resp.content.decode('utf-8', errors='ignore')
+            self.assertNotIn('Meta concluída', content)
+            # confirmação histórica preservada
+            ministerio.refresh_from_db()
+            self.assertEqual(ministerio.jornada_estrutura_organizada_em, data_original)
+            # reconfirmação bloqueada pelo motivo de bloqueio canônico
+            r2 = self._post('sede', confirmar=True)
+            self.assertEqual(r2.status_code, 400)
+        ministerio.refresh_from_db()
+        self.assertEqual(ministerio.jornada_estrutura_organizada_em, data_original)
+
     def test_confirmada_depois_vira_pendencia_preserva_data_historica(self):
         user, ministerio, sede = self._criar_admin('hist@test.local', 'Min Hist')
         self._login_com_contexto_real(user, sede)
@@ -142,10 +181,12 @@ class JornadaEstruturaRealSessionTests(TestCase):
 
         resp = self._get()
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, 'Revise a estrutura do seu ministério')
+        self.assertContains(resp, 'Confirmada anteriormente, mas requer revisão')
         self.assertContains(resp, 'Sede Legada 2')
+        self.assertContains(resp, 'data histórica de confirmação foi preservada')
         content = resp.content.decode('utf-8', errors='ignore')
-        self.assertIn('Meta concluída', content)
+        self.assertNotIn('Meta concluída', content)
+        self.assertNotIn('Meta conclu�da', content)
         r2 = self._post('sede', confirmar=True)
         self.assertEqual(r2.status_code, 400)
         ministerio.refresh_from_db()

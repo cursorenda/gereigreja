@@ -20,17 +20,32 @@
                 <div class="card-body">
                     <p class="mb-3">Escolha a opção que descreve a estrutura do seu ministério. Antes de concluir, confira o resumo abaixo.</p>
 
-                    {% if ja_concluida %}
+                    {% if ja_concluida and motivos_bloqueio %}
+                        <div class="alert alert-warning">
+                            <strong>Confirmada anteriormente, mas requer revisão.</strong>
+                            A estrutura foi confirmada para este ministério em {{ ministerio.jornada_estrutura_organizada_em|date:'d/m/Y H:i' }}. A data histórica de confirmação foi preservada.
+                            <p class="mb-2 mt-2">Foram encontrados motivos que exigem revisão. O acesso operacional existente foi preservado. Revise os vínculos antes de confirmar novamente esta meta.</p>
+                            <ul class="mb-0">
+                                {% for m in motivos_bloqueio %}
+                                    <li>{{ m }}</li>
+                                {% endfor %}
+                                {% for p in pendencias %}
+                                    <li><strong>{{ p.igreja }}</strong> ({{ p.tipo }}): {{ p.issue }}</li>
+                                {% endfor %}
+                            </ul>
+                        </div>
+                    {% elif ja_concluida %}
                         <div class="alert alert-success">
                             <strong>Meta concluída.</strong> A estrutura foi confirmada para este ministério em {{ ministerio.jornada_estrutura_organizada_em|date:'d/m/Y H:i' }}.
                         </div>
-                    {% endif %}
-
-                    {% if pendencias %}
+                    {% elif motivos_bloqueio or pendencias %}
                         <div class="alert alert-warning">
                             <strong>Revise a estrutura do seu ministério.</strong>
-                            <p class="mb-2">Foram encontradas inconsistências legadas. Elas não foram corrigidas automaticamente e o acesso operacional existente foi preservado. Revise os vínculos antes de confirmar esta meta.</p>
+                            <p class="mb-2">Foram encontradas inconsistências. Elas não foram corrigidas automaticamente e o acesso operacional existente foi preservado. Revise os vínculos antes de confirmar esta meta.</p>
                             <ul class="mb-0">
+                                {% for m in motivos_bloqueio %}
+                                    <li>{{ m }}</li>
+                                {% endfor %}
                                 {% for p in pendencias %}
                                     <li><strong>{{ p.igreja }}</strong> ({{ p.tipo }}): {{ p.issue }}</li>
                                 {% endfor %}
@@ -220,7 +235,10 @@
             <div class="card mb-4">
                 <div class="card-header"><i class="fas fa-arrow-right me-1"></i> Próximo passo</div>
                 <div class="card-body">
-                    {% if ja_concluida %}
+                    {% if ja_concluida and motivos_bloqueio %}
+                        <p>Estrutura confirmada anteriormente, mas há pendências para revisar. Revise os vínculos antes de seguir para o próximo passo.</p>
+                        <a class="btn btn-outline-primary" href="{{ url_gestao_ministerio }}">Voltar para a estrutura do ministério</a>
+                    {% elif ja_concluida %}
                         {% if pode_ir_secretaria and proxima_url_secretaria %}
                             <p>Meta concluída. O próximo passo é a Jornada da Secretaria desta igreja.</p>
                             <a class="btn btn-outline-primary" href="{{ proxima_url_secretaria }}">Ir para a Secretaria</a>

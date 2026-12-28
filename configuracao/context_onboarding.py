@@ -97,6 +97,8 @@ def onboarding_context(request):
     pode_cadastrar_primeira_pessoa = False
     pode_administrar = False
     estrutura_pendente = False
+    estrutura_confirmada = False
+    estrutura_requer_revisao = False
     identificacao_pendente = False
     orientar_convite = False
     primeira_pessoa_pendente = False
@@ -124,9 +126,11 @@ def onboarding_context(request):
                 )
                 if pode_administrar:
                     avaliacao = avaliar_estrutura_para_jornada(ministerio)
-                    estrutura_pendente = not ministerio.jornada_estrutura_organizada_em or bool(
-                        avaliacao['motivos_bloqueio']
-                    )
+                    estrutura_confirmada = bool(ministerio.jornada_estrutura_organizada_em)
+                    estrutura_tem_pendencias = bool(avaliacao.get('motivos_bloqueio'))
+                    estrutura_requer_revisao = estrutura_confirmada and estrutura_tem_pendencias
+                    # Compat: pendente = nunca confirmada OU confirmada mas com pend?ncias/bloqueio.
+                    estrutura_pendente = (not estrutura_confirmada) or estrutura_tem_pendencias
                     if not estrutura_pendente and avaliacao.get('resumo', {}).get('tipo') == 'independente':
                         identificacao_pendente = not (ministerio.jornada_implantacao_funcao and ministerio.jornada_implantacao_conduz)
                         orientar_convite = (
@@ -195,6 +199,8 @@ def onboarding_context(request):
             pode_cadastrar_primeira_pessoa = False
             pode_administrar = False
             estrutura_pendente = False
+            estrutura_confirmada = False
+            estrutura_requer_revisao = False
             identificacao_pendente = False
             orientar_convite = False
             primeira_pessoa_pendente = False
@@ -215,8 +221,24 @@ def onboarding_context(request):
         'onboarding_pode_administrar': pode_administrar,
         'onboarding_configuracoes_dados': configuracoes_dados,
         'onboarding_estrutura_pendente': estrutura_pendente,
+        'onboarding_estrutura_confirmada': estrutura_confirmada,
+        'onboarding_estrutura_requer_revisao': estrutura_requer_revisao,
         'onboarding_identificacao_pendente': identificacao_pendente,
         'onboarding_orientar_convite': orientar_convite,
         'onboarding_primeira_pessoa_pendente': primeira_pessoa_pendente,
+        'onboarding_url_jornada_estrutura': (
+            reverse('configuracao:jornada_estrutura_igreja')
+            if (
+                pode_administrar
+                and (getattr(getattr(request, 'resolver_match', None), 'app_name', '') == 'configuracao'
+                     or 'configuracao' in (getattr(getattr(request, 'resolver_match', None), 'namespaces', None) or []))
+            )
+            else ''
+        ),
+        'onboarding_url_usuarios_acessos': (
+            reverse('contas:lista_usuarios')
+            if pode_administrar
+            else ''
+        ),
         'onboarding_escopo': escopo,
     }
