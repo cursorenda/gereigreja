@@ -502,6 +502,8 @@ Não sobrescrever alterações do usuário.
 
 - O GitHub é a fonte oficial do histórico integrado do projeto; alterações locais ainda não integradas são trabalho a preservar, não material descartável.
 - Antes de editar, identificar repositório, diretório de trabalho, branch, HEAD e base remota; inspecionar alterações staged, unstaged, arquivos não rastreados e commits exclusivos de cada lado. Atualizar as referências remotas quando autorizado e comparar com a branch oficial; uma referência desatualizada ou um fetch com erro não prova sincronização.
+- Antes de orientar qualquer atualização de código, conferir a URL do remoto (sem exibir credenciais eventualmente embutidas), a existência da referência no repositório oficial e o SHA esperado. Se o remoto divergir, interromper a atualização e diagnosticar a diferença; não alterar automaticamente o remoto nem tratar uma referência local desatualizada como fonte oficial.
+- Identificar expressamente o checkout local oficial e os clones/worktrees temporários de homologação, incluindo branch, SHA e finalidade; manter as pendências locais preservadas. Após integração autorizada, sincronizar o checkout oficial conforme §21.3 e não confundir a atualização de um ambiente de QA com a sincronização do repositório de trabalho.
 - Trabalhar a partir de base atual e verificável, preferencialmente em branch/worktree/clone isolado por tarefa. Não alterar o checkout compartilhado de outro agente nem sobrescrever trabalho em andamento. Coordenar antes de trocar branch, pasta ou atualizar um checkout em uso.
 - Registrar a Issue e o escopo do PR; manter tarefas independentes separadas.
 
