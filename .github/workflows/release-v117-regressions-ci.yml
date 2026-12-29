@@ -26,6 +26,7 @@ on:
       - 'tests/test_jornada_estrutura_igreja_real.py'
       - 'tests/test_jornada_secretaria_real.py'
       - 'tests/js/assistente_estrutura_cta.test.js'
+      - 'tests/js/cadastro_premium_wizard.test.js'
       - 'core/settings_test.py'
       - 'requirements.txt'
   workflow_dispatch:
@@ -86,3 +87,6 @@ jobs:
 
       - name: Run Assistente Estrutura CTA (Node)
         run: node tests/js/assistente_estrutura_cta.test.js
+
+      - name: Run Cadastro Premium Wizard (Node)
+        run: node tests/js/cadastro_premium_wizard.test.js

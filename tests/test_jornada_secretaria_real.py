@@ -154,12 +154,39 @@ class JornadaSecretariaRealSessionTests(TestCase):
 
         # vê progresso no dashboard
         resp = self.client.get(reverse('secretaria:dashboard'))
-        self.assertContains(resp, 'Localizar e conferir uma ficha')
-        # confirma
+        self.assertContains(resp, 'Continuar conferência')
+        self.assertContains(resp, reverse('secretaria:editar_membro', args=[membro.pk]))
+        # CTA abre a ficha canônica de conferência (editar) com ação explícita de confirmação
+        resp_ficha = self.client.get(reverse('secretaria:editar_membro', args=[membro.pk]))
+        self.assertEqual(resp_ficha.status_code, 200)
+        self.assertContains(resp_ficha, 'Conferi a ficha')
+        # confirma (POST explícito)
         self.client.post(reverse('secretaria:confirmar_ficha_jornada', args=[membro.pk]), follow=True)
         prog.refresh_from_db()
         self.assertIsNotNone(prog.ficha_conferida_em)
         self.assertEqual(prog.ficha_conferida_por_id, user2.pk)
+
+    def test_dashboard_revisao_iniciada_sem_ficha_acessivel_oferece_localizar_outra(self):
+        # B02: quando revisão foi iniciada mas a ficha pendente não está mais acessível no contexto,
+        # oferecer localização de outra ficha autorizada (sem continuar conferência quebrada).
+        user, ministerio, sede = self._criar_admin('semficha@test.local', 'Min SemFicha')
+        membro = self._criar_membro(sede, 'Pessoa Removida')
+        self._criar_membro(sede, 'Outra Pessoa')  # mantém tem_pessoas=True
+        self._login(user, sede)
+
+        self.client.get(reverse('secretaria:editar_membro', args=[membro.pk]))
+        prog = JornadaSecretariaProgresso.objects.get(igreja=sede)
+        self.assertIsNotNone(prog.ficha_revisao_iniciada_em)
+
+        # Ficha deixa de estar acessível (remoção). FK é SET_NULL => revisao_iniciada preservada.
+        membro.delete()
+        prog.refresh_from_db()
+        self.assertTrue(prog.ficha_revisao_iniciada_em is not None)
+        self.assertIsNone(prog.ficha_revisao_membro_id)
+
+        resp = self.client.get(reverse('secretaria:dashboard'))
+        self.assertContains(resp, 'Localizar outra ficha autorizada')
+        self.assertNotContains(resp, 'Continuar conferência')
 
     def test_get_confirmar_ficha_retorna_405_e_nao_confere(self):
         user, ministerio, sede = self._criar_admin('get405@test.local', 'Min GET405')
