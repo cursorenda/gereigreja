@@ -1,9 +1,9 @@
-# v1.18.5 — 29/12/2026 (preparação)
+# v1.18.5 — 29/12/2026 (publicada em produção)
 
-> **Release CANDIDATA / NÃO PUBLICADA.** Patch (N2). Atualização exclusivamente documental nesta etapa; data/SHA de publicação, tag, GitHub Release e deploy somente após autorização e verificação de produção.
+> **Publicada em produção (Render, serviço `gereigreja`, branch `master`).** Patch (N2). Deploy manual por commit específico concluído em 2026-12-29 às 22:59:28 BRT, status `live`; SHA publicado `e22b17b79db26ccb8d29c64060c3b31766052957`, deploy `dep-dcq6abjrjlhs73f9na5g`. Tag e [GitHub Release v1.18.5](https://github.com/cursorenda/gereigreja/releases/tag/v1.18.5) confirmadas no mesmo SHA.
 > - Base integrada (master): `a52bb3bcf76b56f516174411ac2a9b8e61ac701e` (merge do PR #54; Issue #53).
 > - SHA funcional homologado (candidato): `b2691c0aeeb23e662e203901a2480558bbb0e925` (PR #54).
-> - Base produtiva atual: v1.18.4, SHA `aef2d130be96e841715ff2ec21a885445fbdca53` (Render `gereigreja`/master, live, deploy `dep-dcpcb1uc6qcc73asib4g`, 2026-12-28 17:26:16 BRT; autoDeploy OFF / autoDeployTrigger off, consulta read-only 2026-12-29).
+> - Base produtiva anterior: v1.18.4, SHA `aef2d130be96e841715ff2ec21a885445fbdca53` (Render `gereigreja`/master, live, deploy `dep-dcpcb1uc6qcc73asib4g`, 2026-12-28 17:26:16 BRT; autoDeploy OFF / autoDeployTrigger off).
 > - Risco N2 (UX/fluxo de Secretaria, sem alteração de autorização/permissão/pagamento/vínculo/regra comercial); **nenhuma migration nova** no delta.
 
 ### 1. Melhorias
@@ -18,11 +18,12 @@
 - CI (PR #54): `release-v117-regressions` **SUCCESS** (Python + Node 22, inclui os dois testes JS) — run 52620856055.
 - Homologação funcional e visual (desktop/mobile, ambiente local isolado, 2026-12-29): fluxo de jornada/dashboard e wizard de cadastro premium validados; mobile (390/360) verificado com capturas Playwright/Chromium. **Ressalvas (não omitidas):** overflow de ~4px no cadastro premium mobile (não bloqueante) registrado; interação do FAB “Abrir assistente” não confirmada pela homologação automatizada mobile. Nenhum cenário crítico reprovado.
 
-### 3. Publicação / governança
+### 3. Publicação
 
-- **NÃO PUBLICADA.** Sem tag, sem GitHub Release, sem deploy, sem migration, sem alteração de infra/Render/DB prod nesta etapa.
-- Gate Render confirmado read-only antes do merge (autoDeploy OFF / autoDeployTrigger off; produção permaneceu em v1.18.4). Aguardar autorização específica para preparação final de release/tag/publicação.
-- **Separação integral do AUTH.5/N4:** candidato de autorização (acúmulo Admin Ministério + Secretário Local na unidade principal) permanece em worktree/escopo separado, **NO-GO temporário** (achados AUTH-R01/R02/R03 pendentes). Não incluído nesta release.
+- **Publicação concluída:** deploy manual autorizado do SHA `e22b17b...` no Render (`gereigreja`, srv-d1nqa9h5pdvs738lu700, branch `master`) em 2026-12-29 22:59:28 BRT, deploy `dep-dcq6abjrjlhs73f9na5g`, status `live`. Auto-deploy permaneceu OFF; nenhuma migration aplicada; sem alterações de infraestrutura, permissões, configurações comerciais ou banco de produção.
+- **Smoke pós-publicação (somente leitura, consulta independente):** página inicial, login, planos e blog HTTP 200; versão v1.18.5 confirmada no login e no rodapé; nenhum log ERROR/FATAL no intervalo inicial monitorado. Login e atuação Secretário Local confirmados; dashboard da Secretaria e card da Jornada visualmente aprovados; cadastro premium acessado pelo CTA da jornada (progresso inicial 0%, etapas obrigatórias não validadas); CTA “Localizar e conferir uma ficha” direcionou à listagem de pessoas. Nenhuma gravação ou confirmação de ficha em produção.
+- **Rastreabilidade:** PR funcional #54 / Issue #53; PR documental #56 / Issue #55. Tag e GitHub Release v1.18.5 no SHA publicado.
+- **Separação integral do AUTH.5/N4:** candidato de autorização (acúmulo Admin Ministério + Secretário Local na unidade principal) preservado em worktree/escopo separado, **NO-GO temporário** (achados AUTH-R01/R02/R03 pendentes). Não incluído nesta release.
 
 ---
 
