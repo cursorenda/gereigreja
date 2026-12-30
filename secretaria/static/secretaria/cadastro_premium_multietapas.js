@@ -131,6 +131,8 @@
     var summaryFluxo = document.getElementById('summary-fluxo');
 
     var currentStep = 1;
+    // B01/B03: estado explícito de etapas validadas (não confundir com pré-preenchidas/opcionais)
+    var validatedSteps = {};
 
     var statusCatalog = Array.prototype.slice.call(statusSelect ? statusSelect.options : []).map(function (opt) {
       return { value: opt.value, label: opt.text };
@@ -239,47 +241,66 @@
       stepAlert.classList.add('show');
     }
 
+    function isStepRequired(step) { return requiredIdsForStep(step).length > 0; }
+    function isStepValidated(step) { return !!validatedSteps[step]; }
+    function markStepValidated(step) { if (step >= 1) validatedSteps[step] = true; }
+    function clearValidatedFrom(step) { Object.keys(validatedSteps).forEach(function (k) { var n=parseInt(k,10); if (n>=step) delete validatedSteps[n]; }); }
+    function stepRequiredFieldsSatisfied(step) {
+      var ids = requiredIdsForStep(step);
+      for (var i = 0; i < ids.length; i += 1) {
+        var el = document.getElementById(ids[i]);
+        if (!el) continue;
+        if (!(el.value || '').trim()) return false;
+      }
+      return true;
+    }
+    function invalidateStepForField(fieldEl) {
+      if (!fieldEl) return;
+      var card = fieldEl.closest ? fieldEl.closest('.premium-step-card') : null;
+      if (!card) return;
+      var step = parseInt(card.getAttribute('data-step'), 10);
+      if (!step || !validatedSteps[step]) return;
+      // Só invalida quando etapa obrigatória deixa de satisfazer campos obrigatórios.
+      if (isStepRequired(step) && !stepRequiredFieldsSatisfied(step)) {
+        delete validatedSteps[step];
+        updateCompletionVisuals();
+        updateProgress();
+      }
+    }
+    function validatedRequiredCount(maxStep) { var total=0; for (var i=1;i<=maxStep;i+=1){ if (isStepRequired(i) && isStepValidated(i)) total+=1; } return total; }
+    function totalRequiredCount(maxStep) { var total=0; for (var i=1;i<=maxStep;i+=1){ if (isStepRequired(i)) total+=1; } return total; }
+    function pendingRequiredSteps(maxStep) { var pending=[]; for (var i=1;i<=maxStep;i+=1){ if (isStepRequired(i) && !isStepValidated(i)) pending.push(i); } return pending; }
+
     function updateProgress() {
       var maxStep = maxStepByRules();
-      var percentage = Math.max(1, Math.round((currentStep / maxStep) * 100));
-      var completed = completedStepsCount(maxStep);
-
-      if (progressFill) {
-        progressFill.style.width = percentage + '%';
-      }
-      if (progressText) {
-        progressText.textContent = percentage + '% concluido';
-      }
+      var requiredTotal = totalRequiredCount(maxStep);
+      var requiredDone = validatedRequiredCount(maxStep);
+      // Percentual baseado em etapas obrigatórias validadas (não posição, não pré-preenchidas).
+      var percentage = requiredTotal > 0
+        ? Math.round((requiredDone / requiredTotal) * 100)
+        : (maxStep > 0 ? Math.round((Object.keys(validatedSteps).filter(function (k) { return parseInt(k,10) <= maxStep; }).length / maxStep) * 100) : 0);
+      if (percentage < 0) percentage = 0;
+      if (percentage > 100) percentage = 100;
+      var pending = pendingRequiredSteps(maxStep);
+      if (progressFill) progressFill.style.width = percentage + '%';
+      if (progressText) progressText.textContent = percentage + '% concluído';
       if (progressCount) {
-        progressCount.textContent = completed + ' de ' + maxStep + ' etapas concluídas';
+        if (requiredTotal > 0) progressCount.textContent = requiredDone + ' de ' + requiredTotal + ' etapa(s) obrigatória(s) validada(s)';
+        else progressCount.textContent = 'Nenhuma etapa obrigatória pendente neste fluxo.';
       }
       if (progressStatus) {
-        progressStatus.textContent = completed >= maxStep
-          ? 'Fluxo completo. Pronto para finalizar o cadastro.'
-          : 'Etapa ' + currentStep + ' em andamento.';
+        if (pending.length === 0) progressStatus.textContent = 'Etapas obrigatórias validadas. Revise e finalize o cadastro.';
+        else progressStatus.textContent = 'Etapa ' + currentStep + ' em andamento. Pendente(s): ' + pending.join(', ') + '.';
       }
       if (progressBar) {
         progressBar.setAttribute('aria-valuenow', String(percentage));
-        progressBar.setAttribute('aria-valuetext', percentage + '% concluido');
+        progressBar.setAttribute('aria-valuetext', percentage + '% concluído; etapa atual ' + currentStep + ' de ' + maxStep);
       }
     }
 
-    function isStepComplete(step) {
-      var ids = requiredIdsForStep(step);
-      if (!ids.length) return true;
-      return ids.every(function (id) {
-        var el = document.getElementById(id);
-        return el && (el.value || '').trim();
-      });
-    }
-
-    function completedStepsCount(maxStep) {
-      var count = 0;
-      for (var step = 1; step <= maxStep; step += 1) {
-        if (isStepComplete(step)) count += 1;
-      }
-      return count;
-    }
+    // "Completa" para indicador visual = etapa validada pelo usuário (não auto por pré-preenchimento/opcional).
+    function isStepComplete(step) { return isStepValidated(step); }
+    function completedStepsCount(maxStep) { var total=0; for (var i=1;i<=maxStep;i+=1){ if (isStepValidated(i)) total+=1; } return total; }
 
     function updateCompletionVisuals() {
       var maxStep = maxStepByRules();
@@ -345,7 +366,8 @@
       toggleSubStatusInativo();
     }
 
-    function showStep(step) {
+    function showStep(step, options) {
+      var opts = options || {};
       stepCards.forEach(function (card) {
         var cardStep = parseInt(card.getAttribute('data-step'), 10);
         card.style.display = cardStep === step ? 'block' : 'none';
@@ -353,8 +375,10 @@
 
       indicators.forEach(function (indicator) {
         var indStep = parseInt(indicator.getAttribute('data-step'), 10);
+        var validated = isStepValidated(indStep);
         indicator.classList.toggle('active', indStep === step);
-        indicator.classList.toggle('done', indStep < step);
+        // "done" reflete validação real (não posição relativa).
+        indicator.classList.toggle('done', indStep !== step && validated);
         indicator.setAttribute('aria-selected', indStep === step ? 'true' : 'false');
         indicator.setAttribute('aria-current', indStep === step ? 'step' : 'false');
       });
@@ -384,7 +408,9 @@
       }
 
       if (summaryStep) summaryStep.textContent = String(step);
-      setStepAlert('');
+      if (!opts.preserveAlert) {
+        setStepAlert('');
+      }
       updateCompletionVisuals();
       updateProgress();
       updateSummary();
@@ -494,19 +520,19 @@
 
     function applyStepGates() {
       var maxStep = maxStepByRules();
-      rowStep3.style.display = maxStep >= 3 ? 'block' : 'none';
-      rowStep4.style.display = maxStep >= 4 ? 'block' : 'none';
-      rowStep5.style.display = maxStep >= 5 ? 'block' : 'none';
-
+      rowStep3.style.display = maxStep >= 3 ? '' : 'none';
+      rowStep4.style.display = maxStep >= 4 ? '' : 'none';
+      rowStep5.style.display = maxStep >= 5 ? '' : 'none';
       indicators.forEach(function (indicator) {
-        var step = parseInt(indicator.getAttribute('data-step'), 10);
-        var enabled = step <= maxStep;
-        indicator.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+        var indicatorStep = parseInt(indicator.getAttribute('data-step'), 10);
+        var locked = indicatorStep > maxStep;
+        indicator.disabled = locked;
+        indicator.style.display = locked ? 'none' : 'inline-flex';
+        indicator.classList.toggle('locked', locked);
       });
-
-      if (currentStep > maxStep) {
-        currentStep = maxStep;
-      }
+      // Se regras mudarem, não manter validação de etapas que saíram do fluxo.
+      clearValidatedFrom(maxStep + 1);
+      if (currentStep > maxStep) currentStep = maxStep;
       showStep(currentStep);
     }
 
@@ -514,6 +540,7 @@
       if (!validateCurrentStep()) return;
       var maxStep = maxStepByRules();
       if (currentStep < maxStep) {
+        markStepValidated(currentStep);
         currentStep += 1;
         showStep(currentStep);
       }
@@ -529,18 +556,61 @@
     indicators.forEach(function (indicator) {
       indicator.addEventListener('click', function () {
         var step = parseInt(indicator.getAttribute('data-step'), 10);
-        if (step <= maxStepByRules()) {
-          if (step > currentStep && !validateCurrentStep()) return;
-          currentStep = step;
-          showStep(currentStep);
-        } else {
-          setStepAlert('Esta etapa será liberada automaticamente conforme Tipo de Pessoa e Grau Eclesiástico.');
+        var maxStep = maxStepByRules();
+        if (step < 1 || step > maxStep) {
+          setStepAlert('Esta etapa será liberada automaticamente quando as condições forem atendidas.', 'pending');
+          return;
         }
+        if (step === currentStep) return;
+        if (step < currentStep) { currentStep = step; showStep(currentStep); return; }
+        // Avanço: validar etapa atual e impedir salto sobre intermediárias obrigatórias não validadas.
+        if (!validateCurrentStep()) return;
+        markStepValidated(currentStep);
+        updateCompletionVisuals();
+        updateProgress();
+        var blocked = [];
+        for (var j = currentStep + 1; j < step; j += 1) {
+          if (isStepRequired(j) && !isStepValidated(j)) blocked.push(j);
+        }
+        if (blocked.length) {
+          setStepAlert('Valide as etapas obrigatórias pendentes antes de avançar: ' + blocked.join(', ') + '.', 'pending');
+          return;
+        }
+        currentStep = step;
+        showStep(currentStep);
       });
     });
 
     if (nextBtn) nextBtn.addEventListener('click', goNext);
     if (prevBtn) prevBtn.addEventListener('click', goPrev);
+
+    var formEl = form || (prevBtn && prevBtn.closest('form')) || document.getElementById('cadastro-premium-form') || document.getElementById('premium-cadastro-form');
+    if (formEl) {
+      formEl.addEventListener('submit', function (e) {
+        var maxStep = maxStepByRules();
+        if (!validateCurrentStep()) {
+          e.preventDefault();
+          var invalidAlert = stepAlert ? stepAlert.textContent : '';
+          showStep(currentStep, { preserveAlert: true });
+          if (invalidAlert) setStepAlert(invalidAlert, 'error');
+          return;
+        }
+        markStepValidated(currentStep);
+        updateCompletionVisuals();
+        updateProgress();
+        var pending = [];
+        for (var i = 1; i <= maxStep; i += 1) { if (isStepRequired(i) && !isStepValidated(i)) pending.push(i); }
+        if (pending.length) {
+          e.preventDefault();
+          var pendingMsg = 'Valide as etapas obrigatórias pendentes antes de finalizar: ' + pending.join(', ') + '.';
+          setStepAlert(pendingMsg, 'pending');
+          currentStep = pending[0];
+          showStep(currentStep, { preserveAlert: true });
+          return;
+        }
+        announce('Formulário validado. Enviando cadastro.');
+      });
+    }
 
     if (tipoSelect) {
       tipoSelect.addEventListener('change', function () {
@@ -583,32 +653,55 @@
       .forEach(function (id) {
         var el = document.getElementById(id);
         if (!el) return;
-        el.addEventListener('input', updateCompletionVisuals);
-        el.addEventListener('change', updateCompletionVisuals);
+        var onFieldChange = function (ev) {
+          invalidateStepForField(ev && ev.target ? ev.target : el);
+          updateCompletionVisuals();
+        };
+        el.addEventListener('input', onFieldChange);
+        el.addEventListener('change', onFieldChange);
       });
 
     if (subStatusSelect) {
       subStatusSelect.addEventListener('change', updateSummary);
     }
 
-    form.addEventListener('submit', function (event) {
-      if (!validateCurrentStep()) {
-        event.preventDefault();
-        setStepAlert('Revise os campos obrigatórios antes de finalizar o cadastro.');
-      } else {
-        announce('Formulário validado. Enviando cadastro.');
-      }
-    });
 
     updateStatusOptions();
     toggleGrauEclesiastico();
     toggleSubStatusInativo();
     toggleCamposCasamento();
     syncTipoEntradaRequirement();
+    function firstServerErrorStep() {
+      var invalid = document.querySelector('.field-invalid, [aria-invalid="true"]');
+      if (!invalid) return null;
+      var card = invalid.closest('.premium-step-card');
+      if (!card) return null;
+      var step = parseInt(card.getAttribute('data-step'), 10);
+      return isNaN(step) ? null : step;
+    }
+    var initialStep = firstServerErrorStep();
+    if (initialStep && initialStep >= 1) currentStep = initialStep;
+
     applyStepGates();
+    // Reaplica passo inicial de erro após gates (gates pode clampar por maxStep).
+    if (initialStep && initialStep >= 1) {
+      var maxStepInit = maxStepByRules();
+      currentStep = Math.min(Math.max(1, initialStep), maxStepInit);
+      showStep(currentStep);
+      setStepAlert('Revise os campos destacados nesta etapa antes de continuar.', 'error');
+    }
     setupPhotoPreview();
     setupCountriesDatalist();
     updateCompletionVisuals();
     updateSummary();
+
+    // Expor navegação controlada para o handler de erros do servidor (unificação de estado).
+    window.__premiumWizardGoToStep = function (step) {
+      var maxStep = maxStepByRules();
+      var n = parseInt(step, 10);
+      if (isNaN(n) || n < 1 || n > maxStep) return;
+      currentStep = n;
+      showStep(currentStep);
+    };
   });
 })();

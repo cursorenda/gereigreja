@@ -171,9 +171,22 @@
                   <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-outline-secondary btn-sm mt-2">Ver pessoas</a>
                 {% endif %}
               {% else %}
-                <p><strong>Localize e confira uma ficha.</strong> Abra uma ficha para iniciar a revisão e confirme quando terminar.</p>
-                {% if jornada_secretaria.pode_localizar %}
-                  <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-primary btn-sm mt-2">Localizar e conferir uma ficha</a>
+                {% if jornada_secretaria.revisao_iniciada and jornada_secretaria.url_continuar %}
+                  <p><strong>Revisão iniciada.</strong> Continue a conferência da ficha pendente para registrar esta etapa.</p>
+                  <a href="{{ jornada_secretaria.url_continuar }}" class="btn btn-primary btn-sm mt-2">Continuar conferência</a>
+                  {% if jornada_secretaria.pode_localizar %}
+                    <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-outline-secondary btn-sm mt-2">Localizar outra ficha</a>
+                  {% endif %}
+                {% elif jornada_secretaria.revisao_iniciada %}
+                  <p><strong>Revisão iniciada.</strong> A ficha pendente não está mais acessível neste contexto. Localize outra ficha autorizada para concluir a conferência.</p>
+                  {% if jornada_secretaria.pode_localizar %}
+                    <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-primary btn-sm mt-2">Localizar outra ficha autorizada</a>
+                  {% endif %}
+                {% else %}
+                  <p><strong>Localize e confira uma ficha.</strong> Abra uma ficha para iniciar a revisão e confirme quando terminar.</p>
+                  {% if jornada_secretaria.pode_localizar %}
+                    <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-primary btn-sm mt-2">Localizar e conferir uma ficha</a>
+                  {% endif %}
                 {% endif %}
                 {% if jornada_secretaria.pode_cadastrar %}
                   <a href="{{ jornada_secretaria.url_cadastrar }}" class="btn btn-outline-secondary btn-sm mt-2">Cadastrar pessoa</a>

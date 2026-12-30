@@ -625,18 +625,20 @@ document.addEventListener('DOMContentLoaded', function () {
     function showStepForField(fieldEl) {
         var stepCard = fieldEl.closest('.premium-step-card');
         if (!stepCard) return;
-
-        var step = stepCard.getAttribute('data-step');
+        var step = parseInt(stepCard.getAttribute('data-step'), 10);
         if (!step) return;
-
+        // Unificar com o estado do wizard principal quando disponível.
+        if (window.__premiumWizardGoToStep) {
+            window.__premiumWizardGoToStep(step);
+            return;
+        }
         document.querySelectorAll('.premium-step-card').forEach(function (card) {
             var active = card === stepCard;
             card.style.display = active ? 'block' : 'none';
             card.setAttribute('aria-hidden', active ? 'false' : 'true');
         });
-
         document.querySelectorAll('.premium-step-indicator').forEach(function (indicator) {
-            var isActive = indicator.getAttribute('data-step') === step;
+            var isActive = parseInt(indicator.getAttribute('data-step'), 10) === step;
             indicator.classList.toggle('active', isActive);
             indicator.setAttribute('aria-selected', isActive ? 'true' : 'false');
             indicator.setAttribute('aria-current', isActive ? 'step' : 'false');
@@ -689,5 +691,5 @@ document.addEventListener('DOMContentLoaded', function () {
 <script src="{% static 'secretaria/form_tags.js' %}?v=20260612-1" defer></script>
 <script src="{% static 'secretaria/cep_autocomplete.js' %}?v=20260612-1" defer></script>
 <script src="{% static 'secretaria/autocomplete_nome.js' %}?v=20260612-1" defer></script>
-<script src="{% static 'secretaria/cadastro_premium_multietapas.js' %}?v=20260612-4" defer></script>
+<script src="{% static 'secretaria/cadastro_premium_multietapas.js' %}?v=20261228-1" defer></script>
 {% endblock %}

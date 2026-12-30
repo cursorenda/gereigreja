@@ -1113,6 +1113,16 @@ def dashboard(request):
             tem_pessoas = Membro.objects.filter(igreja=igreja_js).exists()
             pode_cadastrar = has_membro_edit_permission(request.user)
             pode_localizar = has_membro_view_permission(request.user)
+            revisao_iniciada = bool(progresso_js and progresso_js.ficha_revisao_iniciada_em and not progresso_js.ficha_conferida_em)
+            ficha_pendente = None
+            url_continuar = None
+            if revisao_iniciada and pode_localizar and progresso_js and progresso_js.ficha_revisao_membro_id:
+                ficha_pendente = Membro.objects.filter(
+                    pk=progresso_js.ficha_revisao_membro_id,
+                    igreja=igreja_js,
+                ).only('chave', 'nome', 'igreja_id').first()
+                if ficha_pendente:
+                    url_continuar = reverse('secretaria:editar_membro', kwargs={'membro_id': ficha_pendente.pk})
             jornada_secretaria = {
                 'igreja': igreja_js,
                 'tem_pessoas': tem_pessoas,
@@ -1120,7 +1130,9 @@ def dashboard(request):
                 'pode_localizar': pode_localizar,
                 'progresso': progresso_js,
                 'conferida': bool(progresso_js and progresso_js.ficha_conferida_em),
-                'revisao_iniciada': bool(progresso_js and progresso_js.ficha_revisao_iniciada_em and not progresso_js.ficha_conferida_em),
+                'revisao_iniciada': revisao_iniciada,
+                'ficha_pendente': ficha_pendente,
+                'url_continuar': url_continuar,
                 'url_cadastrar': reverse('secretaria:cadastrar_membro_premium'),
                 'url_localizar': reverse('secretaria:lista_pessoas'),
             }
