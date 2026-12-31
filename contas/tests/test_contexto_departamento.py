@@ -239,6 +239,17 @@ class TodasDestinationsTests(TestCase):
         from tests import test_ebd_context_scope_characterization as ebd_fixtures
 
         ebd_fixtures.EBDContextScopeCharacterizationTests.setUpTestData.__func__(cls)
+        # AUTH N4: church_a deve ser unidade principal inequívoca para que o acúmulo
+        # admin+secretario_local gere contexto secretario-local ativável (cobertura do catálogo).
+        from configuracao.models import Igreja as _Igreja
+        auto_sede = _Igreja.objects.filter(ministerio=cls.ministerio, tipo_igreja='sede').exclude(pk=cls.church_a.pk).first()
+        if auto_sede:
+            auto_sede.tipo_igreja = 'regional'
+            auto_sede.igreja_superior_id = None
+            auto_sede.save(update_fields=['tipo_igreja', 'igreja_superior'])
+        cls.church_a.tipo_igreja = 'sede'
+        cls.church_a.igreja_superior = None
+        cls.church_a.save(update_fields=['tipo_igreja', 'igreja_superior'])
         Plano.objects.update(permite_modulo_financeiro=True, permite_modulo_secretaria=True,
                              permite_modulo_eventos=True, permite_modulo_escola_biblica=True)
         cls.teacher.groups.add(*(Group.objects.get_or_create(name=role)[0] for role in (

@@ -10,7 +10,7 @@ from configuracao.models import Departamento, Igreja
 from contas.contexto_atuacao_sessao import _TIPOS_INTEGRADOS
 from contas.services_contextos import GRUPOS_POR_CONTEXTO, preparar_vinculos_contextos
 from .popular_ambiente_local import (
-    CONGREGACAO_NOME, DEPARTAMENTO_CODIGO, MINISTERIO_NOME,
+    CONGREGACAO_NOME, DEPARTAMENTO_CODIGO, MINISTERIO_NOME, SEDE_NOME,
     _solicitar_senha_local, validar_ambiente_local,
 )
 
@@ -27,12 +27,39 @@ def preparar_qa_local(*, password=None, permitir_settings_test=False):
 @transaction.atomic
 def _preparar_qa_local(*, password):
     User = get_user_model()
+    # AUTH N4: QA agrega admin+secretario_local; precisa de unidade principal inequívoca.
+    # Usa a sede local (sede única no ministério local) em vez da congregação.
+    ministerio_qs = Igreja.objects.filter(
+        ministerio__nome_fantasia=MINISTERIO_NOME, ministerio__is_demo=False, tipo_igreja='sede',
+    )
+    if ministerio_qs.count() != 1:
+        raise CommandError(
+            'Estrutura ministerial ambígua: a preparação QA exige exatamente uma sede canônica.'
+        )
     igreja = Igreja.objects.get(
         ministerio__nome_fantasia=MINISTERIO_NOME, ministerio__is_demo=False,
-        nome_igreja=CONGREGACAO_NOME,
+        nome_igreja=SEDE_NOME,
     )
-    departamento = Departamento.objects.get(igreja=igreja, codigo_interno=DEPARTAMENTO_CODIGO)
+    departamento = Departamento.objects.filter(igreja=igreja, codigo_interno=DEPARTAMENTO_CODIGO).first()
+    if departamento is None:
+        congregacao = Igreja.objects.get(
+            ministerio__nome_fantasia=MINISTERIO_NOME, ministerio__is_demo=False,
+            nome_igreja=CONGREGACAO_NOME,
+        )
+        depto_cong = Departamento.objects.get(igreja=congregacao, codigo_interno=DEPARTAMENTO_CODIGO)
+        departamento, _ = Departamento.objects.get_or_create(
+            igreja=igreja,
+            codigo_interno=DEPARTAMENTO_CODIGO,
+            defaults={
+                'departamento_ministerial': depto_cong.departamento_ministerial,
+                'nome_exibicao': depto_cong.nome_exibicao,
+                'tipo_departamento': depto_cong.tipo_departamento,
+                'classificacao': depto_cong.classificacao,
+                'ativo': True,
+            },
+        )
     operador = User.objects.get(username='pastor_local_teste')
+    operador_equipes = User.objects.get(username='secretario_local_teste')
     usuario, criado = User.objects.get_or_create(
         username=QA_USERNAME,
         defaults={'first_name': 'QA Contextos Local', 'email': 'qa_contextos_local@local.test'},
@@ -52,7 +79,7 @@ def _preparar_qa_local(*, password):
     usuario.groups.remove(*usuario.groups.filter(name__in=grupos_obsoletos))
     contextos = preparar_vinculos_contextos(
         usuario=usuario, igreja=igreja, tipos=QA_CONTEXT_TYPES,
-        departamento=departamento, operador_equipes=operador,
+        departamento=departamento, operador_equipes=operador_equipes,
         operador=operador, origem=OrigemPessoaUsuarioVinculo.QA,
     )
     if len(contextos) != 11 or {ctx.tipo for ctx in contextos} != QA_CONTEXT_TYPES:
