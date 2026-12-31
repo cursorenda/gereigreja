@@ -48,6 +48,59 @@ def _resolver_igreja_contexto(request=None, igreja=None):
     return None
 
 
+def igreja_e_unidade_principal_do_ministerio(igreja) -> bool:
+    """
+    Fonte canônica de "unidade principal" para acumulação Admin+Secretário Local.
+
+    Identificação inequívoca (nega em ambiguidade; não corrige dados):
+    - Sede oficial: tipo_igreja == 'sede' E é a ÚNICA sede do ministério E não
+      coexistem igrejas independentes no ministério (legado inconsistente => ambíguo).
+    - Independente principal: tipo_igreja == 'independente' E é a ÚNICA igreja do
+      ministério (unicidade estrutural). Qualquer coexistência/superior indevida
+      torna a identificação não inequívoca.
+
+    Não usa nome/ordem/tipo isolado.
+    """
+    if igreja is None or not getattr(igreja, 'ministerio_id', None):
+        return False
+    tipo = _normalizar_tipo_igreja(getattr(igreja, 'tipo_igreja', None))
+    if tipo not in {'sede', 'independente'}:
+        return False
+
+    from configuracao.models import Igreja
+
+    qs = Igreja.objects.filter(ministerio_id=igreja.ministerio_id)
+    rows = list(qs.values_list('pk', 'tipo_igreja', 'igreja_superior_id'))
+    total = len(rows)
+    sedes = sum(1 for _pk, t, _sup in rows if _normalizar_tipo_igreja(t) == 'sede')
+    independentes = sum(1 for _pk, t, _sup in rows if _normalizar_tipo_igreja(t) == 'independente')
+
+    if tipo == 'sede':
+        # Sede única, sem coexistência com independente (legado ambíguo/inconsistente).
+        # Também exige que esta sede não tenha superior (canônico).
+        if sedes != 1 or independentes != 0:
+            return False
+        if getattr(igreja, 'igreja_superior_id', None):
+            return False
+        return True
+    # independente
+    # Única unidade do ministério, sem superior (canônico). Qualquer coexistência/ambiguidade => nega.
+    if independentes != 1 or total != 1:
+        return False
+    if getattr(igreja, 'igreja_superior_id', None):
+        return False
+    return True
+
+
+def usuario_acumula_admin_ministerio_e_secretario_local(user) -> bool:
+    """Acúmulo explícito que exige restrição à unidade principal do ministério."""
+    return (
+        _is_authenticated(user)
+        and user_tem_grupo(user, ADMIN_MINISTERIO)
+        and user_tem_grupo(user, SECRETARIO_LOCAL)
+    )
+
+
 def pode_acessar_secretaria_legado(user, request=None, igreja=None):
     """
     Regra central de operação local da Secretaria.
@@ -72,10 +125,32 @@ def pode_acessar_secretaria_legado(user, request=None, igreja=None):
             igrejas_autorizadas = perfil.igrejas_permitidas.filter(
                 ministerio=perfil.ministerio,
             )
-            if igreja_contexto is None:
-                local_access = igrejas_autorizadas.exists()
-            else:
-                local_access = igrejas_autorizadas.filter(pk=igreja_contexto.pk).exists()
+            secretario_ok = False
+            pastor_ok = False
+
+            if user_tem_grupo(user, SECRETARIO_LOCAL):
+                if igreja_contexto is None:
+                    if usuario_acumula_admin_ministerio_e_secretario_local(user):
+                        secretario_ok = any(
+                            igreja_e_unidade_principal_do_ministerio(ig)
+                            for ig in igrejas_autorizadas.only('pk', 'tipo_igreja', 'ministerio_id', 'igreja_superior_id')
+                        )
+                    else:
+                        secretario_ok = igrejas_autorizadas.exists()
+                else:
+                    secretario_ok = igrejas_autorizadas.filter(pk=igreja_contexto.pk).exists()
+                    if secretario_ok and usuario_acumula_admin_ministerio_e_secretario_local(user):
+                        # Restrição SOMENTE da atuação adicional de Secretário Local (acúmulo com Admin Ministério).
+                        secretario_ok = igreja_e_unidade_principal_do_ministerio(igreja_contexto)
+
+            if user_tem_grupo(user, PASTOR_LOCAL):
+                # Pastor Local não é restringido pela regra de acúmulo Admin+Secretário Local.
+                if igreja_contexto is None:
+                    pastor_ok = igrejas_autorizadas.exists()
+                else:
+                    pastor_ok = igrejas_autorizadas.filter(pk=igreja_contexto.pk).exists()
+
+            local_access = secretario_ok or pastor_ok
 
     admin_access = False
     if user_tem_grupo(user, ADMIN_MINISTERIO) and igreja_contexto is not None:
@@ -93,18 +168,46 @@ def pode_acessar_secretaria(user, request=None, igreja=None):
     """Capacidades independentes preservadas; o ramo pastoral exige prova híbrida."""
     if not pode_acessar_secretaria_legado(user, request=request, igreja=igreja):
         return False
-    if user_tem_grupo(user, SECRETARIO_LOCAL):
-        return True
     church = _resolver_igreja_contexto(request=request, igreja=igreja)
+
+    # Capacidade por atuação de Secretário Local (restrita apenas quando acumula Admin Ministério).
+    secretary_ok = False
+    if user_tem_grupo(user, SECRETARIO_LOCAL):
+        if usuario_acumula_admin_ministerio_e_secretario_local(user):
+            # Acúmulo Admin+Secretário Local: apenas unidade principal (sede/independente única).
+            # church=None (avaliação abstrata) NÃO concede atalho: exige unidade principal vinculada.
+            if church is None:
+                perfil = getattr(user, 'perfil', None) or getattr(user, 'perfil_usuario', None)
+                if perfil and perfil.ministerio:
+                    igrejas_autorizadas = perfil.igrejas_permitidas.filter(ministerio=perfil.ministerio)
+                    secretary_ok = any(
+                        igreja_e_unidade_principal_do_ministerio(ig)
+                        for ig in igrejas_autorizadas.only(
+                            'pk', 'tipo_igreja', 'ministerio_id', 'igreja_superior_id',
+                        )
+                    )
+                else:
+                    secretary_ok = False
+            else:
+                secretary_ok = igreja_e_unidade_principal_do_ministerio(church)
+        else:
+            secretary_ok = True
+
+    # Capacidade administrativa própria do Admin Ministério (preservada).
+    admin_ok = False
     if user_tem_grupo(user, ADMIN_MINISTERIO) and church is not None:
         if _normalizar_tipo_igreja(church.tipo_igreja) in {'sede', 'independente'}:
             from core.utils import get_igrejas_selecionaveis
             if get_igrejas_selecionaveis(user).filter(pk=church.pk).exists():
-                return True
+                admin_ok = True
+
+    # Capacidade pastoral (prova híbrida) — não afetada pela restrição de Secretário Local.
+    pastor_ok = False
     if user_tem_grupo(user, PASTOR_LOCAL):
         from .services_pastoral_authority import pode_exercer_pastorado, possui_autoridade_pastoral
-        return pode_exercer_pastorado(user, church) if church is not None else possui_autoridade_pastoral(user)
-    return False
+        pastor_ok = pode_exercer_pastorado(user, church) if church is not None else possui_autoridade_pastoral(user)
+
+    return secretary_ok or admin_ok or pastor_ok
 
 
 def _is_authenticated(user):

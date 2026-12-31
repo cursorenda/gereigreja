@@ -252,7 +252,8 @@ class LocalContextShowcaseCommandTests(TestCase):
 
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
         ministry = Ministerio.objects.get(administrador_principal__username='admin_ministerio_local')
-        self.assertEqual(ministry.igrejas.count(), 4)
+        # AUTH N4: sede canônica/auto-criada é reutilizada (sem 2ª sede ambígua) => 3 igrejas.
+        self.assertEqual(ministry.igrejas.count(), 3)
         self.assertFalse(AssinaturaMinisterio.objects.filter(ministerio=ministry).exists())
         owner = get_user_model().objects.create_user(username='foreign-contract-owner')
         foreign = Ministerio.objects.create(nome_fantasia='Foreign contract fixture', administrador_principal=owner)
@@ -315,7 +316,7 @@ class LocalContextShowcaseCommandTests(TestCase):
         self.assertEqual(Pessoa.objects.count(), count)
         subscription = AssinaturaMinisterio.objects.get(ministerio=user.perfil.ministerio)
         self.assertEqual(subscription.ciclo_pagamento, 'mensal')
-        self.assertEqual(subscription.plano.limite_igrejas, 4)
+        self.assertEqual(subscription.plano.limite_igrejas, 3)
         self.assertEqual(subscription.plano.limite_membros, 7)
         self.assertEqual(Pessoa.objects.filter(igreja__ministerio=user.perfil.ministerio).count(), 7)
         self.assertEqual(AssinaturaMinisterio.objects.filter(ministerio=user.perfil.ministerio).count(), 1)
@@ -348,7 +349,7 @@ class LocalContextShowcaseCommandTests(TestCase):
     def test_upgrade_removes_only_managed_stale_role_and_preserves_global_coverage(self):
         from secretaria.management.commands.popular_ambiente_local import preparar_ambiente_local
         from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
-        from secretaria.models import ResponsabilidadePastoral
+        from secretaria.models import ResponsabilidadePastoral, Membro
         from contas.services_pastoral_transition import comparar_fontes_pastorais
 
         preparar_ambiente_local(password='isolated-test-only', permitir_settings_test=True)
@@ -357,6 +358,26 @@ class LocalContextShowcaseCommandTests(TestCase):
         pastor = get_user_model().objects.get(username='pastor_local_teste')
         church = Pessoa.objects.get(usuario=pastor).igreja
         # Group residual não supera a Igreja já reconciliada com outro pastor.
+        # AUTH N4: QA agora fica na sede (unidade principal inequívoca). Para preservar a semântica
+        # (conflito pastoral na igreja da QA bloqueia pastor-local residual) sem violar N4,
+        # cria-se um pastor conflitante na sede (igreja da QA); pastor_local_teste permanece na congregação.
+        qa_church = Pessoa.objects.get(usuario=user).igreja
+        conflict_church = qa_church
+        if qa_church.pk != church.pk:
+            outro = get_user_model().objects.create_user(username='pastor_sede_qa_conflict')
+            outro.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
+            perfil_outro = PerfilUsuario.objects.create(user=outro, ministerio=user.perfil.ministerio)
+            perfil_outro.igrejas_permitidas.add(qa_church)
+            from tests.support.pessoa_usuario import criar_pessoa_com_usuario_coerente, operador_tecnico_pessoa_usuario_para_teste
+            from tests.support.pastoral import pastor_explicito_para_teste
+            tipo, _ = TipoPessoa.objects.get_or_create(nome='Membro')
+            status, _ = StatusPessoa.objects.get_or_create(nome='Ativo')
+            criar_pessoa_com_usuario_coerente(
+                nome='Pastor Sede QA Conflito', usuario=outro, igreja=qa_church,
+                tipo_pessoa=tipo, status_pessoa=status, modelo=Membro,
+                operador=operador_tecnico_pessoa_usuario_para_teste(using='default'),
+            )
+            pastor_explicito_para_teste(outro, [qa_church])
         user.groups.add(Group.objects.get_or_create(name=PASTOR_LOCAL)[0])
         external = Group.objects.create(name='External QA annotation')
         user.groups.add(external)
@@ -368,16 +389,25 @@ class LocalContextShowcaseCommandTests(TestCase):
         self.assertTrue(user.groups.filter(pk=external.pk).exists())
         self.assertEqual({c.tipo for c in contexts} | {c.tipo for c in resolver_contextos_atuacao(pastor)},
                          set(_TIPOS_INTEGRADOS))
-        self.assertFalse(ResponsabilidadePastoral.objects.filter(pessoa__usuario=user).exists())
-        self.assertEqual(ResponsabilidadePastoral.objects.get(data_fim__isnull=True).pessoa.usuario_id, pastor.pk)
-        self.assertEqual(comparar_fontes_pastorais(user, church.ministerio).classification, 'EMPTY')
+        # Invariante: QA não recebe responsabilidade pastoral ativa em nenhuma igreja.
+        self.assertFalse(ResponsabilidadePastoral.objects.filter(pessoa__usuario=user, data_fim__isnull=True).exists())
+        # Invariante: pastor original preserva responsabilidade ativa na sua igreja (sem efeito colateral).
+        self.assertTrue(ResponsabilidadePastoral.objects.filter(data_fim__isnull=True, pessoa__usuario_id=pastor.pk, igreja=church).exists())
+        # Invariante: o conflito criado na sede da QA bloqueia pastor-local residual da QA sem conceder autoridade.
+        self.assertTrue(ResponsabilidadePastoral.objects.filter(data_fim__isnull=True, igreja=conflict_church).exclude(pessoa__usuario=user).exists())
+        self.assertEqual(comparar_fontes_pastorais(user, conflict_church.ministerio).classification, 'EMPTY')
         self.assertEqual(comparar_fontes_pastorais(pastor, church.ministerio).classification, 'MATCH')
-
-    @override_settings(SETTINGS_MODULE='core.settings')
     def test_local_command_rejects_nonlocal_settings_before_writes(self):
         from secretaria.management.commands.popular_contextos_qa_local import preparar_qa_local
         from django.core.management.base import CommandError
+        from django.conf import settings as django_settings
 
-        with self.assertNumQueries(0), self.assertRaises(CommandError):
-            preparar_qa_local(password='never-used')
+        # AUTH-R03: simula explicitamente settings nao-local (prod-like) para provar guarda fail-closed.
+        original = getattr(django_settings, 'SETTINGS_MODULE', None)
+        try:
+            django_settings.SETTINGS_MODULE = 'core.settings'
+            with self.assertNumQueries(0), self.assertRaises(CommandError):
+                preparar_qa_local(password='never-used')
+        finally:
+            django_settings.SETTINGS_MODULE = original
         self.assertFalse(get_user_model().objects.filter(username='qa_contextos_local').exists())

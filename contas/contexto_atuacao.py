@@ -30,7 +30,12 @@ from .constants import (
     _get_cached_group_names,
     user_has_permission_level_or_higher,
 )
-from .page_permissions import _is_active_ebd_professor, user_can_access_page
+from .page_permissions import (
+    _is_active_ebd_professor,
+    igreja_e_unidade_principal_do_ministerio,
+    user_can_access_page,
+    usuario_acumula_admin_ministerio_e_secretario_local,
+)
 
 
 @dataclass(frozen=True)
@@ -170,6 +175,12 @@ def _contextos_locais(user, perfil, ministerio, papeis, *, pastoral_legado=False
             if acesso not in acessos:
                 acessos[acesso] = user_can_access_page(user, pagina, igreja=igreja)
             if acessos[acesso]:
+                if (
+                    tipo == 'secretario-local'
+                    and usuario_acumula_admin_ministerio_e_secretario_local(user)
+                    and not igreja_e_unidade_principal_do_ministerio(igreja)
+                ):
+                    continue
                 yield ContextoAtuacao(
                     tipo=tipo, papel=papel, escopo_tipo='igreja', escopo_id=igreja.pk,
                     ministerio_id=ministerio.pk, igreja_id=igreja.pk,

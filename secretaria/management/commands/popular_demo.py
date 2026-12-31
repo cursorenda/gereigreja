@@ -86,12 +86,25 @@ class Command(BaseCommand):
             assinatura_demo.data_fim = timezone.now() + timezone.timedelta(days=3650)
             assinatura_demo.save()
 
-        # 1 Sede
-        sede_obj = _fixture_rotulada(
-            Igreja, escopo={'ministerio': ministerio, 'tipo_igreja': 'sede'}, campo='nome_igreja',
-            antigo='Igreja Sede DEMO', novo='Igreja Esperança',
-            defaults={'cidade': 'Cidade Demo', 'estado': 'SP'},
-        )
+        # 1 Sede (reusa sede canônica/auto-criada quando existir exatamente uma; evita ambiguidade)
+        sedes_existentes = list(Igreja.objects.filter(ministerio=ministerio, tipo_igreja='sede').order_by('id'))
+        if len(sedes_existentes) == 1:
+            sede_obj = sedes_existentes[0]
+            if sede_obj.nome_igreja != 'Igreja Esperança':
+                Igreja.objects.filter(pk=sede_obj.pk).update(nome_igreja='Igreja Esperança')
+                sede_obj.nome_igreja = 'Igreja Esperança'
+        elif len(sedes_existentes) == 0:
+            sede_obj = _fixture_rotulada(
+                Igreja, escopo={'ministerio': ministerio, 'tipo_igreja': 'sede'}, campo='nome_igreja',
+                antigo='Igreja Sede DEMO', novo='Igreja Esperança',
+                defaults={'cidade': 'Cidade Demo', 'estado': 'SP'},
+            )
+        else:
+            # Ambíguo (múltiplas sedes pré-existentes): falha fechada, sem regularização automática.
+            raise CommandError(
+                'Estrutura ministerial ambígua: existem múltiplas igrejas com tipo "sede" no '
+                'ministério demo. Regularize manualmente antes de popular a demo.'
+            )
         nomes_originais = {sede_obj.pk: 'Igreja Sede DEMO'}
 
         regionais = []

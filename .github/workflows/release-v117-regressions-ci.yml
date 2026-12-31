@@ -1,4 +1,4 @@
-name: Release v1.17.0 Regressions CI
+﻿name: Release v1.17.0 Regressions CI
 
 on:
   pull_request:
@@ -85,8 +85,13 @@ jobs:
             tests.test_blog_jsonld \
             --settings=core.settings_test -v 2
 
+      - name: Run Contas authorization/security suites (N4)
+        run: |
+          python -m pytest contas --ds=core.settings_test -q
+
       - name: Run Assistente Estrutura CTA (Node)
         run: node tests/js/assistente_estrutura_cta.test.js
 
       - name: Run Cadastro Premium Wizard (Node)
         run: node tests/js/cadastro_premium_wizard.test.js
+

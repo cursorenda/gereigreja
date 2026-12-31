@@ -151,11 +151,24 @@ def preparar_ambiente_local(*, password=None, reset_passwords=False, permitir_se
         ministerio.is_demo = False
         ministerio.save(update_fields=['administrador_principal', 'ativo', 'is_demo', 'data_atualizacao'])
 
-        sede, _ = Igreja.objects.get_or_create(
-            ministerio=ministerio,
-            nome_igreja=SEDE_NOME,
-            defaults={'tipo_igreja': 'sede', 'cidade': 'Local', 'estado': 'MG'},
-        )
+        # AUTH N4: reusa sede canônica/auto-criada quando existir exatamente uma (evita ambiguidade).
+        sedes_existentes = list(Igreja.objects.filter(ministerio=ministerio, tipo_igreja='sede').order_by('id'))
+        if len(sedes_existentes) == 1:
+            sede = sedes_existentes[0]
+            if sede.nome_igreja != SEDE_NOME:
+                Igreja.objects.filter(pk=sede.pk).update(nome_igreja=SEDE_NOME)
+                sede.nome_igreja = SEDE_NOME
+        elif len(sedes_existentes) == 0:
+            sede = Igreja.objects.create(
+                ministerio=ministerio, nome_igreja=SEDE_NOME,
+                tipo_igreja='sede', cidade='Local', estado='MG',
+            )
+        else:
+            # Ambíguo (múltiplas sedes pré-existentes): falha fechada, sem regularização automática.
+            raise CommandError(
+                'Estrutura ministerial ambígua: existem múltiplas igrejas com tipo "sede" no '
+                'ministério local. Regularize manualmente antes de preparar o ambiente local.'
+            )
         regional, _ = Igreja.objects.get_or_create(
             ministerio=ministerio,
             nome_igreja=REGIONAL_NOME,

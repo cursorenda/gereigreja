@@ -202,7 +202,10 @@ class AtivacaoLocalDepartamentoMinisterialTests(TestCase):
             ativo=True,
         )
         PerfilUsuario.objects.create(user=administrador, ministerio=self.ministerio)
-        self.igreja = Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Igreja Local')
+        # Sede auto-criada pelo ministerio = unidade principal canonica (regra N4).
+        self.igreja = Igreja.objects.filter(ministerio=self.ministerio, tipo_igreja='sede').order_by('id').first()
+        # 2a igreja para manter cenario de capacidade do plano (limite_igrejas=2).
+        Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Regional Local', tipo_igreja='regional', igreja_superior=self.igreja)
         self.plano = Plano.objects.create(
             nome='ministerio', codigo_plano='fixture_departamentos_ministeriais',
             preco_mensal=Decimal('10.00'), preco_anual=Decimal('0.00'), ativo=True,

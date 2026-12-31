@@ -24,6 +24,17 @@ class ContextoMinisterialAdminTests(TestCase):
     def setUpTestData(cls):
         # Mesmo cenário tenant-safe de D1–D5, sem herdar seus testes.
         transversal.TransversalSecurityTests.setUpTestData.__func__(cls)
+        # AUTH N4: estrutura deve ser inequívoca para que church seja sede principal válida.
+        # (o fixture base cria 2 sedes + auto-sede do ministério; ajustamos para sede única + regional)
+        from configuracao.models import Igreja as _Igreja
+        auto_sede = _Igreja.objects.filter(ministerio=cls.ministerio, tipo_igreja='sede').exclude(pk__in=[cls.church.pk, cls.other_church.pk]).first()
+        if auto_sede:
+            auto_sede.tipo_igreja = 'regional'
+            auto_sede.igreja_superior = cls.church
+            auto_sede.save(update_fields=['tipo_igreja', 'igreja_superior'])
+        cls.other_church.tipo_igreja = 'regional'
+        cls.other_church.igreja_superior = cls.church
+        cls.other_church.save(update_fields=['tipo_igreja', 'igreja_superior'])
         for role in (SECRETARIO_LOCAL, TESOUREIRO, LIDERANCA_SECRETARIA, LIDERANCA_FINANCEIRA):
             cls.user.groups.add(Group.objects.get_or_create(name=role)[0])
         associar_pessoa_usuario_coerente(cls.person, cls.user, operador=operador_tecnico_pessoa_usuario_para_teste(using=(cls.person)._state.db))
@@ -84,6 +95,14 @@ class ContextoMinisterialAdminTests(TestCase):
 
     def test_admin_local_secretary_context_cannot_escape(self):
         self.assert_admin_routes_denied('secretario-local')
+
+    def test_admin_local_secretary_context_denied_outside_principal_unit(self):
+        # AUTH N4: estrutura ambígua (2 sedes) => unidade principal não inequívoca.
+        # A atuação secretario-local acumulada não deve ser derivada.
+        from configuracao.models import Igreja
+        Igreja.objects.create(ministerio=self.ministerio, nome_igreja='Sede Extra Ambigua', tipo_igreja='sede')
+        contexts = resolver_contextos_atuacao(self.user)
+        self.assertFalse(any(c.tipo == 'secretario-local' for c in contexts))
 
     def test_ministerial_treasury_does_not_grant_nonfinancial_administration(self):
         self.assert_admin_routes_denied('tesouraria-ministerial')
