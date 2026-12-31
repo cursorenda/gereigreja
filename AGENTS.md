@@ -673,18 +673,18 @@ arquivo destinado a versionamento:
 
 7. Exceções a esta regra exigem autorização explícita do usuário na
    tarefa atual.
-## 27. Governan?a de evolu??o cont?nua (registro, sincroniza??o e autoriza??o)
+## 27. Governança de evolução contínua (registro, sincronização e autorização)
 
-Esta se??o complementa as regras anteriores (especialmente 1, 9, 11, 21, 22 e 24) e n?o as substitui.
+Esta seção complementa as regras anteriores (especialmente 1, 9, 11, 21, 22 e 24) e não as substitui.
 
-1. **Registrar descobertas durante o trabalho**: bugs, regress?es, melhorias, sugest?es, riscos e d?vidas t?cnicas devem ser registradas mesmo quando fora do escopo imediato, sem interromper a entrega n?o bloqueadora. Risco cr?tico (seguran?a, perda de dados, vazamento, corrup??o, produ??o) exige parar e informar imediatamente.
+1. **Registrar descobertas durante o trabalho**: bugs, regressões, melhorias, sugestões, riscos e dívidas técnicas devem ser registradas mesmo quando fora do escopo imediato, sem interromper a entrega não bloqueadora. Risco crítico (segurança, perda de dados, vazamento, corrupção, produção) exige parar e informar imediatamente.
 
-2. **Anti-duplicidade e identidade can?nica**: antes de propor item novo, consultar registros/issues/estado atual (SQLite operacional do gestor e Project #2). N?o inventar/redefinir/reutilizar `CAN-*`. O SQLite operacional do gestor (`%USERPROFILE%\.gereigreja-gestor\gestor.db`) ? fonte de estado atual; o mapa r3 ? refer?ncia hist?rica (n?o sobrescreve). Identidade inconclusiva => `canonical_id=null` para triagem humana.
+2. **Anti-duplicidade e identidade canônica**: antes de propor item novo, consultar registros/issues/estado atual (SQLite operacional do gestor e Project #2). Não inventar/redefinir/reutilizar `CAN-*`. O SQLite operacional do gestor (`%USERPROFILE%\.gereigreja-gestor\gestor.db`) é fonte de estado atual; o mapa r3 é referência histórica (não sobrescreve). Identidade inconclusiva => `canonical_id=null` para triagem humana. A chave permanente é o `canonical_id` (quando confirmado); `status` é estado mutável e não define identidade.
 
-3. **Separa??o de estados (obrigat?ria)**: A an?lise ? B registro/sincroniza??o ? C autoriza??o de implementa??o ? D versionamento/PR ? E merge ? F publica??o em produ??o. Registrar ? implementar. Merge ? produ??o. Valida??o em produ??o exige evid?ncia.
+3. **Separação de estados (obrigatória)**: A análise -> B registro/sincronização -> C autorização de implementação -> D versionamento/PR -> E merge -> F publicação em produção. Registrar não equivale a implementar. Merge não equivale a publicação em produção. Validação em produção exige evidência.
 
-4. **Modo degradado**: se o gestor local estiver inacess?vel, entregar registro estruturado (JSON/MD) e declarar explicitamente que **n?o houve grava??o autom?tica**.
+4. **Modo degradado**: se o gestor local estiver inacessível, entregar registro estruturado (JSON/MD) e declarar explicitamente que **não houve gravação automática**.
 
-5. **Seguran?a**: nunca publicar PII/credenciais/segredos/`.env`/dumps/dados de clientes em issues p?blicas. Achado sens?vel fica local/bloqueado com refer?ncia m?nima.
+5. **Segurança**: nunca publicar PII/credenciais/segredos/`.env`/dumps/dados de clientes em issues públicas. Achado sensível fica local/bloqueado com referência mínima.
 
-6. **Refer?ncias operacionais**: `docs/operacoes/evolucao-continua.md` e `skills/gereigreja-evolucao-continua/SKILL.md`.
+6. **Referências operacionais**: `docs/operacoes/evolucao-continua.md` e `skills/gereigreja-evolucao-continua/SKILL.md`.
