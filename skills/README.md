@@ -83,3 +83,5 @@ description: "Faz X, Y e Z. Use quando trabalhar com A, B ou C."  # máx 24 pala
 ---
 
 **Padrão seguido**: Breno Vieira LionLab - Context Engineering
+## Governança de evolução contínua
+- `skills/gereigreja-evolucao-continua/SKILL.md` - Registro de descobertas (bug/regressão/melhoria/risco/dívida), dedupe por identidade canônica, modo degradado sem gravação automática.

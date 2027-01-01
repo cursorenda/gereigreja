@@ -224,3 +224,5 @@ Como voltar ao estado seguro?
 ```
 
 Se essas respostas não estiverem claras, o documento ainda não é um runbook operacional suficiente.
+## Evolução contínua
+- `evolucao-continua.md` - Política operacional de registro/sincronização/autorização (A->F), identidade canônica, modo degradado e segurança.
