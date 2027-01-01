@@ -1,3 +1,31 @@
+# v1.18.6 — 31/12/2026 (candidata; não publicada)
+
+> **Release CANDIDATA / NÃO PUBLICADA.** Patch de segurança/autorização (N4). Data efetiva de publicação, SHA publicado e deploy a registrar somente após autorização, execução e verificação de produção.
+> - Base integrada (master): `14720ce1a5bbdd014cade1ed416f792cb174e5fa` (merge do PR #61; Issue #60).
+> - SHA funcional homologado (candidato): `0013aafeee1102a7663aab5be66230cb5f51dea8` (PR #61).
+> - Base produtiva anterior: v1.18.5, SHA publicado `e22b17b79db26ccb8d29c64060c3b31766052957` (Render `gereigreja`/master, live, deploy `dep-dcq6abjrjlhs73f9na5g`, 2026-12-29 22:59:28 BRT; autoDeploy OFF / autoDeployTrigger off).
+> - Risco N4 (segurança/autorização; sem alteração de regra comercial, pagamento, migration ou infraestrutura); **nenhuma migration nova** no delta.
+
+### 1. Correção de segurança e autorização
+
+- **Acúmulo Admin Ministério + Secretário Local (N4, PR #61, Refs #60):** a atuação de Secretário Local no acúmulo com Administrador do Ministério passa a ser concedida somente na **unidade principal inequívoca** do ministério (sede única sem coexistência ambígua; ou igreja independente única do ministério), com designação/vínculo explícito.
+- **Estruturas ministeriais ambíguas (fail-closed):** quando a unidade principal não é inequívoca (ex.: duas sedes; coexistência sede/independente), o sistema não concede a atuação adicional de Secretário Local por acúmulo e não escolhe sede automaticamente por ordem/nome/ID/fallback. O acesso administrativo legítimo do Administrador do Ministério é preservado.
+- **Preservações:** Secretário Local regularmente designado (sem acumulação admin), Secretaria Ministerial e atribuições pastorais legítimas preservadas. Nenhuma regularização automática de dados existentes.
+- **Comandos sintéticos (ambiente local/demo/QA):** proteção fail-closed em ambiguidade de sedes comprovada por teste em popular_ambiente_local.py; guardas fail-closed correspondentes revisadas por código em popular_demo.py e popular_contextos_qa_local.py (sem efeitos parciais).
+
+### 2. Validação
+
+- **CI (PR #61, Python 3.12.16, workflow `release-v117-regressions`):** SUCCESS (run 52965956595). Etapa N4: `python -m pytest contas --ds=core.settings_test -q` => **333 passed, 2 skipped, 155 warnings, 280 subtests passed** (213.08s). Regressões workflow: OK (skipped=1). JS: 7/7 (`tests/js/assistente_estrutura_cta.test.js`) + 11/11 (`tests/js/cadastro_premium_wizard.test.js`). `makemigrations --check --dry-run`: No changes detected.
+- **Validação local pré-PR (Python 3.13.2, `core.settings_test`, evidências AUTH.7/8/8.1):** `contas` 333 passed, 2 skipped, 0 failed, 280 subtests; regressões workflow vigentes 176 OK (1 skipped); `manage.py check` 0 issues; `makemigrations --check --dry-run` sem alterações; `git diff --check` sem erros de whitespace.
+- **Homologação funcional AUTH.10 (GO, ambiente isolado local, dados sintéticos, navegador real, SHA `0013aafeee1102a7663aab5be66230cb5f51dea8`):** cenários aprovados — Admin+Secretário Local na sede (duas atuações); Admin sem designação de secretário (sem concessão automática); Admin+Secretário em congregação (atuação adicional não disponibilizada, admin preservado); Secretário Local de congregação puro (normal); igreja independente única (acúmulo legítimo); duas sedes ambíguas (admin preservado, sem acumulação/seleção automática); Pastor Local e Secretaria Ministerial preservados; troca de atuação e acesso a dashboard/cadastro premium coerentes.
+
+### 3. Publicação
+
+- **Pendente de autorização de publicação.** Sem deploy, tag, release ou alteração em produção nesta etapa.
+- Rastreabilidade: PR #61 / Issue #60; correção de evidência de SHA registrada no PR (SHA real `0013aafeee1102a7663aab5be66230cb5f51dea8`).
+
+---
+
 # v1.18.5 — 29/12/2026 (publicada em produção)
 
 > **Publicada em produção (Render, serviço `gereigreja`, branch `master`).** Patch (N2). Deploy manual por commit específico concluído em 2026-12-29 às 22:59:28 BRT, status `live`; SHA publicado `e22b17b79db26ccb8d29c64060c3b31766052957`, deploy `dep-dcq6abjrjlhs73f9na5g`. Tag e [GitHub Release v1.18.5](https://github.com/cursorenda/gereigreja/releases/tag/v1.18.5) confirmadas no mesmo SHA.
