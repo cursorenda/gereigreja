@@ -202,3 +202,23 @@ class JornadaSecretariaRealSessionTests(TestCase):
         prog = JornadaSecretariaProgresso.objects.filter(igreja=sede).first()
         self.assertIsNotNone(prog)
         self.assertIsNone(prog.ficha_conferida_em)
+
+
+    def test_lista_membros_preserva_contexto_jornada_e_banner_condicional(self):
+        user, ministerio, sede = self._criar_admin('jctx@test.local', 'Min Jornada Contexto')
+        self._criar_membro(sede, 'Pessoa Jornada Ctx')
+        self._login(user, sede)
+
+        # fora da jornada: sem banner e sem jornada no hidden/paginacao
+        resp_normal = self.client.get(reverse('secretaria:lista_membros'))
+        self.assertEqual(resp_normal.status_code, 200)
+        self.assertNotContains(resp_normal, 'Jornada da Secretaria: conferir uma ficha.')
+        self.assertNotContains(resp_normal, 'name="jornada" value="conferir"')
+
+        # na jornada: banner + hidden preserva contexto
+        resp_jornada = self.client.get(reverse('secretaria:lista_membros') + '?jornada=conferir')
+        self.assertEqual(resp_jornada.status_code, 200)
+        self.assertContains(resp_jornada, 'Jornada da Secretaria: conferir uma ficha.')
+        self.assertContains(resp_jornada, 'name="jornada" value="conferir"')
+        # limpar preserva jornada
+        self.assertContains(resp_jornada, '?jornada=conferir')

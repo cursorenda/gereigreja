@@ -147,6 +147,7 @@ def lista_membros(request):  # noqa: E302
         _n = allowed_churches.count()
         scope_label_membros = f"Consolidado ({_n} {'igrejas' if _n != 1 else 'igreja'})" if _n > 0 else "Consolidado"
 
+    jornada_conferir = (request.GET.get('jornada') or '').strip().lower() == 'conferir'
     context = {
         'membros': membros_page,
         'ministerio': ministerio,
@@ -158,6 +159,7 @@ def lista_membros(request):  # noqa: E302
         'igrejas_org': igrejas_para_filtro_template,
         'igreja_selecionada': str(request.igreja_ativa.pk) if request.igreja_ativa else igreja_id_get,
         'tipos_pessoa': tipos_pessoa,
+        'jornada_conferir': jornada_conferir,
         'status_pessoa': status_pessoa,
         'todas_tags': todas_tags,
         'tags_selecionadas': tag_ids,

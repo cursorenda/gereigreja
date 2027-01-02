@@ -95,8 +95,18 @@
     <div class="lp-scope-wrap">
         {% include 'partials/_escopo_ativo.html' %}
     </div>
+    {% if jornada_conferir %}
+    <div class="alert alert-info d-flex align-items-start gap-2 mb-3" role="status" style="border-radius: 12px;">
+        <i class="fas fa-clipboard-check mt-1" aria-hidden="true"></i>
+        <div>
+            <strong>Jornada da Secretaria: conferir uma ficha.</strong>
+            <div class="small">Abra uma ficha da lista para revisar os dados. Quando terminar, confirme a conferência na própria ficha.</div>
+        </div>
+    </div>
+    {% endif %}
     <div class="lp-shell">
     <form method="GET" action="" class="row g-3 mb-3 lp-filter-form">
+        {% if jornada_conferir %}<input type="hidden" name="jornada" value="conferir">{% endif %}
         <div class="col-12 lp-filter-head">
             <div class="lp-filter-title"><i class="fas fa-sliders-h"></i> Filtros e Ações</div>
         </div>
@@ -139,11 +149,11 @@
             <button class="btn btn-primary d-flex align-items-center" type="submit">
                 <i class="fas fa-search"></i><span style="margin-left: 0.4em;">Buscar</span>
             </button>
-            <a href="?pendentes=1" class="btn btn-outline-primary d-flex align-items-center {% if request.GET.pendentes %}lp-btn-active{% endif %}" title="Mostrar apenas cadastros pendentes">
+            <a href="?pendentes=1{% if jornada_conferir %}&jornada=conferir{% endif %}" class="btn btn-outline-primary d-flex align-items-center {% if request.GET.pendentes %}lp-btn-active{% endif %}" title="Mostrar apenas cadastros pendentes">
                 <i class="fas fa-user-clock"></i><span style="margin-left: 0.4em;">Pendentes</span>
             </a>
-            {% if request.GET.q or request.GET.tipo or request.GET.status or request.GET.genero %}
-                <a href="{{ request.path }}" class="btn btn-outline-secondary d-flex align-items-center" title="Limpar Busca"><i class="fas fa-eraser"></i><span style="margin-left: 0.4em;">Limpar</span></a>
+            {% if request.GET.q or request.GET.tipo or request.GET.status or request.GET.genero or request.GET.jornada %}
+                <a href="{{ request.path }}{% if jornada_conferir %}?jornada=conferir{% endif %}" class="btn btn-outline-secondary d-flex align-items-center" title="Limpar Busca"><i class="fas fa-eraser"></i><span style="margin-left: 0.4em;">Limpar</span></a>
             {% endif %}
             {% if can_edit_membros %}
                 <a href="{% url 'secretaria:cadastrar_membro_premium' %}" class="btn btn-primary d-flex align-items-center">
@@ -340,7 +350,7 @@
             {% if scope_label %} em <strong>{{ scope_label }}</strong>{% elif request.igreja_ativa %} na <strong>{{ request.igreja_ativa.nome_igreja }}</strong>{% endif %}
             {% if request.GET.nome_apelido or request.GET.tipo or request.GET.status or request.GET.genero or request.GET.tags %}
               com os filtros aplicados.
-              <a href="{{ request.path }}" class="btn btn-outline-secondary btn-sm ms-2"><i class="fas fa-eraser me-1"></i>Limpar filtros</a>
+              <a href="{{ request.path }}{% if jornada_conferir %}?jornada=conferir{% endif %}" class="btn btn-outline-secondary btn-sm ms-2"><i class="fas fa-eraser me-1"></i>Limpar filtros</a>
             {% else %}
               no escopo atual. Verifique a Igreja selecionada no menu superior.
             {% endif %}
@@ -354,7 +364,7 @@
         <ul class="pagination justify-content-center lp-pagination">
             {% if page_obj.has_previous %}
                 <li class="page-item">
-                    <a class="page-link" href="?{% if request.GET.nome_apelido %}nome_apelido={{ request.GET.nome_apelido }}&{% endif %}{% if request.GET.tipo %}tipo={{ request.GET.tipo }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}{% if request.GET.genero %}genero={{ request.GET.genero }}&{% endif %}{% for tag in request.GET.tags %}tags={{ tag }}&{% endfor %}page={{ page_obj.previous_page_number }}">Anterior</a>
+                    <a class="page-link" href="?{% if request.GET.nome_apelido %}nome_apelido={{ request.GET.nome_apelido }}&{% endif %}{% if request.GET.tipo %}tipo={{ request.GET.tipo }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}{% if request.GET.genero %}genero={{ request.GET.genero }}&{% endif %}{% for tag in request.GET.tags %}tags={{ tag }}&{% endfor %}{% if request.GET.jornada %}jornada={{ request.GET.jornada }}&{% endif %}page={{ page_obj.previous_page_number }}">Anterior</a>
                 </li>
             {% else %}
                 <li class="page-item disabled"><span class="page-link">Anterior</span></li>
@@ -363,12 +373,12 @@
                 {% if page_obj.number == num %}
                     <li class="page-item active"><span class="page-link">{{ num }}</span></li>
                 {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
-                    <li class="page-item"><a class="page-link" href="?{% if request.GET.nome_apelido %}nome_apelido={{ request.GET.nome_apelido }}&{% endif %}{% if request.GET.tipo %}tipo={{ request.GET.tipo }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}{% if request.GET.genero %}genero={{ request.GET.genero }}&{% endif %}{% for tag in request.GET.tags %}tags={{ tag }}&{% endfor %}page={{ num }}">{{ num }}</a></li>
+                    <li class="page-item"><a class="page-link" href="?{% if request.GET.nome_apelido %}nome_apelido={{ request.GET.nome_apelido }}&{% endif %}{% if request.GET.tipo %}tipo={{ request.GET.tipo }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}{% if request.GET.genero %}genero={{ request.GET.genero }}&{% endif %}{% for tag in request.GET.tags %}tags={{ tag }}&{% endfor %}{% if request.GET.jornada %}jornada={{ request.GET.jornada }}&{% endif %}page={{ num }}">{{ num }}</a></li>
                 {% endif %}
             {% endfor %}
             {% if page_obj.has_next %}
                 <li class="page-item">
-                    <a class="page-link" href="?{% if request.GET.nome_apelido %}nome_apelido={{ request.GET.nome_apelido }}&{% endif %}{% if request.GET.tipo %}tipo={{ request.GET.tipo }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}{% if request.GET.genero %}genero={{ request.GET.genero }}&{% endif %}{% for tag in request.GET.tags %}tags={{ tag }}&{% endfor %}page={{ page_obj.next_page_number }}">Próxima</a>
+                    <a class="page-link" href="?{% if request.GET.nome_apelido %}nome_apelido={{ request.GET.nome_apelido }}&{% endif %}{% if request.GET.tipo %}tipo={{ request.GET.tipo }}&{% endif %}{% if request.GET.status %}status={{ request.GET.status }}&{% endif %}{% if request.GET.genero %}genero={{ request.GET.genero }}&{% endif %}{% for tag in request.GET.tags %}tags={{ tag }}&{% endfor %}{% if request.GET.jornada %}jornada={{ request.GET.jornada }}&{% endif %}page={{ page_obj.next_page_number }}">Próxima</a>
                 </li>
             {% else %}
                 <li class="page-item disabled"><span class="page-link">Próxima</span></li>

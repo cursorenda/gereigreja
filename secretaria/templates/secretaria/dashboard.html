@@ -147,57 +147,75 @@
         </section>
 
         {% if jornada_secretaria %}
-        <section class="secdash-focus-block" aria-label="Jornada da Secretaria">
-          <div class="secdash-section-head secdash-focus-block-head">
-            <h3>Jornada da Secretaria</h3>
-            <p>Próxima ação para cuidar dos cadastros da igreja.</p>
+        <section class="secdash-focus-block secdash-jornada-block" aria-label="Jornada da Secretaria">
+          <div class="secdash-section-head secdash-focus-block-head secdash-jornada-head">
+            <div>
+              <h3>Jornada da Secretaria</h3>
+              <p>Próxima ação para cuidar dos cadastros da igreja em uso: <strong>{{ jornada_secretaria.igreja.nome_igreja }}</strong>.</p>
+            </div>
+            {% if jornada_secretaria.conferida %}
+              <span class="secdash-jornada-status is-done"><i class="fas fa-check-circle" aria-hidden="true"></i> Concluída</span>
+            {% else %}
+              <span class="secdash-jornada-status is-active"><i class="fas fa-circle-dot" aria-hidden="true"></i> Em andamento</span>
+            {% endif %}
           </div>
-          <div class="secdash-insights-grid secdash-alerts-grid">
-            <article class="secdash-insight-card secdash-alert-card {% if jornada_secretaria.conferida %}is-ok{% else %}is-warning{% endif %}">
-              <div class="head">
-                <span><i class="fas fa-address-book"></i> Secretaria da igreja</span>
+
+          {% if jornada_secretaria.conferida %}
+            <div class="secdash-jornada-compact">
+              <p class="secdash-jornada-compact-text"><i class="fas fa-circle-check" aria-hidden="true"></i><span><strong>Ficha conferida.</strong> A primeira revisão foi registrada para esta igreja.</span></p>
+              {% if jornada_secretaria.pode_localizar %}
+                <a href="{{ jornada_secretaria.url_localizar }}?jornada=conferir" class="btn btn-outline-secondary btn-sm">Localizar e conferir outra ficha</a>
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="secdash-jornada-card {% if jornada_secretaria.revisao_iniciada %}is-continue{% else %}is-start{% endif %}">
+              <div class="secdash-jornada-card-main">
+                <span class="secdash-jornada-kicker"><i class="fas fa-clipboard-check" aria-hidden="true"></i> Próxima ação</span>
+                {% if not jornada_secretaria.tem_pessoas %}
+                  <h4 class="secdash-jornada-title">Cadastre a primeira pessoa da igreja</h4>
+                  <p class="secdash-jornada-desc">Depois do cadastro, abra a ficha para conferir os dados e concluir a primeira etapa da jornada.</p>
+                {% elif jornada_secretaria.revisao_iniciada and jornada_secretaria.url_continuar %}
+                  <h4 class="secdash-jornada-title">Continue a conferência da ficha pendente</h4>
+                  <p class="secdash-jornada-desc">Abra a ficha, revise os dados e confirme a conferência na própria ficha para concluir esta etapa.</p>
+                {% elif jornada_secretaria.revisao_iniciada %}
+                  <h4 class="secdash-jornada-title">Localize outra ficha para concluir a conferência</h4>
+                  <p class="secdash-jornada-desc">A ficha pendente não está mais acessível neste contexto. Abra outra ficha autorizada e confirme a conferência na própria ficha.</p>
+                {% else %}
+                  <h4 class="secdash-jornada-title">Localize e confira uma ficha</h4>
+                  <p class="secdash-jornada-desc">Abra uma ficha na lista de pessoas, revise os dados e clique em "Conferi a ficha" para registrar esta etapa.</p>
+                {% endif %}
               </div>
-              <p class="small text-muted mb-2">Igreja em uso: <strong>{{ jornada_secretaria.igreja.nome_igreja }}</strong></p>
-              {% if jornada_secretaria.conferida %}
-                <p><strong>Ficha conferida.</strong> A primeira revisão foi registrada para esta igreja.</p>
-                {% if jornada_secretaria.pode_localizar %}
-                  <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-outline-secondary btn-sm mt-2">Localizar e conferir uma ficha</a>
-                {% endif %}
-              {% elif not jornada_secretaria.tem_pessoas %}
-                <p><strong>Cadastre a primeira pessoa</strong> desta igreja para iniciar a Secretaria.</p>
-                {% if jornada_secretaria.pode_cadastrar %}
-                  <a href="{{ jornada_secretaria.url_cadastrar }}" class="btn btn-primary btn-sm mt-2">Cadastrar primeira pessoa</a>
-                {% elif jornada_secretaria.pode_localizar %}
-                  <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-outline-secondary btn-sm mt-2">Ver pessoas</a>
-                {% endif %}
-              {% else %}
-                {% if jornada_secretaria.revisao_iniciada and jornada_secretaria.url_continuar %}
-                  <p><strong>Revisão iniciada.</strong> Continue a conferência da ficha pendente para registrar esta etapa.</p>
-                  <a href="{{ jornada_secretaria.url_continuar }}" class="btn btn-primary btn-sm mt-2">Continuar conferência</a>
+              <div class="secdash-jornada-actions">
+                {% if not jornada_secretaria.tem_pessoas %}
+                  {% if jornada_secretaria.pode_cadastrar %}
+                    <a href="{{ jornada_secretaria.url_cadastrar }}" class="btn btn-primary btn-sm">Cadastrar primeira pessoa</a>
+                  {% elif jornada_secretaria.pode_localizar %}
+                    <a href="{{ jornada_secretaria.url_localizar }}?jornada=conferir" class="btn btn-outline-secondary btn-sm">Ver pessoas</a>
+                  {% endif %}
+                {% elif jornada_secretaria.revisao_iniciada and jornada_secretaria.url_continuar %}
+                  <a href="{{ jornada_secretaria.url_continuar }}" class="btn btn-primary btn-sm">Continuar conferência</a>
                   {% if jornada_secretaria.pode_localizar %}
-                    <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-outline-secondary btn-sm mt-2">Localizar outra ficha</a>
+                    <a href="{{ jornada_secretaria.url_localizar }}?jornada=conferir" class="btn btn-outline-secondary btn-sm">Localizar outra ficha</a>
                   {% endif %}
                 {% elif jornada_secretaria.revisao_iniciada %}
-                  <p><strong>Revisão iniciada.</strong> A ficha pendente não está mais acessível neste contexto. Localize outra ficha autorizada para concluir a conferência.</p>
                   {% if jornada_secretaria.pode_localizar %}
-                    <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-primary btn-sm mt-2">Localizar outra ficha autorizada</a>
+                    <a href="{{ jornada_secretaria.url_localizar }}?jornada=conferir" class="btn btn-primary btn-sm">Localizar outra ficha autorizada</a>
                   {% endif %}
                 {% else %}
-                  <p><strong>Localize e confira uma ficha.</strong> Abra uma ficha para iniciar a revisão e confirme quando terminar.</p>
                   {% if jornada_secretaria.pode_localizar %}
-                    <a href="{{ jornada_secretaria.url_localizar }}" class="btn btn-primary btn-sm mt-2">Localizar e conferir uma ficha</a>
+                    <a href="{{ jornada_secretaria.url_localizar }}?jornada=conferir" class="btn btn-primary btn-sm">Localizar e conferir uma ficha</a>
                   {% endif %}
                 {% endif %}
-                {% if jornada_secretaria.pode_cadastrar %}
-                  <a href="{{ jornada_secretaria.url_cadastrar }}" class="btn btn-outline-secondary btn-sm mt-2">Cadastrar pessoa</a>
+                {% if jornada_secretaria.pode_cadastrar and jornada_secretaria.tem_pessoas %}
+                  <a href="{{ jornada_secretaria.url_cadastrar }}" class="btn btn-outline-secondary btn-sm">Cadastrar pessoa</a>
                 {% endif %}
-              {% endif %}
-            </article>
-          </div>
+              </div>
+            </div>
+          {% endif %}
         </section>
         {% endif %}
 
-                {% if dashboard_visibility.alertas.financeiro and total_contas_vencidas > 0 or dashboard_visibility.alertas.assinatura and assinatura_alerta %}
+        {% if dashboard_visibility.alertas.financeiro and total_contas_vencidas > 0 or dashboard_visibility.alertas.assinatura and assinatura_alerta %}
         <section class="secdash-focus-block secdash-focus-alerts" aria-label="Alertas de gestão">
           <div class="secdash-section-head secdash-focus-block-head">
             <h3>Alertas de Gestão</h3>
