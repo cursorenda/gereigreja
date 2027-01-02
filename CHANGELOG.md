@@ -21,7 +21,7 @@
 
 ### 3. Publicação
 
-- **Publicação concluída:** deploy manual controlado (ChatGPT) do SHA `56ed8d8f984bf32ff83485be1dd7405e385c354a` no Render (`gereigreja`, srv-d1nqa9h5pdvs738lu700, branch `master`) em 2026-01-01 11:16:35 BRT, deploy `dep-dcrr9ln40ujc73a3551g`, status `live`. Auto-deploy OFF; nenhuma migration aplicada; sem alterações de infraestrutura, permissões, configurações comerciais ou banco de produção; sem rollback automático.
+- **Publicação concluída:** deploy manual controlado (ChatGPT) do SHA `56ed8d8f984bf32ff83485be1dd7405e385c354a` no Render (`gereigreja`, srv-d1nqa9h5pdvs738lu700, branch `master`) em 2027-01-01 11:16:35 BRT, deploy `dep-dcrr9ln40ujc73a3551g`, status `live`. Auto-deploy OFF; nenhuma migration aplicada; sem alterações de infraestrutura, permissões, configurações comerciais ou banco de produção; sem rollback automático.
 - **Smoke/monitoramento pós-publicação (somente leitura):** smoke público aprovado (página inicial, login, planos e blog). Monitoramento inicial sem ERROR/FATAL. Smoke autenticado aprovado (Secretário Local): listagem de pessoas, dashboard, Jornada da Secretaria e abertura do cadastro premium (progresso inicial 0%); nenhuma gravação funcional ou alteração de permissões em produção.
 - **Rastreabilidade:** PRs #61/#63 integrados; Issue #60 encerrada. Tag e GitHub Release v1.18.6 no SHA publicado.
 ---
