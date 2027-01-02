@@ -95,6 +95,15 @@
     <div class="lp-scope-wrap">
         {% include 'partials/_escopo_ativo.html' %}
     </div>
+    {% if jornada_conferir %}
+    <div class="alert alert-info d-flex align-items-start gap-2 mb-3" role="status" style="border-radius: 12px;">
+        <i class="fas fa-clipboard-check mt-1" aria-hidden="true"></i>
+        <div>
+            <strong>Jornada da Secretaria: conferir uma ficha.</strong>
+            <div class="small">Abra uma ficha da lista para revisar os dados. Quando terminar, confirme a conferência na própria ficha.</div>
+        </div>
+    </div>
+    {% endif %}
     <div class="lp-shell">
     <form method="GET" action="" class="row g-3 mb-3 lp-filter-form">
         <div class="col-12 lp-filter-head">
